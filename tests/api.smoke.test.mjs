@@ -447,4 +447,87 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.equal(appleVerify.user.authProvider, 'apple');
     assert.equal(appleVerify.user.cashBalance, 1000);
   });
+
+  it('enforces security unban auth, simulates probe, validates sell stop-loss, supports alert patch/trigger, cash withdraw, and 2FA toggle', async () => {
+    const unbanAnon = await fetch(`${baseUrl}/api/security/unban`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clearAll: true })
+    });
+    assert.equal(unbanAnon.status, 401, 'Unauthenticated /api/security/unban must return 401');
+
+    const probeRes = await fetch(`${baseUrl}/api/security/simulate-probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attackType: 'sqli' })
+    });
+    assert.equal(probeRes.status, 403);
+    const probeJson = await probeRes.json();
+    assert.equal(probeJson.blocked, true);
+    assert.equal(probeJson.code, 'THREAT_SIGNATURE_DETECTED');
+
+    const email = `smoke_v2_${Date.now()}@example.com`;
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Smoke V2', email, password: 'Password123!' })
+    }).then(r => r.json());
+    assert.equal(reg.success, true);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}` };
+
+    // SELL STOP_LOSS without owning shares must reject
+    const badSl = await fetch(`${baseUrl}/api/portfolio/orders`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'AAPL', type: 'SELL', orderKind: 'STOP_LOSS', shares: 2, targetPrice: 100 })
+    });
+    assert.equal(badSl.status, 400);
+
+    // Alert create + patch + trigger
+    const createdAlert = await fetch(`${baseUrl}/api/alerts`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'AAPL', targetPrice: 400, condition: 'ABOVE', cooldownMinutes: 15 })
+    }).then(r => r.json());
+    assert.equal(createdAlert.success, true);
+
+    const patchedAlert = await fetch(`${baseUrl}/api/alerts/${createdAlert.alert.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ targetPrice: 3.5, condition: 'PCT_CHANGE' })
+    }).then(r => r.json());
+    assert.equal(patchedAlert.success, true);
+    assert.equal(patchedAlert.alert.condition, 'PCT_CHANGE');
+
+    const trigAlert = await fetch(`${baseUrl}/api/alerts/${createdAlert.alert.id}/trigger`, {
+      method: 'PATCH',
+      headers
+    }).then(r => r.json());
+    assert.equal(trigAlert.alert.status, 'TRIGGERED');
+
+    // Simulated withdrawal & overdraft check
+    const wdOk = await fetch(`${baseUrl}/api/portfolio/withdraw`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ amount: 250 })
+    }).then(r => r.json());
+    assert.equal(wdOk.success, true);
+    assert.equal(wdOk.cashBalance, 750);
+
+    const wdOver = await fetch(`${baseUrl}/api/portfolio/withdraw`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ amount: 5000 })
+    });
+    assert.equal(wdOver.status, 400);
+
+    // 2FA toggle & sessions
+    const tfa = await fetch(`${baseUrl}/api/auth/2fa/toggle`, { method: 'POST', headers }).then(r => r.json());
+    assert.equal(tfa.success, true);
+    assert.equal(tfa.twoFactorEnabled, true);
+
+    const sess = await fetch(`${baseUrl}/api/auth/sessions`, { headers }).then(r => r.json());
+    assert.equal(sess.success, true);
+    assert.ok(Array.isArray(sess.sessions) && sess.sessions.length >= 1);
+  });
 });

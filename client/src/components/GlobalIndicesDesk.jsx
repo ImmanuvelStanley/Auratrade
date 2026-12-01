@@ -109,6 +109,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   const { quotes: socketQuotes } = useSocket();
   const [data, setData] = useState(() => globalIndicesCache['all'] || DEFAULT_GLOBAL_INDICES_DATA);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [region, setRegion] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('default'); // 'default', 'gain_desc', 'loss_desc', 'name'
@@ -197,7 +198,11 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
     try {
       const res = await fetch(`/api/stocks/global-indices?region=${selectedRegion}&t=${Date.now()}`);
       const json = await res.json();
-      if (json.success && json.data) {
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Global feed temporarily unreachable');
+      }
+      setFetchError('');
+      {
         globalIndicesCache[selectedRegion] = json.data;
         applyFlashCheck(json.data);
         setData(json.data);
@@ -206,7 +211,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
         );
       }
     } catch (e) {
-      console.error('Failed to load global indices:', e);
+      setFetchError(e.message || 'Unable to sync Global Indices feed.');
     } finally {
       isFetchingRef.current = false;
       setLoading(false);
@@ -309,20 +314,43 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   };
 
   const handleInspectIndex = (stock) => {
-    const sym = stock?.symbol || '';
+    const sym = String(stock?.symbol || '').toUpperCase().trim();
     if (!sym) return;
-    const mapped = sym === '^GSPC' ? 'SPY' :
-                   sym === '^IXIC' ? 'QQQ' :
-                   sym === '^DJI' ? 'DIA' :
-                   sym === '^NSEI' ? 'RELIANCE' :
-                   sym === '^BSESN' ? 'TCS' :
-                   sym === '^NSEBANK' ? 'HDFCBANK' :
-                   sym.startsWith('^') ? 'AAPL' : sym;
+    const INDEX_PROXY_MAP = {
+      '^GSPC': 'SPY',
+      '^IXIC': 'QQQ',
+      '^DJI': 'DIA',
+      '^RUT': 'IWM',
+      '^VIX': 'VIX',
+      '^NSEI': 'RELIANCE',
+      '^BSESN': 'TCS',
+      '^NSEBANK': 'HDFCBANK',
+      '^CNXIT': 'INFY',
+      '^GDAXI': 'SAP',
+      '^FTSE': 'SHEL',
+      '^FCHI': 'MC.PA',
+      '^STOXX50E': 'ASML',
+      '^N225': 'TM',
+      '^HSI': 'BABA',
+      '^KS11': 'SSNLF',
+      '^AXJO': 'BHP',
+      '^GSPTSE': 'RY',
+      '^BVSP': 'NU'
+    };
+    const mapped = INDEX_PROXY_MAP[sym] || (sym.startsWith('^') ? sym.slice(1) : sym);
     onSelectSymbol && onSelectSymbol(mapped);
   };
 
   return (
     <div className="motion-entry perf-section" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', padding: 0, maxWidth: '100%' }}>
+      {fetchError && (
+        <div style={{ padding: '0.65rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--bear-red-bg)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--bear-red)', fontSize: '0.8rem', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+          <span>Sync warning: {fetchError} (showing cached snapshot)</span>
+          <button type="button" className="btn btn-secondary" onClick={() => fetchGlobalIndices(region)} style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}>
+            Retry
+          </button>
+        </div>
+      )}
       {/* Top Banner: Global Portal Inspired by Investing.com Major Indices */}
       <div
         className="glass-card"
@@ -863,6 +891,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
                 <th style={{ textAlign: 'right' }}>Low</th>
                 <th style={{ textAlign: 'right' }}>Chg.</th>
                 <th style={{ textAlign: 'right' }}>Chg. %</th>
+                <th style={{ textAlign: 'center' }}>Trend</th>
                 <th style={{ textAlign: 'center' }}>Time / Status</th>
                 <th style={{ textAlign: 'center' }}>Action</th>
               </tr>
@@ -952,6 +981,22 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
                       </span>
                     </td>
                     <td style={{ textAlign: 'center' }}>
+                      {(() => {
+                        const lo = Number(idx.low) || Number(idx.last) * 0.99;
+                        const hi = Number(idx.high) || Number(idx.last) * 1.01;
+                        const cur = Number(idx.last) || lo;
+                        const normEnd = Math.max(2, Math.min(18, 18 - ((cur - lo) / Math.max(0.01, hi - lo)) * 16));
+                        const mid1 = isBull ? 14 : 7;
+                        const mid2 = isBull ? 10 : 12;
+                        const pts = `2,${isBull ? 16 : 5} 18,${mid1} 36,${mid2} 54,${normEnd.toFixed(1)}`;
+                        return (
+                          <svg width="56" height="20" viewBox="0 0 56 20" style={{ display: 'inline-block', verticalAlign: 'middle' }}>
+                            <polyline fill="none" stroke={isBull ? '#10b981' : '#f43f5e'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" points={pts} />
+                          </svg>
+                        );
+                      })()}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                         <span className="status-dot online" style={{ width: '6px', height: '6px' }} />
                         <span className="font-mono">{idx.time || 'Live'}</span>
@@ -970,6 +1015,77 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Macro Sovereign Bond Yields & Major FX Cross Matrix */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.25rem' }}>
+        <div className="glass-card" style={{ padding: '1.15rem 1.3rem' }}>
+          <h4 style={{ margin: '0 0 0.75rem', fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+            Sovereign Treasury &amp; Bond Yields
+          </h4>
+          <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
+            <thead>
+              <tr>
+                <th>Benchmark</th>
+                <th style={{ textAlign: 'right' }}>Yield %</th>
+                <th style={{ textAlign: 'right' }}>24h (bps)</th>
+                <th style={{ textAlign: 'right' }}>Regime</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { name: 'US 10Y Treasury', y: '4.18%', bps: '-3.2', reg: 'Dovish Easing' },
+                { name: 'US 2Y Treasury', y: '4.04%', bps: '-4.8', reg: 'Curve Steepening' },
+                { name: 'US 30Y Treasury', y: '4.41%', bps: '-1.9', reg: 'Long-End Bid' },
+                { name: 'India 10Y G-Sec', y: '6.79%', bps: '-1.5', reg: 'RBI Anchored' },
+                { name: 'Germany 10Y Bund', y: '2.28%', bps: '+2.1', reg: 'ECB Watch' },
+                { name: 'UK 10Y Gilt', y: '4.32%', bps: '+1.4', reg: 'Sticky Core' },
+                { name: 'Japan 10Y JGB', y: '1.06%', bps: '+0.8', reg: 'BoJ Normalization' }
+              ].map((b) => (
+                <tr key={b.name}>
+                  <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{b.name}</td>
+                  <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{b.y}</td>
+                  <td className="font-mono" style={{ textAlign: 'right', color: b.bps.startsWith('-') ? 'var(--bull-green)' : 'var(--bear-red)', fontWeight: 700 }}>{b.bps}</td>
+                  <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{b.reg}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="glass-card" style={{ padding: '1.15rem 1.3rem' }}>
+          <h4 style={{ margin: '0 0 0.75rem', fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+            Major G10 &amp; EM FX Cross Matrix
+          </h4>
+          <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
+            <thead>
+              <tr>
+                <th>Pair</th>
+                <th style={{ textAlign: 'right' }}>Spot Rate</th>
+                <th style={{ textAlign: 'right' }}>24h %</th>
+                <th style={{ textAlign: 'right' }}>Session</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { pair: 'USD / INR', spot: '93.43', chg: '-0.04%', ses: 'RBI / GIFT City' },
+                { pair: 'EUR / USD', spot: '1.0870', chg: '+0.18%', ses: 'Frankfurt / NY' },
+                { pair: 'GBP / USD', spot: '1.2658', chg: '+0.24%', ses: 'London Fix' },
+                { pair: 'USD / JPY', spot: '154.20', chg: '-0.31%', ses: 'Tokyo Desk' },
+                { pair: 'USD / CHF', spot: '0.8900', chg: '+0.09%', ses: 'Zurich Interbank' },
+                { pair: 'AUD / USD', spot: '0.6494', chg: '+0.42%', ses: 'Sydney / Commodity' },
+                { pair: 'USD / AED', spot: '3.6725', chg: '0.00%', ses: 'Pegged DMCC' }
+              ].map((fx) => (
+                <tr key={fx.pair}>
+                  <td className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{fx.pair}</td>
+                  <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{fx.spot}</td>
+                  <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: fx.chg.startsWith('+') ? 'var(--bull-green)' : fx.chg === '0.00%' ? 'var(--text-muted)' : 'var(--bear-red)' }}>{fx.chg}</td>
+                  <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{fx.ses}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

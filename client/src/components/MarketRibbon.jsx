@@ -5,26 +5,26 @@ import { useLiveTickerActions } from '../context/SocketContext';
 // Lightweight geometry, zero heavy SVG vectors, hardware compositor-accelerated
 const CORE_BENCHMARKS = [
   { symbol: 'NIFTY 50', name: 'Nifty 50', region: 'India', badgeCode: 'IN', price: 23044.60, changePercent: -1.72, currency: 'INR' },
-  { symbol: 'S&P 500', name: 'S&P 500', region: 'US', badgeCode: 'US', price: 5910.50, changePercent: +0.38, currency: 'USD' },
-  { symbol: 'BANK NIFTY', name: 'Bank Nifty', region: 'India', badgeCode: 'IN', price: 50295.55, changePercent: -0.41, currency: 'INR' },
-  { symbol: 'NASDAQ', name: 'Nasdaq 100', region: 'US', badgeCode: 'US', price: 20641.12, changePercent: -0.32, currency: 'USD' },
-  { symbol: 'SENSEX', name: 'BSE Sensex', region: 'India', badgeCode: 'IN', price: 76563.27, changePercent: -1.69, currency: 'INR' },
-  { symbol: 'DOW JONES', name: 'Dow Jones 30', region: 'US', badgeCode: 'US', price: 43786.07, changePercent: -1.18, currency: 'USD' },
-  { symbol: 'DAX 40', name: 'DAX Germany', region: 'Europe', badgeCode: 'DE', price: 19792.00, changePercent: -0.32, currency: 'EUR' },
-  { symbol: 'FTSE 100', name: 'FTSE London', region: 'Europe', badgeCode: 'GB', price: 8263.88, changePercent: -0.44, currency: 'GBP' },
+  { symbol: 'S&P 500', name: 'S&P 500', region: 'US', badgeCode: 'US', price: 7636.12, changePercent: -0.58, currency: 'USD' },
+  { symbol: 'BANK NIFTY', name: 'Bank Nifty', region: 'India', badgeCode: 'IN', price: 56295.55, changePercent: -0.41, currency: 'INR' },
+  { symbol: 'NASDAQ', name: 'Nasdaq 100', region: 'US', badgeCode: 'US', price: 26241.12, changePercent: -0.32, currency: 'USD' },
+  { symbol: 'SENSEX', name: 'BSE Sensex', region: 'India', badgeCode: 'IN', price: 75312.40, changePercent: -1.63, currency: 'INR' },
+  { symbol: 'DOW JONES', name: 'Dow Jones 30', region: 'US', badgeCode: 'US', price: 52786.07, changePercent: -1.18, currency: 'USD' },
+  { symbol: 'DAX 40', name: 'DAX Germany', region: 'Europe', badgeCode: 'DE', price: 25792.00, changePercent: -0.32, currency: 'EUR' },
+  { symbol: 'FTSE 100', name: 'FTSE London', region: 'Europe', badgeCode: 'GB', price: 10763.88, changePercent: -0.44, currency: 'GBP' },
   { symbol: 'NIFTY IT', name: 'Nifty IT', region: 'India', badgeCode: 'IN', price: 41852.70, changePercent: -0.84, currency: 'INR' },
   { symbol: 'CAC 40', name: 'CAC Paris', region: 'Europe', badgeCode: 'FR', price: 7240.50, changePercent: -0.54, currency: 'EUR' },
-  { symbol: 'NIKKEI 225', name: 'Nikkei Tokyo', region: 'Asia', badgeCode: 'JP', price: 38142.78, changePercent: -0.19, currency: 'JPY' },
-  { symbol: 'HANG SENG', name: 'Hang Seng HK', region: 'Asia', badgeCode: 'HK', price: 19450.60, changePercent: +0.35, currency: 'HKD' },
-  { symbol: 'ASX 200', name: 'ASX Australia', region: 'Asia-Pacific', badgeCode: 'AU', price: 8360.40, changePercent: -0.29, currency: 'AUD' },
-  { symbol: 'INDIA VIX', name: 'India VIX', region: 'India', badgeCode: 'IN', price: 14.77, changePercent: +3.70, currency: '' },
-  { symbol: 'GOLD', name: 'Gold (XAU/USD)', region: 'Commodity', badgeCode: 'XAU', price: 2658.10, changePercent: +0.33, currency: 'USD' },
-  { symbol: 'SILVER', name: 'Silver (XAG/USD)', region: 'Commodity', badgeCode: 'XAG', price: 31.25, changePercent: +0.78, currency: 'USD' },
-  { symbol: 'GOLD.MCX', name: 'MCX Gold 10g', region: 'India', badgeCode: 'IN', price: 78379.00, changePercent: +0.33, currency: 'INR' },
-  { symbol: 'BTC/USD', name: 'Bitcoin', region: 'Crypto', badgeCode: 'BTC', price: 96420.00, changePercent: +1.45, currency: 'USD' },
+  { symbol: 'NIKKEI 225', name: 'Nikkei Tokyo', region: 'Asia', badgeCode: 'JP', price: 65142.78, changePercent: -0.19, currency: 'JPY' },
+  { symbol: 'HANG SENG', name: 'Hang Seng HK', region: 'Asia', badgeCode: 'HK', price: 17450.60, changePercent: +0.35, currency: 'HKD' },
+  { symbol: 'ASX 200', name: 'ASX Australia', region: 'Asia-Pacific', badgeCode: 'AU', price: 8561.54, changePercent: +0.01, currency: 'AUD' },
+  { symbol: 'INDIA VIX', name: 'India VIX', region: 'India', badgeCode: 'IN', price: 11.77, changePercent: +3.70, currency: '' },
+  { symbol: 'GOLD', name: 'Gold (XAU/USD)', region: 'Commodity', badgeCode: 'XAU', price: 3758.10, changePercent: +0.33, currency: 'USD' },
+  { symbol: 'SILVER', name: 'Silver (XAG/USD)', region: 'Commodity', badgeCode: 'XAG', price: 44.95, changePercent: +0.78, currency: 'USD' },
+  { symbol: 'GOLD.MCX', name: 'MCX Gold 10g', region: 'India', badgeCode: 'IN', price: 129379.00, changePercent: +0.33, currency: 'INR' },
+  { symbol: 'BTC/USD', name: 'Bitcoin', region: 'Crypto', badgeCode: 'BTC', price: 64250.00, changePercent: +2.14, currency: 'USD' },
   { symbol: 'ETH/USD', name: 'Ethereum', region: 'Crypto', badgeCode: 'ETH', price: 3580.00, changePercent: +1.85, currency: 'USD' },
-  { symbol: 'USD/INR', name: 'USD/INR Forex', region: 'Forex', badgeCode: 'FX', price: 84.43, changePercent: -0.04, currency: 'INR' },
-  { symbol: 'AAPL', name: 'Apple Inc.', region: 'US', badgeCode: 'US', price: 232.80, changePercent: +0.75, currency: 'USD' }
+  { symbol: 'USD/INR', name: 'USD/INR Forex', region: 'Forex', badgeCode: 'FX', price: 93.43, changePercent: -0.04, currency: 'INR' },
+  { symbol: 'AAPL', name: 'Apple Inc.', region: 'US', badgeCode: 'US', price: 335.92, changePercent: -0.33, currency: 'USD' }
 ];
 
 function getCurrencyPrefix(currency, symbol) {
@@ -111,8 +111,17 @@ const MarketTickerChip = React.memo(function MarketTickerChip({ item, onSelect }
   return (
     <div
       data-symbol={item.symbol}
+      role="button"
+      tabIndex={0}
+      aria-label={`Inspect ${item.name || item.symbol}`}
       className="market-ticker-chip"
       onClick={() => onSelect(item)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(item);
+        }
+      }}
       title={`Click to view complete historical record & valuation for ${item.name || item.symbol} (${item.region})`}
     >
       <span className="region-pill">{item.badgeCode}</span>

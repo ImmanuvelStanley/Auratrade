@@ -24,7 +24,8 @@ import {
   ChevronRight,
   Scale,
   X,
-  RotateCcw
+  RotateCcw,
+  Download
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
@@ -80,9 +81,20 @@ const getCurrencyPrefix = (currency, symbol = '') => {
 // ============================================================================
 // SIDE-BY-SIDE MULTI-ASSET COMPARISON MODAL
 // ============================================================================
-function ComparisonModal({ isOpen, onClose, symbols, allCompanies, onSelectSymbol, onOpenTradeModal, onRemoveSymbol }) {
+function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, onSelectSymbol, onOpenTradeModal, onRemoveSymbol }) {
   if (!isOpen || !symbols || symbols.length === 0) return null;
-  const comparedAssets = symbols.map(sym => allCompanies.find(c => c.symbol === sym)).filter(Boolean);
+  const comparedAssets = symbols.map((sym) => {
+    const base = allCompanies.find(c => c.symbol === sym);
+    if (!base) return null;
+    const live = quotes?.[sym];
+    if (!live) return base;
+    return {
+      ...base,
+      price: Number(live.price) || base.price,
+      change: Number.isFinite(Number(live.change)) ? Number(live.change) : base.change,
+      changePercent: Number.isFinite(Number(live.changePercent)) ? Number(live.changePercent) : base.changePercent
+    };
+  }).filter(Boolean);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -1976,13 +1988,43 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [selectedRegion, setSelectedRegion] = useState('all');
   const [selectedTier, setSelectedTier] = useState('all');
   const [selectedSector, setSelectedSector] = useState('all');
+  const readScreenerPrefs = () => {
+    try {
+      const k = Object.keys(localStorage).find((key) => key.startsWith('trader_workstation_prefs_'));
+      return k ? JSON.parse(localStorage.getItem(k) || '{}') : {};
+    } catch (e) {
+      return {};
+    }
+  };
+  const initScreenerPrefs = readScreenerPrefs();
+  const mapScreenerView = (v) => (v === 'cards' ? 'grid' : v === 'heatmap' ? 'heatmap' : 'table');
+  const mapColView = (v) => (['standard', 'valuation', 'ai_quant'].includes(v) ? v : 'standard');
+
   const [sortBy, setSortBy] = useState('marketCap');
   const [sortOrder, setSortOrder] = useState('desc');
-  const [viewMode, setViewMode] = useState('table'); // 'table' | 'grid'
-  const [columnView, setColumnView] = useState('standard'); // 'standard' | 'valuation' | 'ai_quant'
+  const [viewMode, setViewMode] = useState(() => mapScreenerView(initScreenerPrefs.defaultScreenerView)); // 'table' | 'grid' | 'heatmap'
+  const [columnView, setColumnView] = useState(() => mapColView(initScreenerPrefs.defaultColumnView)); // 'standard' | 'valuation' | 'ai_quant'
 
-  // Strategy Presets
+  useEffect(() => {
+    const onPrefs = (e) => {
+      if (e.detail?.defaultScreenerView) setViewMode(mapScreenerView(e.detail.defaultScreenerView));
+      if (e.detail?.defaultColumnView) setColumnView(mapColView(e.detail.defaultColumnView));
+    };
+    window.addEventListener('workstation_prefs_changed', onPrefs);
+    return () => window.removeEventListener('workstation_prefs_changed', onPrefs);
+  }, []);
+
+  // Strategy Presets & Quantitative Numeric Range Filters
   const [activePreset, setActivePreset] = useState('all'); // 'all' | 'ai_upside' | 'dividend' | 'mega_cap' | 'top_gainers' | 'strong_buy' | 'near_52w_low'
+  const [showNumericFilters, setShowNumericFilters] = useState(false);
+  const [maxPe, setMaxPe] = useState('');
+  const [minDiv, setMinDiv] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [savedPresetExists, setSavedPresetExists] = useState(() => {
+    try { return Boolean(localStorage.getItem('auratrade_screener_saved_preset')); } catch (e) { return false; }
+  });
+  const [screenerToast, setScreenerToast] = useState('');
 
   // Compare Mode State
   const [selectedCompareSymbols, setSelectedCompareSymbols] = useState([]);
@@ -2057,7 +2099,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     if (!searchQuery || searchQuery.trim().length < 3) return;
     // Check if client-side already found matching companies in memory
     const q = searchQuery.trim().toLowerCase();
-    const hasLocalMatch = (rawCompanies || []).some(
+    const hasLocalMatch = (marketData?.companies || []).some(
       c => String(c?.symbol || '').toLowerCase().includes(q) || String(c?.name || '').toLowerCase().includes(q)
     );
     if (hasLocalMatch) return; // Zero network traffic needed!
@@ -2213,23 +2255,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           return (Number(c?.forecastGainPercent) || 0) >= 10;
         case 'top_gainers':
           return (Number(c?.changePercent) || 0) >= 1.0;
-        case 'breakouts_52w': {
-          const high = Number(c?.high52) || 0;
-          const price = Number(c?.price) || 0;
-          if (high <= 0 || price <= 0) return false;
-          return price >= high * 0.95;
-        }
         case 'high_dividend': {
-          const div = Number(c?.dividendYield || c?.dividend) || 0;
+          const div = parseFloat(String(c?.dividendYield ?? c?.dividend ?? '0').replace(/[^0-9.-]/g, '')) || 0;
           return div >= 2.0;
-        }
-        case 'mega_caps': {
-          const cap = Number(c?.marketCap) || 0;
-          return cap >= 200_000_000_000 || c?.tier === 'mega_cap';
-        }
-        case 'undervalued': {
-          const pe = Number(c?.peRatio || c?.pe) || 0;
-          return pe > 0 && pe <= 20;
         }
         case 'strong_buy':
           return c?.rating === 'STRONG BUY';
@@ -2239,7 +2267,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           const price = Number(c?.price) || 0;
           const diff = high - low || 1;
           const pos = (price - low) / diff;
-          return pos <= 0.25; // in bottom 25% of 52-week range
+          return pos <= 0.25;
         }
         default:
           return true;
@@ -2253,18 +2281,93 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const filteredRawCompanies = useMemo(() => {
     if (!presetFilteredCompanies || presetFilteredCompanies.length === 0) return [];
     const q = deferredSearchQuery.trim().toLowerCase();
-    if (!q) return presetFilteredCompanies;
-    return presetFilteredCompanies.filter(
-      (c) =>
-        String(c?.symbol || '').toLowerCase().includes(q) ||
-        String(c?.name || '').toLowerCase().includes(q) ||
-        (Array.isArray(c?.aliases) && c.aliases.some((a) => String(a || '').toLowerCase().includes(q))) ||
-        ((q === 'goole' || q.startsWith('gool')) && (c?.symbol === 'GOOGL' || c?.symbol === 'GOOG')) ||
-        ((q === 'facebook' || q === 'fb' || q === 'instagram' || q === 'insta') && c?.symbol === 'META') ||
-        (c?.country && String(c.country).toLowerCase().includes(q)) ||
-        (c?.sector && String(c.sector).toLowerCase().includes(q))
-    );
-  }, [presetFilteredCompanies, deferredSearchQuery]);
+    const peCap = maxPe !== '' ? Number(maxPe) : null;
+    const divFloor = minDiv !== '' ? Number(minDiv) : null;
+    const pxMin = minPrice !== '' ? Number(minPrice) : null;
+    const pxMax = maxPrice !== '' ? Number(maxPrice) : null;
+
+    return presetFilteredCompanies.filter((c) => {
+      if (q) {
+        const matchesSearch =
+          String(c?.symbol || '').toLowerCase().includes(q) ||
+          String(c?.name || '').toLowerCase().includes(q) ||
+          (Array.isArray(c?.aliases) && c.aliases.some((a) => String(a || '').toLowerCase().includes(q))) ||
+          ((q === 'goole' || q.startsWith('gool')) && (c?.symbol === 'GOOGL' || c?.symbol === 'GOOG')) ||
+          ((q === 'facebook' || q === 'fb' || q === 'instagram' || q === 'insta') && c?.symbol === 'META') ||
+          (c?.country && String(c.country).toLowerCase().includes(q)) ||
+          (c?.sector && String(c.sector).toLowerCase().includes(q));
+        if (!matchesSearch) return false;
+      }
+      if (peCap !== null && Number.isFinite(peCap) && peCap > 0) {
+        const peVal = Number(c?.peRatio);
+        if (!Number.isFinite(peVal) || peVal <= 0 || peVal > peCap) return false;
+      }
+      if (divFloor !== null && Number.isFinite(divFloor) && divFloor > 0) {
+        const divVal = parseFloat(String(c?.dividendYield ?? c?.dividend ?? '0').replace(/[^0-9.-]/g, '')) || 0;
+        if (divVal < divFloor) return false;
+      }
+      const pxVal = Number(c?.price) || 0;
+      if (pxMin !== null && Number.isFinite(pxMin) && pxMin > 0 && pxVal < pxMin) return false;
+      if (pxMax !== null && Number.isFinite(pxMax) && pxMax > 0 && pxVal > pxMax) return false;
+      return true;
+    });
+  }, [presetFilteredCompanies, deferredSearchQuery, maxPe, minDiv, minPrice, maxPrice]);
+
+  const handleSaveScreenerPreset = useCallback(() => {
+    try {
+      const payload = { selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice };
+      localStorage.setItem('auratrade_screener_saved_preset', JSON.stringify(payload));
+      setSavedPresetExists(true);
+      setScreenerToast('Custom screener view saved.');
+      setTimeout(() => setScreenerToast(''), 2500);
+    } catch (e) {}
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice]);
+
+  const handleLoadScreenerPreset = useCallback(() => {
+    try {
+      const raw = localStorage.getItem('auratrade_screener_saved_preset');
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (p.selectedRegion) setSelectedRegion(p.selectedRegion);
+      if (p.selectedTier) setSelectedTier(p.selectedTier);
+      if (p.selectedSector) setSelectedSector(p.selectedSector);
+      if (p.activePreset) setActivePreset(p.activePreset);
+      if (p.sortBy) setSortBy(p.sortBy);
+      if (p.sortOrder) setSortOrder(p.sortOrder);
+      setMaxPe(p.maxPe ?? '');
+      setMinDiv(p.minDiv ?? '');
+      setMinPrice(p.minPrice ?? '');
+      setMaxPrice(p.maxPrice ?? '');
+      if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice) setShowNumericFilters(true);
+      setScreenerToast('Saved screener preset loaded.');
+      setTimeout(() => setScreenerToast(''), 2500);
+    } catch (e) {}
+  }, []);
+
+  const handleExportScreenerCsv = useCallback(() => {
+    const rows = ['Symbol,Name,Sector,Country,Currency,Price,ChangePercent,PE_Ratio,DividendYield,Rating'];
+    filteredRawCompanies.forEach((c) => {
+      rows.push([
+        c.symbol,
+        `"${String(c.name || '').replace(/"/g, '""')}"`,
+        `"${String(c.sector || '').replace(/"/g, '""')}"`,
+        `"${String(c.country || '').replace(/"/g, '""')}"`,
+        c.currency || 'USD',
+        Number(c.price || 0).toFixed(2),
+        Number(c.changePercent || 0).toFixed(2),
+        c.peRatio ?? '',
+        c.dividendYield ?? c.dividend ?? '0',
+        `"${c.rating || 'HOLD'}"`
+      ].join(','));
+    });
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `AuraTrade_Screener_${filteredRawCompanies.length}_Assets.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [filteredRawCompanies]);
 
   // Paginated companies slice calculation on raw filtered data
   const totalItems = filteredRawCompanies.length;
@@ -2367,7 +2470,8 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         return prev.filter(s => s !== symbol);
       } else {
         if (prev.length >= 4) {
-          alert('You can compare a maximum of 4 assets side-by-side.');
+          setScreenerToast('Maximum 4 assets can be compared side-by-side.');
+          setTimeout(() => setScreenerToast(''), 2800);
           return prev;
         }
         return [...prev, symbol];
@@ -2759,6 +2863,139 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         </div>
       </div>
 
+      {/* Standalone Pro Quantitative Filter Bar, Custom Preset Persistence & CSV Export */}
+      <div
+        className="screener-advanced-strip"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.55rem',
+          marginTop: '-0.25rem'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn ${showNumericFilters ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              onClick={() => setShowNumericFilters((p) => !p)}
+            >
+              <Filter size={12} /> Numeric Filters {(maxPe || minDiv || minPrice || maxPrice) ? '(Active)' : ''}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem' }}
+              onClick={handleSaveScreenerPreset}
+              title="Save current filter & sort configuration locally"
+            >
+              Save Preset
+            </button>
+            {savedPresetExists && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem', color: 'var(--accent-cyan)' }}
+                onClick={handleLoadScreenerPreset}
+              >
+                Load Saved Preset
+              </button>
+            )}
+            {screenerToast && (
+              <span style={{ fontSize: '0.72rem', color: 'var(--bull-green)', fontWeight: 600 }}>{screenerToast}</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ fontSize: '0.72rem', padding: '0.28rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+            onClick={handleExportScreenerCsv}
+            title="Export filtered companies to CSV"
+          >
+            <Download size={12} /> Export CSV ({filteredRawCompanies.length})
+          </button>
+        </div>
+
+        {showNumericFilters && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
+              gap: '0.55rem',
+              padding: '0.65rem 0.85rem',
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)'
+            }}
+          >
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Max P/E Ratio</label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                placeholder="e.g. 25"
+                className="input-field font-mono"
+                value={maxPe}
+                onChange={(e) => setMaxPe(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Min Div Yield (%)</label>
+              <input
+                type="number"
+                step="0.25"
+                min="0"
+                placeholder="e.g. 2.0"
+                className="input-field font-mono"
+                value={minDiv}
+                onChange={(e) => setMinDiv(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Min Price</label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                placeholder="e.g. 50"
+                className="input-field font-mono"
+                value={minPrice}
+                onChange={(e) => setMinPrice(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Max Price</label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                placeholder="e.g. 1000"
+                className="input-field font-mono"
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.72rem' }}
+                onClick={() => { setMaxPe(''); setMinDiv(''); setMinPrice(''); setMaxPrice(''); }}
+              >
+                Reset Ranges
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Top Pagination Bar */}
       {!loading && totalItems > 0 && (
         <PaginationControls
@@ -2980,6 +3217,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         onClose={() => setIsCompareModalOpen(false)}
         symbols={selectedCompareSymbols}
         allCompanies={rawCompanies}
+        quotes={quotes}
         onSelectSymbol={handleSelectSymbol}
         onOpenTradeModal={handleOpenTrade}
         onRemoveSymbol={handleToggleCompare}

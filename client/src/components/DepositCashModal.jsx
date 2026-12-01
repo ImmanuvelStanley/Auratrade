@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   DollarSign,
@@ -14,8 +14,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { soundFx } from '../utils/audio';
+import { CANONICAL_FX_RATES, CURRENCY_SYMBOL_MAP } from '../utils/currencyUtils';
 
 const PRESET_AMOUNTS = [250, 500, 1000, 2500, 5000, 10000];
+const TRANSFER_CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'AED', 'JPY'];
 
 const PAYMENT_METHODS = [
   {
@@ -43,28 +45,47 @@ const PAYMENT_METHODS = [
 
 export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDepositSuccess }) {
   const { token, user } = useAuth();
+  const [transferMode, setTransferMode] = useState('deposit'); // 'deposit' | 'withdraw'
+  const [currencyCode, setCurrencyCode] = useState('USD');
   const [amount, setAmount] = useState('1000');
   const [selectedMethod, setSelectedMethod] = useState('card');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successData, setSuccessData] = useState(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onEsc = (e) => { if (e.key === 'Escape') handleClose(); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  const numAmount = parseFloat(amount) || 0;
-  const projectedBalance = (Number(currentCashBalance) || 0) + numAmount;
+  const fxRate = CANONICAL_FX_RATES[currencyCode] || 1.0;
+  const currPrefix = CURRENCY_SYMBOL_MAP[currencyCode] || '$';
+  const rawInputAmount = parseFloat(amount) || 0;
+  const numAmountUsd = parseFloat((rawInputAmount / fxRate).toFixed(2));
+  const projectedBalance = transferMode === 'withdraw'
+    ? Math.max(0, (Number(currentCashBalance) || 0) - numAmountUsd)
+    : (Number(currentCashBalance) || 0) + numAmountUsd;
 
   const handleDepositSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setError('');
 
-    if (numAmount <= 0) {
-      setError('Please select or enter an amount greater than $0.');
+    if (numAmountUsd <= 0) {
+      setError('Please select or enter an amount greater than 0.');
       return;
     }
 
-    if (numAmount > 50000000) {
-      setError('Maximum single transaction limit is $50,000,000.');
+    if (transferMode === 'withdraw' && numAmountUsd > Number(currentCashBalance || 0) + 0.001) {
+      setError(`Insufficient cash balance ($${Number(currentCashBalance || 0).toFixed(2)} USD available).`);
+      return;
+    }
+
+    if (numAmountUsd > 50000000) {
+      setError('Maximum single transaction limit is $50,000,000 USD.');
       return;
     }
 
@@ -73,25 +94,25 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch('/api/portfolio/deposit', {
+      const endpoint = transferMode === 'withdraw' ? '/api/portfolio/withdraw' : '/api/portfolio/deposit';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          amount: numAmount,
-          paymentMethod: PAYMENT_METHODS.find(m => m.id === selectedMethod)?.name || 'Instant Card Purchase'
+          amount: numAmountUsd,
+          paymentMethod: `${PAYMENT_METHODS.find(m => m.id === selectedMethod)?.name || 'Instant Transfer'} (${currencyCode})`
         })
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to complete cash purchase.');
+        throw new Error(data.error || `Failed to complete ${transferMode}.`);
       }
 
       try {
         soundFx.playAlertChime();
       } catch (err) {}
 
-      // Fire global event for instant client-wide state synchronization
       window.dispatchEvent(
         new CustomEvent('auratrade_user_updated', {
           detail: { cashBalance: data.cashBalance }
@@ -100,10 +121,10 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
 
       setSuccessData(data);
       if (onDepositSuccess) {
-        onDepositSuccess(data.cashBalance, numAmount);
+        onDepositSuccess(data.cashBalance, numAmountUsd);
       }
     } catch (err) {
-      setError(err.message || 'Deposit error. Please verify your connection.');
+      setError(err.message || 'Transfer error. Please verify your connection.');
     } finally {
       setLoading(false);
     }
@@ -116,7 +137,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
   };
 
   return (
-    <div className="modal-overlay" onClick={handleClose} style={{ zIndex: 999999 }}>
+    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={handleClose} style={{ zIndex: 999999 }}>
       <div
         className="modal-card"
         onClick={(e) => e.stopPropagation()}
@@ -169,7 +190,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                 <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
-                  Purchase Trading Cash
+                  {transferMode === 'withdraw' ? 'Withdraw Trading Cash' : 'Purchase Trading Cash'}
                 </span>
                 <span
                   style={{
@@ -177,16 +198,18 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                     fontWeight: 700,
                     padding: '0.12rem 0.45rem',
                     borderRadius: '4px',
-                    background: 'rgba(16, 185, 129, 0.15)',
-                    color: 'var(--bull-green)',
-                    border: '1px solid rgba(16, 185, 129, 0.35)'
+                    background: transferMode === 'withdraw' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                    color: transferMode === 'withdraw' ? 'var(--warning-amber)' : 'var(--bull-green)',
+                    border: transferMode === 'withdraw' ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid rgba(16, 185, 129, 0.35)'
                   }}
                 >
-                  INSTANT CREDIT
+                  {transferMode === 'withdraw' ? 'SIMULATED PAYOUT' : 'INSTANT CREDIT'}
                 </span>
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                Add funds directly to your verified trader cash balance
+                {transferMode === 'withdraw'
+                  ? 'Simulate payout transfer from your available trading balance'
+                  : 'Add funds directly to your verified trader cash balance'}
               </div>
             </div>
           </div>
@@ -195,14 +218,66 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
             type="button"
             className="btn-icon"
             onClick={handleClose}
+            aria-label="Close cash transfer modal"
             style={{ width: '32px', height: '32px', borderRadius: '6px' }}
           >
             <X size={18} />
           </button>
         </div>
 
+        {/* Deposit / Withdraw Switcher & Currency Selector */}
+        {!successData && (
+          <div style={{ padding: '0.75rem 1.5rem 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', background: 'var(--bg-input)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+              {[
+                { id: 'deposit', label: 'Deposit Funds' },
+                { id: 'withdraw', label: 'Withdraw Funds' }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => { setTransferMode(tab.id); setError(''); }}
+                  style={{
+                    padding: '0.32rem 0.75rem',
+                    borderRadius: '6px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    border: 'none',
+                    cursor: 'pointer',
+                    background: transferMode === tab.id ? 'var(--bg-card)' : 'transparent',
+                    color: transferMode === tab.id ? 'var(--accent-cyan)' : 'var(--text-muted)'
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'inline-flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+              {TRANSFER_CURRENCIES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCurrencyCode(c)}
+                  style={{
+                    padding: '0.22rem 0.45rem',
+                    borderRadius: '5px',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: `1px solid ${currencyCode === c ? 'var(--accent-cyan)' : 'var(--border-subtle)'}`,
+                    background: currencyCode === c ? 'rgba(6, 182, 212, 0.16)' : 'transparent',
+                    color: currencyCode === c ? 'var(--accent-cyan)' : 'var(--text-muted)'
+                  }}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Modal Body */}
-        <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ padding: '1.25rem 1.5rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           {successData ? (
             <div
               style={{
@@ -231,10 +306,10 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
               </div>
               <div>
                 <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                  Funds Added Successfully!
+                  {transferMode === 'withdraw' ? 'Withdrawal Processed!' : 'Funds Added Successfully!'}
                 </h3>
                 <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.35rem', marginBottom: 0 }}>
-                  ${numAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} has been credited to your trader balance.
+                  {currPrefix}{rawInputAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} ({numAmountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD) has been {transferMode === 'withdraw' ? 'deducted from' : 'credited to'} your trader balance.
                 </p>
               </div>
 
@@ -297,7 +372,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
               {/* Amount Selector */}
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
-                  Purchase Amount ($ USD)
+                  {transferMode === 'withdraw' ? 'Withdrawal' : 'Purchase'} Amount ({currPrefix} {currencyCode}{currencyCode !== 'USD' ? ` ≈ $${numAmountUsd.toFixed(2)} USD` : ''})
                 </label>
 
                 {/* Preset Chips */}
@@ -319,7 +394,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                         transition: 'all 0.15s ease'
                       }}
                     >
-                      +${preset.toLocaleString()}
+                      {transferMode === 'withdraw' ? '-' : '+'}{currPrefix}{preset.toLocaleString()}
                     </button>
                   ))}
                 </div>
@@ -421,7 +496,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={loading || numAmount <= 0}
+                disabled={loading || numAmountUsd <= 0}
                 style={{
                   width: '100%',
                   padding: '0.8rem',
@@ -431,19 +506,27 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '0.5rem',
-                  background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                  boxShadow: '0 4px 18px rgba(16, 185, 129, 0.35)',
-                  cursor: loading || numAmount <= 0 ? 'not-allowed' : 'pointer'
+                  background: transferMode === 'withdraw'
+                    ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)'
+                    : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                  boxShadow: transferMode === 'withdraw'
+                    ? '0 4px 18px rgba(245, 158, 11, 0.35)'
+                    : '0 4px 18px rgba(16, 185, 129, 0.35)',
+                  cursor: loading || numAmountUsd <= 0 ? 'not-allowed' : 'pointer'
                 }}
               >
                 {loading ? (
                   <>
                     <RefreshCw size={16} className="animate-spin" />
-                    <span>Processing Credit...</span>
+                    <span>Processing Transfer...</span>
                   </>
                 ) : (
                   <>
-                    <span>Purchase & Credit +${numAmount.toLocaleString()} to Balance</span>
+                    <span>
+                      {transferMode === 'withdraw'
+                        ? `Withdraw -${currPrefix}${rawInputAmount.toLocaleString()} ($${numAmountUsd.toLocaleString()} USD)`
+                        : `Purchase & Credit +${currPrefix}${rawInputAmount.toLocaleString()} ($${numAmountUsd.toLocaleString()} USD)`}
+                    </span>
                     <ArrowRight size={16} />
                   </>
                 )}

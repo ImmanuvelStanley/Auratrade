@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Bell, Trash2, Power, AlertTriangle, CheckCircle, RefreshCw, BookmarkCheck, Bookmark, Plus, Search } from 'lucide-react';
+import { Bell, Trash2, Power, AlertTriangle, CheckCircle, RefreshCw, BookmarkCheck, Bookmark, Plus, Search, Edit3, Check, X } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 export function AlertManager({
   alerts = [],
@@ -8,6 +9,7 @@ export function AlertManager({
   isDualMode = false,
   onToggleAlert,
   onDeleteAlert,
+  onUpdateAlert,
   onOpenCreateModal,
   onAddToWatchlist,
   onSelectSymbol,
@@ -15,6 +17,9 @@ export function AlertManager({
 }) {
   const { quotes } = useSocket();
   const [searchFilter, setSearchFilter] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editTarget, setEditTarget] = useState('');
+  const [editCondition, setEditCondition] = useState('ABOVE');
 
   const filteredAlerts = useMemo(() => {
     if (!searchFilter.trim()) return alerts;
@@ -155,6 +160,11 @@ export function AlertManager({
               filteredAlerts.map((a) => {
                 const liveQuote = quotes[a.symbol];
                 const livePrice = liveQuote?.price;
+                const currSym = getCurrencyPrefix(liveQuote?.currency, a.symbol);
+                const isPctMove = a.condition === 'PCT_CHANGE';
+                const targetDisplay = isPctMove
+                  ? `±${Number(a.targetPrice || 0).toFixed(2)}%`
+                  : `${currSym}${a.targetPrice?.toFixed(2)}`;
 
                 const isTriggered = a.status === 'TRIGGERED';
                 const isActive = a.status === 'ACTIVE';
@@ -222,25 +232,47 @@ export function AlertManager({
                       </div>
                     </td>
 
-                    {/* Trigger (Dual Mode) or Condition (Full Mode) */}
+                    {/* Condition / Trigger */}
                     <td style={{ padding: cellPadding, width: isDualMode ? '22%' : undefined }}>
-                      {isDualMode ? (
+                      {editingId === a.id ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
+                          <select
+                            className="input-field font-mono"
+                            value={editCondition}
+                            onChange={(e) => setEditCondition(e.target.value)}
+                            style={{ padding: '0.18rem 0.25rem', fontSize: '0.7rem', width: '62px' }}
+                          >
+                            <option value="ABOVE">≥</option>
+                            <option value="BELOW">≤</option>
+                            <option value="PCT_CHANGE">±%</option>
+                          </select>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            className="input-field font-mono"
+                            value={editTarget}
+                            onChange={(e) => setEditTarget(e.target.value)}
+                            style={{ padding: '0.18rem 0.3rem', fontSize: '0.72rem', width: '72px' }}
+                          />
+                        </div>
+                      ) : isDualMode ? (
                         <span
                           style={{
                             fontSize: '0.74rem',
                             fontWeight: 700,
                             padding: '0.2rem 0.45rem',
                             borderRadius: 'var(--radius-sm)',
-                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : 'var(--bear-red-bg)',
-                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : 'var(--bear-red)',
+                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : a.condition === 'PCT_CHANGE' ? 'rgba(6, 182, 212, 0.14)' : 'var(--bear-red-bg)',
+                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : a.condition === 'PCT_CHANGE' ? 'var(--accent-cyan)' : 'var(--bear-red)',
                             fontFamily: 'monospace',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '0.25rem'
                           }}
-                          title={`Trigger: Price ${a.condition === 'ABOVE' ? 'rises above or equals (≥)' : 'drops below or equals (≤)'} $${a.targetPrice?.toFixed(2)}`}
+                          title={`Trigger: ${isPctMove ? `Intraday move ≥ ±${Number(a.targetPrice || 0).toFixed(2)}%` : `Price ${a.condition === 'ABOVE' ? 'rises above or equals (≥)' : 'drops below or equals (≤)'} ${targetDisplay}`}`}
                         >
-                          {a.condition === 'ABOVE' ? '≥' : '≤'} ${a.targetPrice?.toFixed(2)}
+                          {a.condition === 'ABOVE' ? '≥' : isPctMove ? 'Δ' : '≤'} {targetDisplay}
                         </span>
                       ) : (
                         <span
@@ -249,11 +281,11 @@ export function AlertManager({
                             fontWeight: 600,
                             padding: '0.2rem 0.5rem',
                             borderRadius: 'var(--radius-sm)',
-                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : 'var(--bear-red-bg)',
-                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : 'var(--bear-red)'
+                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : isPctMove ? 'rgba(6, 182, 212, 0.14)' : 'var(--bear-red-bg)',
+                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : isPctMove ? 'var(--accent-cyan)' : 'var(--bear-red)'
                           }}
                         >
-                          {a.condition === 'ABOVE' ? 'Rises Above (≥)' : 'Drops Below (≤)'}
+                          {a.condition === 'ABOVE' ? 'Rises Above (≥)' : isPctMove ? 'Intraday Move (±%)' : 'Drops Below (≤)'}
                         </span>
                       )}
                     </td>
@@ -262,7 +294,7 @@ export function AlertManager({
                     {!isDualMode && (
                       <td style={{ padding: cellPadding }}>
                         <span className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                          ${a.targetPrice?.toFixed(2)}
+                          {targetDisplay}
                         </span>
                       </td>
                     )}
@@ -270,7 +302,7 @@ export function AlertManager({
                     {/* Live Price */}
                     <td style={{ padding: cellPadding, width: isDualMode ? '20%' : undefined }}>
                       <span className="font-mono" style={{ fontWeight: 600, color: 'var(--text-secondary)', fontSize: isDualMode ? '0.82rem' : '0.875rem' }}>
-                        ${livePrice ? livePrice.toFixed(2) : '--'}
+                        {livePrice ? `${currSym}${livePrice.toFixed(2)}` : '--'}
                       </span>
                     </td>
 
@@ -309,25 +341,73 @@ export function AlertManager({
                       </td>
                     )}
 
-                    {/* Actions Column (Power + Delete) */}
+                    {/* Actions Column (Edit + Power + Delete) */}
                     <td style={{ textAlign: 'right', padding: cellPadding, width: isDualMode ? '12%' : undefined }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', justifyContent: 'flex-end' }}>
-                        <button
-                          className="btn-icon"
-                          style={{ padding: '0.3rem' }}
-                          title={isActive ? 'Disable Alert' : 'Re-arm / Enable Alert'}
-                          onClick={() => onToggleAlert(a.id)}
-                        >
-                          <Power size={13} style={{ color: isActive ? 'var(--bull-green)' : 'var(--text-muted)' }} />
-                        </button>
-                        <button
-                          className="btn-icon"
-                          style={{ padding: '0.3rem' }}
-                          title="Delete Alert"
-                          onClick={() => onDeleteAlert(a.id)}
-                        >
-                          <Trash2 size={13} style={{ color: 'var(--text-muted)' }} />
-                        </button>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', justifyContent: 'flex-end' }}>
+                        {editingId === a.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              style={{ padding: '0.28rem' }}
+                              title="Save Alert Changes"
+                              onClick={async () => {
+                                const parsed = parseFloat(editTarget);
+                                if (onUpdateAlert && Number.isFinite(parsed) && parsed > 0) {
+                                  await onUpdateAlert(a.id, { targetPrice: parsed, condition: editCondition, status: 'ACTIVE' });
+                                }
+                                setEditingId(null);
+                              }}
+                            >
+                              <Check size={13} style={{ color: 'var(--bull-green)' }} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              style={{ padding: '0.28rem' }}
+                              title="Cancel Edit"
+                              onClick={() => setEditingId(null)}
+                            >
+                              <X size={13} style={{ color: 'var(--bear-red)' }} />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {onUpdateAlert && (
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                style={{ padding: '0.3rem' }}
+                                title="Edit Alert Target / Condition"
+                                onClick={() => {
+                                  setEditingId(a.id);
+                                  setEditTarget(String(a.targetPrice ?? ''));
+                                  setEditCondition(a.condition || 'ABOVE');
+                                }}
+                              >
+                                <Edit3 size={12} style={{ color: 'var(--text-muted)' }} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              style={{ padding: '0.3rem' }}
+                              title={isActive ? 'Disable Alert' : 'Re-arm / Enable Alert'}
+                              onClick={() => onToggleAlert(a.id)}
+                            >
+                              <Power size={13} style={{ color: isActive ? 'var(--bull-green)' : 'var(--text-muted)' }} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              style={{ padding: '0.3rem' }}
+                              title="Delete Alert"
+                              onClick={() => onDeleteAlert(a.id)}
+                            >
+                              <Trash2 size={13} style={{ color: 'var(--text-muted)' }} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

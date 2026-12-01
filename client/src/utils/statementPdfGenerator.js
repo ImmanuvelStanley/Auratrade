@@ -265,7 +265,24 @@ export function downloadOrderPdf(trade, options = {}) {
   // Regional currency calculation
   const fxMultiplier = fxRate && !isNaN(fxRate) && fxRate > 0 ? fxRate : 1.0;
   const regionalTotal = grossConsideration * fxMultiplier;
-  const currencySymbol = currency === 'INR' ? 'Rs. ' : (currency === 'EUR' ? 'EUR ' : (currency === 'GBP' ? 'GBP ' : (currency === 'AED' ? 'AED ' : '$')));
+  const pdfCurrPrefixes = {
+    USD: '$',
+    INR: 'Rs. ',
+    EUR: 'EUR ',
+    GBP: 'GBP ',
+    AED: 'AED ',
+    SGD: 'S$ ',
+    AUD: 'A$ ',
+    CAD: 'CA$ ',
+    CHF: 'CHF ',
+    JPY: 'JPY ',
+    SAR: 'SAR ',
+    CNY: 'CNY ',
+    HKD: 'HK$ ',
+    KWD: 'KD ',
+    QAR: 'QR '
+  };
+  const currencySymbol = pdfCurrPrefixes[String(currency || 'USD').toUpperCase()] || `${currency} `;
 
   // Draw Header
   let y = drawHeader(doc, {

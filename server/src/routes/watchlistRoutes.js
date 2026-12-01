@@ -9,10 +9,11 @@ const { requireAuth, optionalAuth } = require('../middleware/authMiddleware');
 router.get('/', optionalAuth, async (req, res) => {
   try {
     if (!req.user) {
-      return res.json({ success: true, symbols: [], quotes: [] });
+      return res.json({ success: true, symbols: [], quotes: [], activeList: 'Core Watchlist', lists: {} });
     }
     const userId = req.user.id;
     const symbols = await store.getWatchlist(userId);
+    const groups = await store.getWatchlistGroups(userId);
     const quotes = await Promise.all(
       symbols.map(async (sym) => {
         const cachedRaw = await cacheService.get(`price:${sym}`);
@@ -25,9 +26,39 @@ router.get('/', optionalAuth, async (req, res) => {
       })
     );
 
-    res.json({ success: true, symbols, quotes });
+    res.json({ success: true, symbols, quotes, activeList: groups.activeList, lists: groups.lists });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Create a new named watchlist and switch to it
+router.post('/lists', requireAuth, async (req, res) => {
+  try {
+    const result = await store.createWatchlistGroup(req.user.id, req.body.name);
+    res.status(201).json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Switch active named watchlist
+router.post('/switch', requireAuth, async (req, res) => {
+  try {
+    const result = await store.switchWatchlistGroup(req.user.id, req.body.name);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Persist custom symbol order in active watchlist
+router.put('/reorder', requireAuth, async (req, res) => {
+  try {
+    const symbols = await store.reorderWatchlist(req.user.id, req.body.symbols);
+    res.json({ success: true, symbols });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 

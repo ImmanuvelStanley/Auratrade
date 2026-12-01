@@ -10,7 +10,7 @@ export const Header = React.memo(function Header({
   onSelectSymbol,
   onGoHome
 }) {
-  const { notifications, markAllNotificationsRead } = useSocketNotifications();
+  const { notifications, markAllNotificationsRead, connectionStatus } = useSocketNotifications();
   const [showNotifications, setShowNotifications] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -35,8 +35,24 @@ export const Header = React.memo(function Header({
         {/* Global Live Asset Search */}
         <StockSearch onSelectSymbol={onSelectSymbol} />
 
-        {/* Quick Utility Control Icons (Notifications, Mobile Topics Drawer) */}
+        {/* Quick Utility Control Icons (Connection Alert if offline, Notifications, Mobile Topics Drawer) */}
         <div className="header-controls-cluster">
+          {connectionStatus && connectionStatus !== 'online' && (
+            <span
+              role="status"
+              className="status-pill"
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                padding: '0.2rem 0.5rem',
+                background: connectionStatus === 'offline' ? 'var(--bear-red-bg)' : 'rgba(245, 158, 11, 0.16)',
+                color: connectionStatus === 'offline' ? 'var(--bear-red)' : 'var(--warning-amber)',
+                border: `1px solid ${connectionStatus === 'offline' ? 'rgba(244, 63, 94, 0.35)' : 'rgba(245, 158, 11, 0.35)'}`
+              }}
+            >
+              {connectionStatus === 'offline' ? 'Offline' : 'Reconnecting'}
+            </span>
+          )}
           {/* Notification Bell */}
           <div style={{ position: 'relative' }} className="header-notification-container">
             <button

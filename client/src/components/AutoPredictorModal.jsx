@@ -77,6 +77,13 @@ export const AutoPredictorModal = ({
   const [error, setError] = useState(null);
   const debounceRef = useRef(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onEsc = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [isOpen, onClose]);
+
   const handlePresetChange = (newRisk, newHorizon = horizon) => {
     setRiskMode(newRisk);
     setHorizon(newHorizon);
@@ -161,6 +168,8 @@ export const AutoPredictorModal = ({
   return (
     <div
       className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
       style={{
         position: 'fixed',
         inset: 0,

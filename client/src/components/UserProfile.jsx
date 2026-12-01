@@ -292,6 +292,52 @@ export function UserProfile({
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteStatus, setDeleteStatus] = useState(null); // null | 'loading' | 'confirm' | 'error'
   const [deleteError, setDeleteError] = useState('');
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.twoFactorEnabled));
+  const [twoFactorKey, setTwoFactorKey] = useState('');
+  const [activeSessions, setActiveSessions] = useState([]);
+  const [secActionMsg, setSecActionMsg] = useState('');
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/auth/sessions', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((json) => { if (json.success && Array.isArray(json.sessions)) setActiveSessions(json.sessions); })
+      .catch(() => {});
+  }, [token]);
+
+  const handleToggle2FA = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/auth/2fa/toggle', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (json.success) {
+        setTwoFactorEnabled(Boolean(json.twoFactorEnabled));
+        setTwoFactorKey(json.setupKey || '');
+        setSecActionMsg(json.message || '2FA updated.');
+        setTimeout(() => setSecActionMsg(''), 3500);
+      }
+    } catch (e) {}
+  };
+
+  const handleRevokeSession = async (sessionId) => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/auth/sessions/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      const json = await res.json();
+      if (json.success && Array.isArray(json.sessions)) {
+        setActiveSessions(json.sessions);
+        setSecActionMsg(json.message || 'Session revoked.');
+        setTimeout(() => setSecActionMsg(''), 3000);
+      }
+    } catch (e) {}
+  };
 
   const handleChangePassword = async () => {
     if (!changePwForm.newPassword || changePwForm.newPassword.length < 8) {
@@ -876,10 +922,9 @@ export function UserProfile({
     }
   };
 
+  const [confirmResetPortfolio, setConfirmResetPortfolio] = useState(false);
+
   const handleReset = async () => {
-    if (!window.confirm('Reset your simulation portfolio balance back to $1,000.00? All current holdings and transaction logs will be cleared.')) {
-      return;
-    }
     setResetting(true);
     try {
       const res = await fetch('/api/portfolio/reset', {
@@ -890,6 +935,7 @@ export function UserProfile({
       if (data.success) {
         if (onResetPortfolio) await onResetPortfolio();
         setResetSuccess(true);
+        setConfirmResetPortfolio(false);
         setTimeout(() => setResetSuccess(false), 4000);
       }
     } catch (err) {
@@ -914,8 +960,8 @@ export function UserProfile({
   const dualPnL = formatDualCurrency(unrealizedPnL, 2);
 
   // Live spot price references for bullion purchasing power
-  const goldSpotUsd = Number(metalsData?.gold?.spotPrice) || 2718.50;
-  const silverSpotUsd = Number(metalsData?.silver?.spotPrice) || 32.40;
+  const goldSpotUsd = Number(metalsData?.gold?.spotPrice || metalsData?.spotGold?.price || metalsData?.goldPriceUsd) || 3695.0;
+  const silverSpotUsd = Number(metalsData?.silver?.spotPrice || metalsData?.spotSilver?.price || metalsData?.silverPriceUsd) || 44.9;
   const goldOzPurchasable = cashBalance > 0 ? (cashBalance / goldSpotUsd) : 0;
   const goldGramsPurchasable = goldOzPurchasable * 31.1035;
   const silverOzPurchasable = cashBalance > 0 ? (cashBalance / silverSpotUsd) : 0;
@@ -5335,6 +5381,49 @@ export function UserProfile({
                 Update Password
               </button>
             </div>
+
+            {/* Two-Factor Authentication (2FA) & Active Session Management */}
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>Two-Factor Authentication (2FA / Authenticator)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Add an extra verification key &amp; OTP safeguard on new logins.</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggle2FA}
+                  className={`btn ${twoFactorEnabled ? 'btn-bull' : 'btn-secondary'}`}
+                  style={{ fontSize: '0.78rem', padding: '0.4rem 0.9rem' }}
+                >
+                  {twoFactorEnabled ? '2FA Enabled (Click to Disable)' : 'Enable 2FA Protection'}
+                </button>
+              </div>
+              {twoFactorKey && (
+                <div className="font-mono" style={{ padding: '0.55rem 0.85rem', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.76rem', color: '#34d399' }}>
+                  Authenticator Setup Key: <strong>{twoFactorKey}</strong>
+                </div>
+              )}
+              {secActionMsg && <div style={{ fontSize: '0.76rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>{secActionMsg}</div>}
+
+              {activeSessions.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.25rem' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Active Login Sessions ({activeSessions.length})</div>
+                  {activeSessions.map((sess) => (
+                    <div key={sess.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', fontSize: '0.76rem' }}>
+                      <div>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{sess.device}</div>
+                        <div className="font-mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>IP: {sess.ip} • {sess.active ? 'Current Session' : 'Previous Device'}</div>
+                      </div>
+                      {!sess.active && (
+                        <button type="button" className="btn btn-secondary" onClick={() => handleRevokeSession(sess.id)} style={{ fontSize: '0.7rem', padding: '0.25rem 0.55rem' }}>
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Section 3: Danger Zone — Portfolio Reset */}
@@ -5349,20 +5438,43 @@ export function UserProfile({
                 </p>
               </div>
 
-              <button
-                className="btn profile-reset-btn"
-                onClick={handleReset}
-                disabled={resetting}
-                style={{
-                  padding: '0.55rem 1.15rem',
-                  fontSize: '0.82rem',
-                  gap: '0.45rem'
-                }}
-                title="Reset simulation back to $1,000"
-              >
-                <RefreshCw size={14} className={resetting ? 'spin' : ''} />
-                <span>{resetting ? 'Resetting...' : 'Reset to $1,000 Balance'}</span>
-              </button>
+              {confirmResetPortfolio ? (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-bear"
+                    onClick={handleReset}
+                    disabled={resetting}
+                    style={{ padding: '0.5rem 1rem', fontSize: '0.8rem', fontWeight: 700 }}
+                  >
+                    {resetting ? 'Resetting...' : 'Confirm $1,000 Reset'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setConfirmResetPortfolio(false)}
+                    disabled={resetting}
+                    style={{ padding: '0.5rem 0.85rem', fontSize: '0.8rem' }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="btn profile-reset-btn"
+                  onClick={() => setConfirmResetPortfolio(true)}
+                  disabled={resetting}
+                  style={{
+                    padding: '0.55rem 1.15rem',
+                    fontSize: '0.82rem',
+                    gap: '0.45rem'
+                  }}
+                  title="Reset simulation back to $1,000"
+                >
+                  <RefreshCw size={14} className={resetting ? 'spin' : ''} />
+                  <span>Reset to $1,000 Balance</span>
+                </button>
+              )}
             </div>
           </div>
 

@@ -50,11 +50,44 @@ function hashSeed(str) {
 /**
  * Computes exact OHLCV quote snapshot for any past, present, or future calendar date
  */
-export function computeDateMarketSnapshot(symbol, liveQuote, dateStr) {
+export function computeDateMarketSnapshot(symbol, liveQuote, dateStr, historicalCandles = null) {
   const sym = (symbol || liveQuote?.symbol || 'AAPL').toUpperCase().trim();
   const basePrice = Number(liveQuote?.price) || 335.92;
   const baseVolume = Number(liveQuote?.volume) || 42500000;
   const daysDiff = getDaysDifferenceFromToday(dateStr);
+
+  // Prefer matching real historical OHLC bar when available for past calendar dates
+  if (daysDiff < 0 && Array.isArray(historicalCandles) && historicalCandles.length > 0) {
+    const matchedBar = historicalCandles.find((c) => {
+      const t = c?.time ? new Date(c.time) : null;
+      return t && !Number.isNaN(t.getTime()) && toISODateString(t) === dateStr;
+    });
+    if (matchedBar && Number(matchedBar.close) > 0) {
+      const px = parseFloat(Number(matchedBar.close).toFixed(2));
+      const prevC = parseFloat(Number(matchedBar.open || px).toFixed(2));
+      const chg = parseFloat((px - prevC).toFixed(2));
+      const chgPct = prevC > 0 ? parseFloat(((chg / prevC) * 100).toFixed(2)) : 0;
+      const vsLiveChange = parseFloat((px - basePrice).toFixed(2));
+      const vsLivePercent = basePrice > 0 ? parseFloat(((vsLiveChange / basePrice) * 100).toFixed(2)) : 0;
+      return {
+        mode: 'past',
+        dateStr,
+        formattedDate: formatCalendarDate(dateStr),
+        daysDiff,
+        price: px,
+        change: chg,
+        changePercent: chgPct,
+        dayHigh: parseFloat(Number(matchedBar.high || px).toFixed(2)),
+        dayLow: parseFloat(Number(matchedBar.low || px).toFixed(2)),
+        previousClose: prevC,
+        volume: Number(matchedBar.volume) || baseVolume,
+        vsLiveChange,
+        vsLivePercent,
+        confidence: 100,
+        regime: 'Verified Historical Exchange Bar'
+      };
+    }
+  }
 
   if (daysDiff === 0 || !dateStr) {
     return {

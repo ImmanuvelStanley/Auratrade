@@ -32,7 +32,7 @@ const companyCatalogMap = new Map();
 });
 
 function getCurrencyPrefix(currency, symbol, country) {
-  if (symbol === 'INDIA VIX') return '';
+  if (symbol === 'INDIA VIX' || symbol === 'VIX' || symbol === 'DXY') return '';
   if (currency === 'INR' || country === 'India') return '₹';
   if (currency === 'EUR' || country === 'Germany' || country === 'France' || country === 'Europe') return '€';
   if (currency === 'GBP' || country === 'United Kingdom' || country === 'UK') return '£';
@@ -42,6 +42,11 @@ function getCurrencyPrefix(currency, symbol, country) {
   if (currency === 'AUD' || country === 'Australia') return 'A$';
   if (currency === 'CAD' || country === 'Canada') return 'CA$';
   if (currency === 'CHF' || country === 'Switzerland') return 'CHF ';
+  if (currency === 'SGD' || country === 'Singapore') return 'S$';
+  if (currency === 'AED') return 'د.إ ';
+  if (currency === 'SAR') return 'SAR ';
+  if (currency === 'KWD') return 'KD ';
+  if (currency === 'QAR') return 'QR ';
   if (currency === 'BRL' || country === 'Brazil') return 'R$';
   if (currency === 'KRW' || country === 'South Korea') return '₩';
   if (currency === 'TWD' || country === 'Taiwan') return 'NT$';
@@ -747,7 +752,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                       <strong style={{ color: 'var(--bull-green)' }}>● Real-Time Live Tape</strong>
                     ) : (
                       <strong style={{ color: dateSnapshot.vsLiveChange >= 0 ? 'var(--bull-green)' : 'var(--bear-red)' }}>
-                        {dateSnapshot.vsLiveChange >= 0 ? '+' : '-'}${Math.abs(dateSnapshot.vsLiveChange).toFixed(2)} ({dateSnapshot.vsLivePercent >= 0 ? '+' : ''}{dateSnapshot.vsLivePercent.toFixed(2)}%)
+                        {dateSnapshot.vsLiveChange >= 0 ? '+' : '-'}{currSym}{Math.abs(dateSnapshot.vsLiveChange).toFixed(2)} ({dateSnapshot.vsLivePercent >= 0 ? '+' : ''}{dateSnapshot.vsLivePercent.toFixed(2)}%)
                       </strong>
                     )}
                   </div>
@@ -891,7 +896,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
               <span style={{ color: 'var(--text-secondary)' }}>
                 vs Current Live ({formatPrice(quote.price, currSym)}):{' '}
                 <strong style={{ color: dateSnapshot.vsLiveChange >= 0 ? 'var(--bull-green)' : 'var(--bear-red)' }}>
-                  {dateSnapshot.vsLiveChange >= 0 ? '+' : '-'}${Math.abs(dateSnapshot.vsLiveChange).toFixed(2)} ({dateSnapshot.vsLivePercent >= 0 ? '+' : ''}{dateSnapshot.vsLivePercent.toFixed(2)}%)
+                  {dateSnapshot.vsLiveChange >= 0 ? '+' : '-'}{currSym}{Math.abs(dateSnapshot.vsLiveChange).toFixed(2)} ({dateSnapshot.vsLivePercent >= 0 ? '+' : ''}{dateSnapshot.vsLivePercent.toFixed(2)}%)
                 </strong>
               </span>
               <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>

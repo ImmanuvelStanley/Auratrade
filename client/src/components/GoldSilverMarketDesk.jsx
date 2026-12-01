@@ -153,7 +153,7 @@ const DEFAULT_CITY_WISE_RATES = CITY_METADATA_LIST.map((cd) => {
 // World Currencies Dictionary with Standard FX Rates vs USD
 export const WORLD_CURRENCIES = {
   USD: { code: 'USD', symbol: '$', name: 'US Dollar', rateVsUsd: 1.0, flag: '🇺🇸', locale: 'en-US', isDefault: true },
-  INR: { code: 'INR', symbol: '₹', name: 'Indian Rupee', rateVsUsd: 95.88, flag: '🇮🇳', locale: 'en-IN' },
+  INR: { code: 'INR', symbol: '₹', name: 'Indian Rupee', rateVsUsd: 93.43, flag: '🇮🇳', locale: 'en-IN' },
   GBP: { code: 'GBP', symbol: '£', name: 'British Pound', rateVsUsd: 0.79, flag: '🇬🇧', locale: 'en-GB' },
   EUR: { code: 'EUR', symbol: '€', name: 'Euro', rateVsUsd: 0.92, flag: '🇪🇺', locale: 'de-DE' },
   AED: { code: 'AED', symbol: 'د.إ', name: 'UAE Dirham', rateVsUsd: 3.6725, flag: '🇦🇪', locale: 'ar-AE' },
@@ -946,6 +946,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
   const [chartAsset, setChartAsset] = useState('GOLD_MCX'); // 'GOLD_MCX' | 'GOLD_USD' | 'SILVER_MCX' | 'SILVER_USD' | 'RATIO'
   const [chartTimeframe, setChartTimeframe] = useState('1M'); // '1D' | '1W' | '1M' | '1Y' | '5Y'
   const [chartHoverIndex, setChartHoverIndex] = useState(null);
+  const [bullionHistoryMap, setBullionHistoryMap] = useState({});
 
   // 2. Catalog View Mode
   const [catalogViewMode, setCatalogViewMode] = useState('quotes'); // 'quotes' | 'denominations' | 'import_parity'
@@ -1103,7 +1104,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
 
   // Live Exchange Rates (combining USD, INR, and global fiat currencies)
   const fxRates = useMemo(() => {
-    const liveUsdInr = data?.usdInrRate || 95.88;
+    const liveUsdInr = data?.usdInrRate || 93.43;
     const backendFx = data?.exchangeRates || {};
     const merged = {};
     Object.keys(WORLD_CURRENCIES).forEach((code) => {
@@ -1134,7 +1135,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
   // Format price from base INR amount
   const formatPriceFromInr = (inrVal, decimals = 0) => {
     if (inrVal === undefined || inrVal === null || isNaN(inrVal)) return `${currentCurrency.symbol}0`;
-    const liveUsdInr = fxRates['INR'] || 95.88;
+    const liveUsdInr = fxRates['INR'] || 93.43;
     if (activeCurrency === 'INR') {
       const formatted = new Intl.NumberFormat('en-IN', {
         minimumFractionDigits: decimals,
@@ -1353,12 +1354,33 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
     metalLabel = `925 Sterling Silver Ornaments & Jewellery (92.5%)${activeCityData ? ` • ${activeCityData.city}` : ''}`;
   }
 
+  const [autoApplyGstPref, setAutoApplyGstPref] = useState(() => {
+    try {
+      const k = Object.keys(localStorage).find((key) => key.startsWith('trader_workstation_prefs_'));
+      if (k) {
+        const p = JSON.parse(localStorage.getItem(k) || '{}');
+        if (p.autoApplyBullionGst !== undefined) return Boolean(p.autoApplyBullionGst);
+      }
+    } catch (e) {}
+    return true;
+  });
+
+  useEffect(() => {
+    const onPrefs = (e) => {
+      if (e.detail?.autoApplyBullionGst !== undefined) {
+        setAutoApplyGstPref(Boolean(e.detail.autoApplyBullionGst));
+      }
+    };
+    window.addEventListener('workstation_prefs_changed', onPrefs);
+    return () => window.removeEventListener('workstation_prefs_changed', onPrefs);
+  }, []);
+
   const validWeight = Math.max(0, parseFloat(calcWeight) || 0);
   const validMakingPct = Math.max(0, parseFloat(calcMakingPercent) || 0);
   const baseMetalCost = Math.round(ratePerGram * validWeight);
   const makingChargesCost = Math.round(baseMetalCost * (validMakingPct / 100));
   const subtotalBeforeGst = baseMetalCost + makingChargesCost;
-  const gstAmount = Math.round(subtotalBeforeGst * 0.03); // 3% Indian GST
+  const gstAmount = autoApplyGstPref ? Math.round(subtotalBeforeGst * 0.03) : 0; // 3% Indian GST when enabled in preferences
   const totalEstimatedInvoice = subtotalBeforeGst + gstAmount;
 
   const currentTaxMeta = useMemo(() => {
@@ -1459,8 +1481,51 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
   };
 
   // ---------------------------------------------------------------------------
-  // Advanced Workstation Module 1: Technical Chart Data Generator
+  // Advanced Workstation Module 1: Technical Chart Data (Real API + Fallback)
   // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (!isActive || activeSubTab !== 'charts') return;
+    const cacheKey = `${chartAsset}:${chartTimeframe}`;
+    if (bullionHistoryMap[cacheKey]) return;
+
+    let cancelled = false;
+    async function loadHistory() {
+      try {
+        if (chartAsset === 'RATIO') {
+          const [resG, resS] = await Promise.all([
+            fetch(`/api/stocks/history/GOLD?range=${encodeURIComponent(chartTimeframe)}`),
+            fetch(`/api/stocks/history/SILVER?range=${encodeURIComponent(chartTimeframe)}`)
+          ]);
+          const [jG, jS] = await Promise.all([resG.json(), resS.json()]);
+          if (!cancelled && jG.success && jS.success && Array.isArray(jG.candles) && Array.isArray(jS.candles)) {
+            const len = Math.min(jG.candles.length, jS.candles.length);
+            if (len >= 5) {
+              const gSlice = jG.candles.slice(-len);
+              const sSlice = jS.candles.slice(-len);
+              const combined = gSlice.map((c, idx) => ({
+                time: c.time,
+                close: Number((Number(c.close || 0) / Math.max(0.01, Number(sSlice[idx]?.close || 1))).toFixed(2))
+              }));
+              setBullionHistoryMap((prev) => ({ ...prev, [cacheKey]: combined }));
+            }
+          }
+          return;
+        }
+        const apiSym = chartAsset === 'GOLD_USD' ? 'GOLD'
+          : chartAsset === 'GOLD_MCX' ? 'GOLD.MCX'
+          : chartAsset === 'SILVER_USD' ? 'SILVER'
+          : 'SILVER.MCX';
+        const res = await fetch(`/api/stocks/history/${encodeURIComponent(apiSym)}?range=${encodeURIComponent(chartTimeframe)}`);
+        const json = await res.json();
+        if (!cancelled && json.success && Array.isArray(json.candles) && json.candles.length >= 5) {
+          setBullionHistoryMap((prev) => ({ ...prev, [cacheKey]: json.candles }));
+        }
+      } catch (e) {}
+    }
+    loadHistory();
+    return () => { cancelled = true; };
+  }, [isActive, activeSubTab, chartAsset, chartTimeframe, bullionHistoryMap]);
+
   const chartData = useMemo(() => {
     let basePrice = 129379;
     let label = 'MCX India Gold 10g Futures';
@@ -1493,60 +1558,78 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
       decimals = 0;
       dailyChangePct = mcxSilver?.changePercent || 0.62;
     } else if (chartAsset === 'RATIO') {
-      basePrice = ratio?.ratio ? Number(ratio.ratio) : 83.6;
+      basePrice = ratio?.current ? Number(ratio.current) : (ratio?.ratio ? Number(ratio.ratio) : 83.6);
       label = 'Gold / Silver Price Ratio';
       unit = '';
       decimals = 1;
       dailyChangePct = -0.15;
     }
 
-    let pointsCount = 30;
-    let volatility = 0.008;
-    let overallTrend = dailyChangePct > 0 ? 0.05 : -0.03;
+    const cachedBars = bullionHistoryMap[`${chartAsset}:${chartTimeframe}`];
+    let points = [];
 
-    if (chartTimeframe === '1D') {
-      pointsCount = 24;
-      volatility = 0.002;
-    } else if (chartTimeframe === '1W') {
-      pointsCount = 7;
-      volatility = 0.005;
-    } else if (chartTimeframe === '1M') {
-      pointsCount = 30;
-      volatility = 0.01;
-    } else if (chartTimeframe === '1Y') {
-      pointsCount = 52;
-      volatility = 0.02;
-      overallTrend = 0.18;
-    } else if (chartTimeframe === '5Y') {
-      pointsCount = 60;
-      volatility = 0.035;
-      overallTrend = 0.85;
-    }
-
-    const now = new Date();
-    const points = [];
-    const seed = (chartAsset.charCodeAt(0) + chartAsset.charCodeAt(chartAsset.length - 1)) * 19;
-
-    for (let i = pointsCount - 1; i >= 0; i--) {
-      const progress = (pointsCount - 1 - i) / (pointsCount - 1 || 1);
-      const pseudoNoise = Math.sin(seed + i * 2.7) * 0.6 + Math.cos(seed + i * 1.3) * 0.4;
-      const trendFactor = (1 - progress) * (-overallTrend);
-      const pointPrice = basePrice * (1 + trendFactor + pseudoNoise * volatility);
-
-      const pDate = new Date(now);
-      if (chartTimeframe === '1D') pDate.setHours(now.getHours() - i);
-      else if (chartTimeframe === '1W') pDate.setDate(now.getDate() - i);
-      else if (chartTimeframe === '1M') pDate.setDate(now.getDate() - i);
-      else if (chartTimeframe === '1Y') pDate.setDate(now.getDate() - i * 7);
-      else if (chartTimeframe === '5Y') pDate.setMonth(now.getMonth() - i);
-
-      points.push({
-        index: pointsCount - 1 - i,
-        price: i === 0 ? basePrice : pointPrice,
-        date: chartTimeframe === '1D'
-          ? pDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          : pDate.toLocaleDateString([], { month: 'short', day: 'numeric', year: chartTimeframe === '5Y' ? '2-digit' : undefined })
+    if (Array.isArray(cachedBars) && cachedBars.length >= 5) {
+      points = cachedBars.map((bar, idx) => {
+        const dt = new Date(bar.time);
+        const validDt = !Number.isNaN(dt.getTime());
+        return {
+          index: idx,
+          price: idx === cachedBars.length - 1 && Number(basePrice) > 0 ? Number(basePrice) : Number(bar.close || bar.price || basePrice),
+          date: validDt
+            ? (chartTimeframe === '1D'
+              ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : dt.toLocaleDateString([], { month: 'short', day: 'numeric', year: chartTimeframe === '5Y' ? '2-digit' : undefined }))
+            : String(bar.time || `Bar ${idx + 1}`)
+        };
       });
+    } else {
+      let pointsCount = 30;
+      let volatility = 0.008;
+      let overallTrend = dailyChangePct > 0 ? 0.05 : -0.03;
+
+      if (chartTimeframe === '1D') {
+        pointsCount = 24;
+        volatility = 0.002;
+      } else if (chartTimeframe === '1W') {
+        pointsCount = 7;
+        volatility = 0.005;
+      } else if (chartTimeframe === '1M') {
+        pointsCount = 30;
+        volatility = 0.01;
+      } else if (chartTimeframe === '1Y') {
+        pointsCount = 52;
+        volatility = 0.02;
+        overallTrend = 0.18;
+      } else if (chartTimeframe === '5Y') {
+        pointsCount = 60;
+        volatility = 0.035;
+        overallTrend = 0.85;
+      }
+
+      const now = new Date();
+      const seed = (chartAsset.charCodeAt(0) + chartAsset.charCodeAt(chartAsset.length - 1)) * 19;
+
+      for (let i = pointsCount - 1; i >= 0; i--) {
+        const progress = (pointsCount - 1 - i) / (pointsCount - 1 || 1);
+        const pseudoNoise = Math.sin(seed + i * 2.7) * 0.6 + Math.cos(seed + i * 1.3) * 0.4;
+        const trendFactor = (1 - progress) * (-overallTrend);
+        const pointPrice = basePrice * (1 + trendFactor + pseudoNoise * volatility);
+
+        const pDate = new Date(now);
+        if (chartTimeframe === '1D') pDate.setHours(now.getHours() - i);
+        else if (chartTimeframe === '1W') pDate.setDate(now.getDate() - i);
+        else if (chartTimeframe === '1M') pDate.setDate(now.getDate() - i);
+        else if (chartTimeframe === '1Y') pDate.setDate(now.getDate() - i * 7);
+        else if (chartTimeframe === '5Y') pDate.setMonth(now.getMonth() - i);
+
+        points.push({
+          index: pointsCount - 1 - i,
+          price: i === 0 ? basePrice : pointPrice,
+          date: chartTimeframe === '1D'
+            ? pDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : pDate.toLocaleDateString([], { month: 'short', day: 'numeric', year: chartTimeframe === '5Y' ? '2-digit' : undefined })
+        });
+      }
     }
 
     const prices = points.map(p => p.price);
@@ -1578,7 +1661,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
       rsi,
       basePrice
     };
-  }, [chartAsset, chartTimeframe, spotGold, spotSilver, mcxGold, mcxSilver, ratio]);
+  }, [chartAsset, chartTimeframe, spotGold, spotSilver, mcxGold, mcxSilver, ratio, bullionHistoryMap]);
 
   // ---------------------------------------------------------------------------
   // Advanced Workstation Module 2: Old Gold Scrap / Exchange Valuation
@@ -1678,14 +1761,14 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
   // ---------------------------------------------------------------------------
   const importParity = useMemo(() => {
     const spotUsd = spotGold?.price || 3758.10;
-    const fxInr = fxRates?.INR || 84.50;
+    const fxInr = fxRates?.INR || 93.43;
     const troyOzGrams = 31.1034768;
     const rawGoldPerGramInr = (spotUsd * fxInr) / troyOzGrams;
     const rawGoldPer10gInr = rawGoldPerGramInr * 10;
 
     const bcdRate = 0.06;
-    const aidcRate = 0.055;
-    const totalDutyRate = bcdRate + aidcRate; // 11.5%
+    const aidcRate = 0.01;
+    const totalDutyRate = bcdRate + aidcRate; // 7.0% customs + AIDC
     const dutyAmount10g = rawGoldPer10gInr * totalDutyRate;
     const subtotalWithDuty10g = rawGoldPer10gInr + dutyAmount10g;
 
@@ -1745,14 +1828,14 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
     const timeNow = liveClock.time || istTime || '14:30:00';
     const dateNow = liveClock.date || istDate || new Date().toLocaleDateString();
 
-    const summaryText = `🏆 AURATRADE BULLION DESK — OFFICIAL RATES SNAPSHOT
+    const summaryText = `🏆 AURATRADE BULLION DESK — OFFICIAL RATES SNAPSHOT (${currentCurrency.code})
 📅 Date: ${dateNow} | IST: ${timeNow}
 📍 Benchmark: Mumbai IBJA / MCX India Futures
 
-✨ 24K Pure Gold (999.9): ₹${r24k1g.toLocaleString()}/g • ₹${r24k10g.toLocaleString()}/10g
-✨ 22K Hallmark Gold (916): ₹${r22k1g.toLocaleString()}/g • ₹${r22k8g.toLocaleString()}/8g (1 Pavan)
-✨ 18K Diamond Gold (750): ₹${r18k1g.toLocaleString()}/g
-🥈 Fine Silver (999): ₹${rSil1g.toLocaleString()}/g • ₹${rSil1kg.toLocaleString()}/1kg
+✨ 24K Pure Gold (999.9): ${formatPriceFromInr(r24k1g, 2)}/g • ${formatPriceFromInr(r24k10g, 2)}/10g
+✨ 22K Hallmark Gold (916): ${formatPriceFromInr(r22k1g, 2)}/g • ${formatPriceFromInr(r22k8g, 2)}/8g (1 Pavan)
+✨ 18K Diamond Gold (750): ${formatPriceFromInr(r18k1g, 2)}/g
+🥈 Fine Silver (999): ${formatPriceFromInr(rSil1g, 2)}/g • ${formatPriceFromInr(rSil1kg, 2)}/1kg
 
 📊 MCX Market Status: ${mcxStatus || 'OPEN'}
 🌐 Verified by AuraTrade Institutional Bullion Gateway`;
@@ -6538,7 +6621,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
               </div>
 
               <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                Rates include 6% Basic Customs Duty + 5.5% AIDC + 3% GST. 100% BIS Hallmarked (IS 1417 standard).
+                Rates include 6% Basic Customs Duty + 1% AIDC + 3% GST (~10.3% effective duty). 100% BIS Hallmarked (IS 1417 standard).
               </div>
             </div>
           </div>

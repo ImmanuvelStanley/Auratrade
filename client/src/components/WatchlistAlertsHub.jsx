@@ -24,19 +24,26 @@ import { WatchlistCompanyChooserModal } from './WatchlistCompanyChooserModal';
 
 export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
   watchlistSymbols = [],
+  watchlistMeta = { activeList: 'Core Watchlist', lists: {} },
   activeSymbol,
   alerts = [],
   onSelectSymbol,
   onAddToWatchlist,
   onRemoveFromWatchlist,
+  onReorderWatchlist,
+  onSwitchWatchlist,
+  onCreateWatchlist,
   onToggleAlert,
   onDeleteAlert,
+  onUpdateAlert,
   onOpenCreateAlertModal,
   initialViewMode = 'dual'
 }) {
   const { quotes } = useSocket();
   const [viewMode, setViewMode] = useState(initialViewMode); // 'dual' | 'watchlist' | 'alerts'
   const [isChooserOpen, setIsChooserOpen] = useState(false);
+  const [newListName, setNewListName] = useState('');
+  const [showNewListInput, setShowNewListInput] = useState(false);
 
   React.useEffect(() => {
     setViewMode(initialViewMode);
@@ -324,10 +331,69 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
           </button>
         </div>
 
-        {/* Quick Helper Badge */}
-        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <Sparkles size={13} style={{ color: 'var(--warning-amber)' }} />
-          <span>Click the bell on any watched stock to arm an instant price alert</span>
+        {/* Quick Helper Badge & Multi-Watchlist Switcher */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {Object.keys(watchlistMeta?.lists || {}).length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
+              {Object.keys(watchlistMeta.lists).map((listName) => {
+                const isSel = listName === watchlistMeta.activeList;
+                return (
+                  <button
+                    key={listName}
+                    type="button"
+                    onClick={() => onSwitchWatchlist && onSwitchWatchlist(listName)}
+                    className={`btn ${isSel ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ fontSize: '0.7rem', padding: '0.24rem 0.55rem' }}
+                  >
+                    {listName} ({watchlistMeta.lists[listName]?.length || 0})
+                  </button>
+                );
+              })}
+              {onCreateWatchlist && (
+                showNewListInput ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newListName.trim()) return;
+                      await onCreateWatchlist(newListName.trim());
+                      setNewListName('');
+                      setShowNewListInput(false);
+                    }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                  >
+                    <input
+                      type="text"
+                      className="input-field"
+                      placeholder="List name..."
+                      value={newListName}
+                      onChange={(e) => setNewListName(e.target.value)}
+                      style={{ height: '26px', width: '105px', fontSize: '0.72rem', padding: '0.15rem 0.4rem' }}
+                      autoFocus
+                    />
+                    <button type="submit" className="btn btn-primary" style={{ height: '26px', fontSize: '0.7rem', padding: '0 0.45rem' }}>
+                      Add
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={() => setShowNewListInput(false)} style={{ height: '26px', fontSize: '0.7rem', padding: '0 0.4rem' }}>
+                      ×
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowNewListInput(true)}
+                    style={{ fontSize: '0.7rem', padding: '0.24rem 0.5rem' }}
+                  >
+                    <Plus size={11} /> New List
+                  </button>
+                )
+              )}
+            </div>
+          )}
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Sparkles size={13} style={{ color: 'var(--warning-amber)' }} />
+            <span>Click the bell on any stock to arm an alert</span>
+          </div>
         </div>
       </div>
 
@@ -354,6 +420,7 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
               onSelectSymbol={onSelectSymbol}
               onAddToWatchlist={onAddToWatchlist}
               onRemoveFromWatchlist={onRemoveFromWatchlist}
+              onReorderWatchlist={onReorderWatchlist}
               onOpenAlertModal={onOpenCreateAlertModal}
             />
           </div>
@@ -366,6 +433,7 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
               isDualMode={true}
               onToggleAlert={onToggleAlert}
               onDeleteAlert={onDeleteAlert}
+              onUpdateAlert={onUpdateAlert}
               onOpenCreateModal={onOpenCreateAlertModal}
               onAddToWatchlist={onAddToWatchlist}
               onSelectSymbol={onSelectSymbol}
@@ -384,6 +452,7 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
             onSelectSymbol={onSelectSymbol}
             onAddToWatchlist={onAddToWatchlist}
             onRemoveFromWatchlist={onRemoveFromWatchlist}
+            onReorderWatchlist={onReorderWatchlist}
             onOpenAlertModal={onOpenCreateAlertModal}
           />
         </div>
@@ -396,6 +465,7 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
             watchlistSymbols={watchlistSymbols}
             onToggleAlert={onToggleAlert}
             onDeleteAlert={onDeleteAlert}
+            onUpdateAlert={onUpdateAlert}
             onOpenCreateModal={onOpenCreateAlertModal}
             onAddToWatchlist={onAddToWatchlist}
             onSelectSymbol={onSelectSymbol}

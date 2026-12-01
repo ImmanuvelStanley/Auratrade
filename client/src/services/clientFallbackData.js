@@ -50,7 +50,7 @@ const ensureQuotes = {
   'NIKKEI 225': { symbol: 'NIKKEI 225', name: 'Nikkei Tokyo', price: 65142.78, change: -124.32, changePercent: -0.19, currency: 'JPY', previousClose: 65267.10, dayHigh: 65400.00, dayLow: 64980.00, volume: 55000000, lastTickDirection: 'down' },
   'HANG SENG': { symbol: 'HANG SENG', name: 'Hang Seng HK', price: 17450.60, change: 60.40, changePercent: 0.35, currency: 'HKD', previousClose: 17390.20, dayHigh: 17520.00, dayLow: 17340.00, volume: 41000000, lastTickDirection: 'up' },
   'BTC/USD': { symbol: 'BTC/USD', name: 'Bitcoin', price: 64250.00, change: 1350.00, changePercent: 2.14, currency: 'USD', previousClose: 62900.00, dayHigh: 64900.00, dayLow: 62700.00, volume: 185000, lastTickDirection: 'up' },
-  'USD/INR': { symbol: 'USD/INR', name: 'USD/INR Forex', price: 95.82, change: -0.13, changePercent: -0.14, currency: 'INR', previousClose: 95.95, dayHigh: 96.10, dayLow: 95.75, volume: 1500000, lastTickDirection: 'down' },
+  'USD/INR': { symbol: 'USD/INR', name: 'USD/INR Forex', price: 93.43, change: -0.04, changePercent: -0.04, currency: 'INR', previousClose: 93.47, dayHigh: 93.65, dayLow: 93.30, volume: 1500000, lastTickDirection: 'down' },
   'INDIA VIX': { symbol: 'INDIA VIX', name: 'India VIX', price: 11.77, change: 0.42, changePercent: 3.70, currency: '', previousClose: 11.35, dayHigh: 12.10, dayLow: 11.20, volume: 850000, lastTickDirection: 'up' },
   'AAPL': { symbol: 'AAPL', name: 'Apple Inc.', price: 335.92, change: -1.10, changePercent: -0.33, currency: 'USD', previousClose: 337.02, dayHigh: 339.40, dayLow: 334.80, volume: 48200000, lastTickDirection: 'down' },
   'NVDA': { symbol: 'NVDA', name: 'NVIDIA Corporation', price: 224.58, change: -0.93, changePercent: -0.41, currency: 'USD', previousClose: 225.51, dayHigh: 227.80, dayLow: 223.10, volume: 85400000, lastTickDirection: 'down' },
@@ -445,18 +445,18 @@ export function getNSEIndiaFallbackData() {
       { symbol: 'TATASTEEL', name: 'Tata Steel Ltd.', ltp: 154.20, change: +1.80, changePercent: +1.18, pChange: +1.18, volume: '28.4M', high52: 184.60, low52: 120.50 }
     ],
     topLosers: [
-      { symbol: 'RELIANCE', name: 'Reliance Industries Ltd.', ltp: 2985.40, change: -48.60, changePercent: -1.60, pChange: -1.60, volume: '5.24M', high52: 3217.90, low52: 2221.00 },
-      { symbol: 'INFY', name: 'Infosys Ltd.', ltp: 1874.15, change: -28.40, changePercent: -1.46, pChange: -1.46, volume: '4.89M', high52: 2006.00, low52: 1358.00 },
-      { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', ltp: 1642.50, change: -18.20, changePercent: -1.10, pChange: -1.10, volume: '12.6M', high52: 1794.00, low52: 1363.00 },
-      { symbol: 'TCS', name: 'Tata Consultancy Services', ltp: 4195.25, change: -42.00, changePercent: -0.94, pChange: -0.94, volume: '1.92M', high52: 4592.00, low52: 3400.00 },
-      { symbol: 'ICICIBANK', name: 'ICICI Bank Ltd.', ltp: 1215.30, change: -9.80, changePercent: -0.80, pChange: -0.80, volume: '9.45M', high52: 1320.00, low52: 960.00 }
+      { symbol: 'INFY', name: 'Infosys Ltd.', ltp: 1874.15, change: -12.30, changePercent: -0.65, pChange: -0.65, volume: '4.89M', high52: 2006.00, low52: 1358.00 },
+      { symbol: 'TCS', name: 'Tata Consultancy Services', ltp: 4195.25, change: -24.50, changePercent: -0.58, pChange: -0.58, volume: '1.92M', high52: 4592.00, low52: 3400.00 },
+      { symbol: 'SBIN', name: 'State Bank of India', ltp: 826.80, change: -4.20, changePercent: -0.51, pChange: -0.51, volume: '8.10M', high52: 912.00, low52: 600.00 },
+      { symbol: 'WIPRO', name: 'Wipro Limited', ltp: 567.30, change: -5.10, changePercent: -0.89, pChange: -0.89, volume: '5.40M', high52: 615.00, low52: 425.00 },
+      { symbol: 'ASIANPAINT', name: 'Asian Paints Ltd.', ltp: 2945.60, change: -31.40, changePercent: -1.05, pChange: -1.05, volume: '2.15M', high52: 3422.00, low52: 2670.00 }
     ],
     mostActiveValue: [
-      { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', ltp: 1642.50, change: -18.20, changePercent: -1.10, pChange: -1.10, turnoverCr: 2068.45, volume: '12.6M', high52: 1794.00, low52: 1363.00 },
-      { symbol: 'RELIANCE', name: 'Reliance Industries Ltd.', ltp: 2985.40, change: -48.60, changePercent: -1.60, pChange: -1.60, turnoverCr: 1564.20, volume: '5.24M', high52: 3217.90, low52: 2221.00 },
+      { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', ltp: 1682.40, change: +8.90, changePercent: +0.53, pChange: +0.53, turnoverCr: 2068.45, volume: '12.6M', high52: 1794.00, low52: 1363.00 },
+      { symbol: 'RELIANCE', name: 'Reliance Industries Ltd.', ltp: 2985.40, change: +18.20, changePercent: +0.61, pChange: +0.61, turnoverCr: 1564.20, volume: '5.24M', high52: 3217.90, low52: 2221.00 },
       { symbol: 'TATASTEEL', name: 'Tata Steel Ltd.', ltp: 154.20, change: +1.80, changePercent: +1.18, pChange: +1.18, turnoverCr: 1378.90, volume: '28.4M', high52: 184.60, low52: 120.50 },
-      { symbol: 'INFY', name: 'Infosys Limited', ltp: 1912.80, change: -28.40, changePercent: -1.46, pChange: -1.46, turnoverCr: 935.40, volume: '4.89M', high52: 2006.00, low52: 1358.00 },
-      { symbol: 'ICICIBANK', name: 'ICICI Bank Ltd.', ltp: 1215.30, change: -9.80, changePercent: -0.80, pChange: -0.80, turnoverCr: 1148.50, volume: '9.45M', high52: 1320.00, low52: 960.00 }
+      { symbol: 'INFY', name: 'Infosys Limited', ltp: 1874.15, change: -12.30, changePercent: -0.65, pChange: -0.65, turnoverCr: 935.40, volume: '4.89M', high52: 2006.00, low52: 1358.00 },
+      { symbol: 'ICICIBANK', name: 'ICICI Bank Ltd.', ltp: 1248.60, change: +6.10, changePercent: +0.49, pChange: +0.49, turnoverCr: 1148.50, volume: '9.45M', high52: 1320.00, low52: 960.00 }
     ],
     mostActiveVolume: [
       { symbol: 'IDEA', name: 'Vodafone Idea Ltd.', ltp: 13.45, change: +0.25, changePercent: +1.89, pChange: +1.89, volume: '142.8M', turnoverCr: 192.10, high52: 19.15, low52: 8.20 },
@@ -478,7 +478,7 @@ export function getNSEIndiaFallbackData() {
       { symbol: 'NIFTY HEALTHCARE', name: 'Healthcare', price: 14210.90, change: +118.20, changePercent: +0.84, pChange: +0.84 }
     ],
     currencyDesk: [
-      { pair: 'USD/INR', ltp: 95.82, change: -0.13, changePercent: -0.14, pChange: -0.14, dayHigh: 95.95, dayLow: 95.78 },
+      { pair: 'USD/INR', ltp: 93.43, change: -0.04, changePercent: -0.04, pChange: -0.04, dayHigh: 93.65, dayLow: 93.30 },
       { pair: 'EUR/INR', ltp: 104.22, change: -0.18, changePercent: -0.17, pChange: -0.17, dayHigh: 104.55, dayLow: 104.10 },
       { pair: 'GBP/INR', ltp: 124.60, change: +0.22, changePercent: +0.18, pChange: +0.18, dayHigh: 124.90, dayLow: 124.30 },
       { pair: 'JPY/INR', ltp: 64.15, change: -0.10, changePercent: -0.15, pChange: -0.15, dayHigh: 64.40, dayLow: 64.02 }

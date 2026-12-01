@@ -203,13 +203,14 @@ router.post('/trade', requireAuth, async (req, res) => {
 router.post('/orders', requireAuth, async (req, res) => {
   try {
     const userId = req.user.id;
-    const { symbol, type, orderKind = 'LIMIT', shares, targetPrice, allowReserveBreach } = req.body;
+    const { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct, allowReserveBreach } = req.body;
     const result = await store.createPendingOrder(userId, {
       symbol,
       type,
       orderKind,
       shares,
       targetPrice,
+      trailingPct,
       allowReserveBreach
     });
     res.json({
@@ -257,6 +258,28 @@ router.post('/deposit', requireAuth, async (req, res) => {
     res.json({
       success: true,
       message: `Successfully purchased and deposited $${depositAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} into your trading account!`,
+      cashBalance: result.portfolio.cashBalance,
+      transaction: result.transaction,
+      portfolio: result.portfolio
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Simulated cash withdrawal from paper trading balance
+router.post('/withdraw', requireAuth, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { amount, paymentMethod, note } = req.body;
+    const withdrawAmt = parseFloat(amount);
+    if (isNaN(withdrawAmt) || withdrawAmt <= 0) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid withdrawal amount greater than $0.' });
+    }
+    const result = await store.withdrawFunds(userId, withdrawAmt, paymentMethod || 'ACH / Bank Transfer', note);
+    res.json({
+      success: true,
+      message: `Withdrew $${withdrawAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} from trading balance.`,
       cashBalance: result.portfolio.cashBalance,
       transaction: result.transaction,
       portfolio: result.portfolio

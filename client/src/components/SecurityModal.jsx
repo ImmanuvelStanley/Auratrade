@@ -48,46 +48,31 @@ export function SecurityModal({ isOpen, onClose }) {
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchSecurityStatus();
-      const interval = setInterval(fetchSecurityStatus, 15000);
-      return () => clearInterval(interval);
-    }
-  }, [isOpen, fetchSecurityStatus]);
+    if (!isOpen) return;
+    const onEsc = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    window.addEventListener('keydown', onEsc);
+    fetchSecurityStatus();
+    const interval = setInterval(fetchSecurityStatus, 15000);
+    return () => {
+      window.removeEventListener('keydown', onEsc);
+      clearInterval(interval);
+    };
+  }, [isOpen, fetchSecurityStatus, onClose]);
 
-  // Run a real-time live penetration simulation to prove backend defense
+  // Run a real-time safe penetration probe against backend defense signatures
   const handleSimulateAttack = async (type = 'sqli') => {
     setSimulating(true);
     setSimulationResult(null);
 
     try {
-      let endpoint = '';
-      let options = {};
-
-      if (type === 'sqli') {
-        endpoint = '/api/stocks?probe_test=' + encodeURIComponent("' UNION SELECT * FROM secret_data--");
-      } else if (type === 'xss') {
-        endpoint = '/api/auth/send-otp';
-        options = {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: "<script>alert('Simulated XSS')</script>" })
-        };
-      } else if (type === 'traversal') {
-        endpoint = '/api/stocks?file=' + encodeURIComponent('../../../../etc/passwd');
-      }
-
       const startTime = performance.now();
-      const res = await fetch(endpoint, options);
-      const elapsedMs = Math.round(performance.now() - startTime);
-      const data = await res.json().catch(() => ({}));
-
-      // Immediately unban so local user session is not locked
-      await fetch('/api/security/unban', {
+      const res = await fetch('/api/security/simulate-probe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clearAll: true })
+        body: JSON.stringify({ attackType: type })
       });
+      const elapsedMs = Math.round(performance.now() - startTime);
+      const data = await res.json().catch(() => ({}));
 
       setSimulationResult({
         success: res.status === 403,
@@ -96,8 +81,8 @@ export function SecurityModal({ isOpen, onClose }) {
         type: data.type || type.toUpperCase(),
         incidentId: data.incidentId || 'SEC_VERIFIED',
         elapsedMs,
-        message: res.status === 403 
-          ? `Backend Sentinel intercepted threat in ${elapsedMs}ms with HTTP 403 Forbidden! Data is 100% safe.` 
+        message: res.status === 403
+          ? `Backend Sentinel intercepted threat in ${elapsedMs}ms with HTTP 403 Forbidden! Data is 100% safe.`
           : 'Simulation completed.'
       });
 
@@ -117,6 +102,8 @@ export function SecurityModal({ isOpen, onClose }) {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       style={{
         position: 'fixed',
         inset: 0,

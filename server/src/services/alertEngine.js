@@ -2,6 +2,17 @@ const store = require('../models/store');
 const cacheService = require('./cacheService');
 const marketNotificationService = require('./marketNotificationService');
 
+function getAlertCurrencySymbol(quote = {}) {
+  const curr = String(quote.currency || '').toUpperCase();
+  const sym = String(quote.symbol || '').toUpperCase();
+  if (curr === 'INR' || sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX')) return '₹';
+  if (curr === 'GBP' || sym.endsWith('.L')) return '£';
+  if (curr === 'EUR' || sym.endsWith('.DE') || sym.endsWith('.PA')) return '€';
+  if (curr === 'JPY' || sym.endsWith('.T')) return '¥';
+  if (curr === 'HKD' || sym.endsWith('.HK')) return 'HK$';
+  return '$';
+}
+
 class AlertEngine {
   constructor() {
     this.io = null;
@@ -55,6 +66,7 @@ class AlertEngine {
         }
       }
 
+      const currSym = getAlertCurrencySymbol(quote);
       let triggered = false;
       let reason = '';
 
@@ -62,12 +74,12 @@ class AlertEngine {
         if (price >= alert.targetPrice) {
           // Check if crossed above or first check
           triggered = true;
-          reason = `${symbol} surged above target $${alert.targetPrice.toFixed(2)} (Current: $${price.toFixed(2)})`;
+          reason = `${symbol} surged above target ${currSym}${alert.targetPrice.toFixed(2)} (Current: ${currSym}${price.toFixed(2)})`;
         }
       } else if (alert.condition === 'BELOW') {
         if (price <= alert.targetPrice) {
           triggered = true;
-          reason = `${symbol} dropped below target $${alert.targetPrice.toFixed(2)} (Current: $${price.toFixed(2)})`;
+          reason = `${symbol} dropped below target ${currSym}${alert.targetPrice.toFixed(2)} (Current: ${currSym}${price.toFixed(2)})`;
         }
       } else if (alert.condition === 'PCT_CHANGE') {
         if (Math.abs(changePercent) >= Math.abs(alert.targetPrice)) {

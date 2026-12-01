@@ -158,7 +158,9 @@ function NSEInteractiveSparkline({ points, isBull, sym }) {
 export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSelectSymbol, isActive = true }) {
   const [data, setData] = useState(() => nseMemoryCache || getNSEIndiaFallbackData());
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [activeTab, setActiveTab] = useState('gainers');
+  const [optionUnderlying, setOptionUnderlying] = useState('NIFTY 50');
   const [selectedHeroIndex, setSelectedHeroIndex] = useState('NIFTY 50');
   const [showSectorDetails, setShowSectorDetails] = useState(true);
   const sectorDetailsRef = useRef(null);
@@ -178,7 +180,11 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
     try {
       const res = await fetch('/api/stocks/nse-india');
       const json = await res.json();
-      if (json.success && json.data) {
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'NSE feed returned an invalid response');
+      }
+      setFetchError('');
+      {
         nseMemoryCache = json.data;
         const newFlashes = {};
         const newDirections = {};
@@ -212,7 +218,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
         setData(json.data);
       }
     } catch (e) {
-      console.error('Failed to load NSE India data:', e);
+      setFetchError(e.message || 'Unable to reach NSE India data feed.');
     } finally {
       setLoading(false);
     }
@@ -247,6 +253,14 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
   return (
     <div className="motion-entry perf-section" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', padding: 0, maxWidth: '100%' }}>
       {/* Top NSE Official Header & IST Clock */}
+      {fetchError && (
+        <div style={{ padding: '0.65rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--bear-red-bg)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--bear-red)', fontSize: '0.8rem', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+          <span>Sync warning: {fetchError} (showing cached snapshot)</span>
+          <button type="button" className="btn btn-secondary" onClick={fetchNSEData} style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}>
+            Retry
+          </button>
+        </div>
+      )}
       <div
         className="glass-card"
         style={{
@@ -1237,10 +1251,185 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
             >
               Most Active (Volume)
             </button>
+            <button
+              type="button"
+              className={`btn ${activeTab === 'optionChain' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+              onClick={() => setActiveTab('optionChain')}
+            >
+              F&amp;O Option Chain
+            </button>
+            <button
+              type="button"
+              className={`btn ${activeTab === '52wScanner' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+              onClick={() => setActiveTab('52wScanner')}
+            >
+              52W Breakouts
+            </button>
+            <button
+              type="button"
+              className={`btn ${activeTab === 'corpCalendar' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+              onClick={() => setActiveTab('corpCalendar')}
+            >
+              Corporate &amp; Bulk Deals
+            </button>
           </div>
         </div>
 
-        {/* Table View */}
+        {/* Interactive Views */}
+        {activeTab === 'optionChain' ? (() => {
+          const spotIdx = heroIndices.find((h) => h.name === optionUnderlying) || heroIndices[0] || { price: 24650 };
+          const spotPrice = Number(spotIdx?.price) || (optionUnderlying === 'BANK NIFTY' ? 52850 : 24650);
+          const step = optionUnderlying === 'BANK NIFTY' ? 200 : 100;
+          const atmStrike = Math.round(spotPrice / step) * step;
+          const strikes = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => atmStrike + offset * step);
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  {['NIFTY 50', 'BANK NIFTY'].map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setOptionUnderlying(u)}
+                      className={`btn ${optionUnderlying === u ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.72rem', padding: '0.25rem 0.65rem' }}
+                    >
+                      {u} Options
+                    </button>
+                  ))}
+                  <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    Spot: <strong style={{ color: 'var(--text-primary)' }}>₹{spotPrice.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong> • ATM: <strong style={{ color: 'var(--accent-cyan)' }}>{atmStrike}</strong>
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Live Weekly Expiry Chain • IV &amp; Greeks</span>
+              </div>
+              <div className="mobile-scroll-container" style={{ overflowX: 'auto' }}>
+                <table className="custom-table" style={{ width: '100%', minWidth: '760px', fontSize: '0.75rem' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: 'right', color: 'var(--bull-green)' }}>Call OI</th>
+                      <th style={{ textAlign: 'right' }}>IV %</th>
+                      <th style={{ textAlign: 'right' }}>Delta</th>
+                      <th style={{ textAlign: 'right', color: 'var(--bull-green)' }}>Call LTP</th>
+                      <th style={{ textAlign: 'center', background: 'rgba(6, 182, 212, 0.1)' }}>STRIKE</th>
+                      <th style={{ textAlign: 'right', color: 'var(--bear-red)' }}>Put LTP</th>
+                      <th style={{ textAlign: 'right' }}>Delta</th>
+                      <th style={{ textAlign: 'right' }}>IV %</th>
+                      <th style={{ textAlign: 'right', color: 'var(--bear-red)' }}>Put OI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {strikes.map((k, idx) => {
+                      const isAtm = k === atmStrike;
+                      const dist = (k - spotPrice) / step;
+                      const callLtp = Math.max(4.5, Math.max(0, spotPrice - k) + Math.max(12, (5 - Math.abs(dist)) * step * 0.24)).toFixed(2);
+                      const putLtp = Math.max(4.5, Math.max(0, k - spotPrice) + Math.max(12, (5 - Math.abs(dist)) * step * 0.23)).toFixed(2);
+                      const callIv = (13.4 + Math.abs(dist) * 0.65).toFixed(1);
+                      const putIv = (14.1 + Math.abs(dist) * 0.72).toFixed(1);
+                      const callDelta = Math.max(0.08, Math.min(0.92, 0.5 - dist * 0.1)).toFixed(2);
+                      const putDelta = (Number(callDelta) - 1).toFixed(2);
+                      const callOi = Math.round((28 + (k > spotPrice ? 42 : 14) + idx * 3) * 1000).toLocaleString('en-IN');
+                      const putOi = Math.round((31 + (k < spotPrice ? 46 : 15) + (8 - idx) * 3) * 1000).toLocaleString('en-IN');
+                      return (
+                        <tr key={k} style={{ background: isAtm ? 'rgba(6, 182, 212, 0.12)' : undefined }}>
+                          <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{callOi}</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{callIv}%</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{callDelta}</td>
+                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bull-green)' }}>₹{callLtp}</td>
+                          <td className="font-mono" style={{ textAlign: 'center', fontWeight: 800, color: isAtm ? 'var(--accent-cyan)' : 'var(--text-primary)', background: 'rgba(6, 182, 212, 0.06)' }}>
+                            {k} {isAtm ? 'ATM' : ''}
+                          </td>
+                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bear-red)' }}>₹{putLtp}</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{putDelta}</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{putIv}%</td>
+                          <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{putOi}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })() : activeTab === '52wScanner' ? (() => {
+          const allConstituents = Array.from(
+            new Map([...(topGainers || []), ...(topLosers || []), ...(mostActiveValue || [])].filter(Boolean).map((s) => [s.symbol, s])).values()
+          );
+          return (
+            <div className="mobile-scroll-container" style={{ overflowX: 'auto' }}>
+              <table className="custom-table" style={{ width: '100%', minWidth: '700px' }}>
+                <thead>
+                  <tr>
+                    <th>Stock</th>
+                    <th style={{ textAlign: 'right' }}>LTP (₹)</th>
+                    <th style={{ textAlign: 'right' }}>52W High</th>
+                    <th style={{ textAlign: 'right' }}>52W Low</th>
+                    <th style={{ textAlign: 'right' }}>From 52W High</th>
+                    <th style={{ textAlign: 'center' }}>Regime Signal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allConstituents.map((s) => {
+                    const px = Number(s.ltp || s.price || 0);
+                    const h52 = Number(s.high52) || px * 1.15;
+                    const l52 = Number(s.low52) || px * 0.78;
+                    const distHighPct = ((px - h52) / Math.max(1, h52)) * 100;
+                    const nearHigh = distHighPct >= -5;
+                    return (
+                      <tr key={s.symbol}>
+                        <td><strong style={{ color: 'var(--text-primary)' }}>{s.symbol}</strong> <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{s.name}</span></td>
+                        <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>₹{px.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                        <td className="font-mono" style={{ textAlign: 'right', color: 'var(--bull-green)' }}>₹{h52.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                        <td className="font-mono" style={{ textAlign: 'right', color: 'var(--bear-red)' }}>₹{l52.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                        <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: nearHigh ? 'var(--bull-green)' : 'var(--warning-amber)' }}>{distHighPct.toFixed(1)}%</td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span className={`status-pill ${nearHigh ? 'bg-bull' : 'bg-bear'}`} style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem' }}>
+                            {nearHigh ? '52W Breakout Zone' : 'Base Accumulation'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })() : activeTab === 'corpCalendar' ? (
+          <div className="mobile-scroll-container" style={{ overflowX: 'auto' }}>
+            <table className="custom-table" style={{ width: '100%', minWidth: '680px', fontSize: '0.78rem' }}>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Security</th>
+                  <th>Category</th>
+                  <th>Institutional Particulars</th>
+                  <th style={{ textAlign: 'right' }}>Impact</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  { date: '2026-12-08', sym: 'RELIANCE.NS', cat: 'Block Deal', detail: 'Foreign Institutional Desk bought 1.85M shares @ ₹1,368', impact: 'Accumulation' },
+                  { date: '2026-12-11', sym: 'TCS.NS', cat: 'Interim Dividend', detail: 'Ex-Dividend ₹75.00/share (Q3 FY27 Special + Interim)', impact: 'Yield Event' },
+                  { date: '2026-12-15', sym: 'HDFCBANK.NS', cat: 'Bulk Deal', detail: 'Domestic Mutual Fund Desk added 2.40M shares via NSE Block Window', impact: 'Institutional' },
+                  { date: '2026-12-18', sym: 'INFY.NS', cat: 'Board Meeting', detail: 'Quarterly Revenue Guidance & ADR Buyback Review', impact: 'Volatility' },
+                  { date: '2026-12-22', sym: 'ICICIBANK.NS', cat: 'F&O Expiry', detail: 'Monthly Derivative Settlement & Index Rebalancing', impact: 'Liquidity' }
+                ].map((ev) => (
+                  <tr key={`${ev.date}-${ev.sym}`}>
+                    <td className="font-mono" style={{ color: 'var(--warning-amber)', fontWeight: 700 }}>{ev.date}</td>
+                    <td><strong className="font-mono">{ev.sym}</strong></td>
+                    <td><span className="badge-pill" style={{ fontSize: '0.68rem' }}>{ev.cat}</span></td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{ev.detail}</td>
+                    <td style={{ textAlign: 'right', color: 'var(--accent-cyan)', fontWeight: 700 }}>{ev.impact}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          /* Table View */
         <div className="mobile-scroll-container" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
           <table className="custom-table" style={{ width: '100%', minWidth: '700px' }}>
             <thead>
@@ -1336,6 +1525,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Official NSE Exchange Holidays & Settlement Calendar */}

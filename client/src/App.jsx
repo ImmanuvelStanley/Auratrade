@@ -68,12 +68,13 @@ export function App() {
   }, [token]);
   const [activeSymbol, setActiveSymbol] = useState('AAPL');
   const [watchlistSymbols, setWatchlistSymbols] = useState(['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMZN']);
+  const [watchlistMeta, setWatchlistMeta] = useState({ activeList: 'Core Watchlist', lists: {} });
   const [alerts, setAlerts] = useState([]);
   const getPortfolioCacheKey = (userId) => `auratrade_portfolio_${userId || 'guest'}`;
 
   const [portfolio, setPortfolio] = useState(() => {
     try {
-      const saved = localStorage.getItem('auratrade_portfolio_cache');
+      const saved = localStorage.getItem(getPortfolioCacheKey(user?.id)) || localStorage.getItem('auratrade_portfolio_cache');
       return saved ? JSON.parse(saved) : {
         cashBalance: 1000.00,
         investedValue: 0.00,
@@ -205,6 +206,9 @@ export function App() {
       const json = await res.json();
       if (json.success && json.symbols) {
         setWatchlistSymbols(json.symbols);
+        if (json.activeList || json.lists) {
+          setWatchlistMeta({ activeList: json.activeList || 'Core Watchlist', lists: json.lists || {} });
+        }
       }
     } catch (e) { }
   }, [token]);
@@ -362,6 +366,50 @@ export function App() {
     } catch (e) { }
   }, [token, unsubscribe]);
 
+  const handleReorderWatchlist = useCallback(async (nextSymbols) => {
+    setWatchlistSymbols(nextSymbols);
+    if (!token) return;
+    try {
+      await fetch('/api/watchlist/reorder', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ symbols: nextSymbols })
+      });
+    } catch (e) { }
+  }, [token]);
+
+  const handleSwitchWatchlist = useCallback(async (name) => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/watchlist/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setWatchlistSymbols(json.symbols || []);
+        setWatchlistMeta({ activeList: json.activeList, lists: json.lists || {} });
+      }
+    } catch (e) { }
+  }, [token]);
+
+  const handleCreateWatchlist = useCallback(async (name) => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/watchlist/lists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setWatchlistSymbols(json.symbols || []);
+        setWatchlistMeta({ activeList: json.activeList, lists: json.lists || {} });
+      }
+    } catch (e) { }
+  }, [token]);
+
   const handleToggleWatchlist = useCallback((sym) => {
     const target = typeof sym === 'string' && sym ? sym : activeSymbol;
     if (watchlistSymbols.includes(target)) {
@@ -392,6 +440,21 @@ export function App() {
       const res = await fetch(`/api/alerts/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (json.success) {
+        loadAlerts();
+      }
+    } catch (e) { }
+  }, [token, loadAlerts]);
+
+  const handleUpdateAlert = useCallback(async (id, updates) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/alerts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(updates)
       });
       const json = await res.json();
       if (json.success) {
@@ -582,13 +645,18 @@ export function App() {
               {(activeTab === 'watchlist-alerts' || activeTab === 'watchlist' || activeTab === 'alerts') && (
                 <WatchlistAlertsHub
                   watchlistSymbols={watchlistSymbols}
+                  watchlistMeta={watchlistMeta}
                   activeSymbol={activeSymbol}
                   alerts={alerts}
                   onSelectSymbol={handleSelectSymbolAndGoDashboard}
                   onAddToWatchlist={handleAddToWatchlist}
                   onRemoveFromWatchlist={handleRemoveFromWatchlist}
+                  onReorderWatchlist={handleReorderWatchlist}
+                  onSwitchWatchlist={handleSwitchWatchlist}
+                  onCreateWatchlist={handleCreateWatchlist}
                   onToggleAlert={handleToggleAlert}
                   onDeleteAlert={handleDeleteAlert}
+                  onUpdateAlert={handleUpdateAlert}
                   onOpenCreateAlertModal={handleOpenAlertModal}
                   onOpenTradeModal={handleOpenTrade}
                   initialViewMode={activeTab === 'alerts' ? 'alerts' : (activeTab === 'watchlist' ? 'watchlist' : 'dual')}
@@ -658,6 +726,7 @@ export function App() {
       {isAlertModalOpen && (
         <AlertModal
           symbol={activeSymbol}
+          watchlistSymbols={watchlistSymbols}
           onClose={handleCloseAlertModal}
           onAlertCreated={(newAlert) => {
             setAlerts((prev) => [newAlert, ...prev]);

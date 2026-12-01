@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, ArrowRight, Loader2, X } from 'lucide-react';
 import { CountryFlag } from './CountryFlag';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 export function StockSearch({ onSelectSymbol }) {
   const [query, setQuery] = useState('');
@@ -9,6 +10,26 @@ export function StockSearch({ onSelectSymbol }) {
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const wrapperRef = useRef(null);
+  const inputRef = useRef(null);
+
+  // Global '/' or Ctrl/Cmd+K shortcut to focus ticker search from anywhere
+  useEffect(() => {
+    const onGlobalKeyDown = (e) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const isEditing = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
+      if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
+      if (e.key === '/' && !isEditing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!query.trim()) {
@@ -87,12 +108,13 @@ export function StockSearch({ onSelectSymbol }) {
     >
       <Search size={16} className="search-icon" />
       <input
+        ref={inputRef}
         type="text"
         id="header-global-stock-search-input"
         name="headerGlobalStockSearch"
         autoComplete="off"
         className="search-input"
-        placeholder="Search ticker or company..."
+        placeholder="Search ticker or company... (/ or Ctrl+K)"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => query.trim() && setIsOpen(true)}
@@ -229,7 +251,7 @@ export function StockSearch({ onSelectSymbol }) {
                         color: 'var(--text-primary)'
                       }}
                     >
-                      ${item.price?.toFixed(2)}
+                      {getCurrencyPrefix(item.currency, item.symbol)}{item.price?.toFixed(2)}
                     </span>
                     <ArrowRight
                       size={14}

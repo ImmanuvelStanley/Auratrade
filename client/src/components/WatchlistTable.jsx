@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Trash2, Plus, ArrowUpRight, ArrowDownRight, Eye, Globe, Bell } from 'lucide-react';
+import { Trash2, Plus, ArrowUpRight, ArrowDownRight, Eye, Globe, Bell, ArrowUp, ArrowDown } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { WatchlistCompanyChooserModal } from './WatchlistCompanyChooserModal';
 import { CountryFlag } from './CountryFlag';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 const WatchlistRow = React.memo(function WatchlistRow({
   sym,
+  idx,
+  totalRows,
   quote,
   isActive,
   compact,
@@ -13,7 +16,8 @@ const WatchlistRow = React.memo(function WatchlistRow({
   alerts = [],
   onSelectSymbol,
   onRemoveFromWatchlist,
-  onOpenAlertModal
+  onOpenAlertModal,
+  onMoveSymbol
 }) {
   const [pulseClass, setPulseClass] = useState('');
   const prevPriceRef = useRef(quote?.price);
@@ -30,16 +34,30 @@ const WatchlistRow = React.memo(function WatchlistRow({
   }, [quote?.price]);
 
   const price = quote?.price;
+  const currSym = getCurrencyPrefix(quote?.currency, sym);
   const change = quote?.change || 0;
   const changePercent = quote?.changePercent || 0;
   const isBull = change >= 0;
 
   const activeAlert = alerts?.find(a => a.symbol === sym && (a.status === 'ACTIVE' || a.status === 'TRIGGERED'));
   const cellPadding = (compact || isDualMode) ? '0.65rem 0.8rem' : '0.9rem 1rem';
+  const formatAlertTarget = (a) => {
+    if (!a) return '';
+    if (a.condition === 'PCT_CHANGE') return `±${Number(a.targetPrice || 0).toFixed(1)}%`;
+    return `${a.condition === 'ABOVE' ? '≥' : '≤'} ${currSym}${Number(a.targetPrice || 0).toFixed(2)}`;
+  };
 
   return (
     <tr
+      tabIndex={0}
       onClick={() => onSelectSymbol(sym)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelectSymbol(sym);
+        }
+      }}
+      aria-label={`Select ${sym}`}
       style={{
         background: isActive ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
         borderLeft: isActive ? '3px solid var(--accent-cyan)' : '3px solid transparent',
@@ -76,7 +94,7 @@ const WatchlistRow = React.memo(function WatchlistRow({
             transition: 'all 0.15s ease'
           }}
         >
-          ${price !== undefined ? price.toFixed(2) : '--'}
+          {currSym}{price !== undefined ? price.toFixed(2) : '--'}
         </span>
       </td>
 
@@ -95,7 +113,7 @@ const WatchlistRow = React.memo(function WatchlistRow({
       {!compact && !isDualMode && (
         <td style={{ padding: cellPadding }}>
           <span className="font-mono" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-            {quote?.dayLow ? `$${quote.dayLow.toFixed(2)} - $${quote.dayHigh.toFixed(2)}` : '--'}
+            {quote?.dayLow ? `${currSym}${quote.dayLow.toFixed(2)} - ${currSym}${quote.dayHigh.toFixed(2)}` : '--'}
           </span>
         </td>
       )}
@@ -123,10 +141,10 @@ const WatchlistRow = React.memo(function WatchlistRow({
                 e.stopPropagation();
                 if (onOpenAlertModal) onOpenAlertModal(sym);
               }}
-              title={`Alert ${activeAlert.status}: Price ${activeAlert.condition === 'ABOVE' ? '≥' : '≤'} $${activeAlert.targetPrice?.toFixed(2)}. Click to modify.`}
+              title={`Alert ${activeAlert.status}: ${formatAlertTarget(activeAlert)}. Click to modify.`}
             >
               <Bell size={10} />
-              <span>{activeAlert.condition === 'ABOVE' ? '≥' : '≤'} ${activeAlert.targetPrice?.toFixed(2)}</span>
+              <span>{formatAlertTarget(activeAlert)}</span>
             </button>
           ) : (
             <button
@@ -164,7 +182,7 @@ const WatchlistRow = React.memo(function WatchlistRow({
             <button
               className="btn-icon"
               style={{ padding: '0.3rem' }}
-              title={activeAlert ? `Alert ${activeAlert.status}: $${activeAlert.targetPrice?.toFixed(2)}` : `Set Price Alert for ${sym}`}
+              title={activeAlert ? `Alert ${activeAlert.status}: ${formatAlertTarget(activeAlert)}` : `Set Price Alert for ${sym}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenAlertModal(sym);
@@ -186,6 +204,36 @@ const WatchlistRow = React.memo(function WatchlistRow({
                 }}
               />
             </button>
+          )}
+          {!compact && onMoveSymbol && (
+            <>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ padding: '0.22rem', opacity: idx === 0 ? 0.3 : 0.8 }}
+                disabled={idx === 0}
+                title="Move up in watchlist"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveSymbol(sym, -1);
+                }}
+              >
+                <ArrowUp size={11} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ padding: '0.22rem', opacity: idx === totalRows - 1 ? 0.3 : 0.8 }}
+                disabled={idx === totalRows - 1}
+                title="Move down in watchlist"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveSymbol(sym, 1);
+                }}
+              >
+                <ArrowDown size={11} />
+              </button>
+            </>
           )}
           <button
             className="btn-icon"
@@ -213,12 +261,23 @@ export const WatchlistTable = React.memo(function WatchlistTable({
   onSelectSymbol,
   onAddToWatchlist,
   onRemoveFromWatchlist,
+  onReorderWatchlist,
   onOpenAlertModal,
   style = {}
 }) {
   const { quotes } = useSocket();
   const [newSymbol, setNewSymbol] = useState('');
   const [isChooserOpen, setIsChooserOpen] = useState(false);
+
+  const handleMoveSymbol = (sym, dir) => {
+    if (!onReorderWatchlist) return;
+    const idx = watchlistSymbols.indexOf(sym);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= watchlistSymbols.length) return;
+    const next = [...watchlistSymbols];
+    [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
+    onReorderWatchlist(next);
+  };
 
   const handleAdd = (e) => {
     e.preventDefault();
@@ -372,10 +431,12 @@ export const WatchlistTable = React.memo(function WatchlistTable({
                 </td>
               </tr>
             ) : (
-              watchlistSymbols.map((sym) => (
+              watchlistSymbols.map((sym, idx) => (
                 <WatchlistRow
                   key={sym}
                   sym={sym}
+                  idx={idx}
+                  totalRows={watchlistSymbols.length}
                   quote={quotes[sym]}
                   isActive={activeSymbol === sym}
                   compact={compact}
@@ -383,6 +444,7 @@ export const WatchlistTable = React.memo(function WatchlistTable({
                   alerts={alerts}
                   onSelectSymbol={onSelectSymbol}
                   onRemoveFromWatchlist={onRemoveFromWatchlist}
+                  onMoveSymbol={onReorderWatchlist ? handleMoveSymbol : null}
                   onOpenAlertModal={onOpenAlertModal}
                 />
               ))

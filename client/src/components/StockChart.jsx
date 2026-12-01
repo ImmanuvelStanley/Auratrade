@@ -19,8 +19,18 @@ import {
   ChevronLeft,
   ChevronRight,
   TrendingUp,
-  Sparkles
+  Sparkles,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Download
 } from 'lucide-react';
+import {
+  computeEMA,
+  computeBollingerBands,
+  computeRSI,
+  computeMACD
+} from '../utils/chartIndicators';
 import { MultiYearPatternAnalysisCard } from './MultiYearPatternAnalysisCard';
 import { CountryFlag } from './CountryFlag';
 import { analyzeHistoricalPattern } from '../utils/historicalPatternEngine';
@@ -477,7 +487,7 @@ export const StockChart = React.memo(function StockChart({
     return () => window.removeEventListener('auratrade_calendar_date_changed', handleCalendarDateChange);
   }, [symbol, range]);
 
-  // Listen to workstation settings changes for defaultChartInterval & defaultChartType
+  // Listen to workstation settings changes for defaultChartInterval, defaultChartType & defaultTechnicalIndicator
   useEffect(() => {
     const handlePrefs = (e) => {
       if (e.detail?.defaultChartInterval) {
@@ -485,6 +495,17 @@ export const StockChart = React.memo(function StockChart({
       }
       if (e.detail?.defaultChartType) {
         setChartType(mapChartTypePref(e.detail.defaultChartType));
+      }
+      if (e.detail?.defaultTechnicalIndicator) {
+        const ind = e.detail.defaultTechnicalIndicator;
+        setIndicators((prev) => ({
+          ...prev,
+          ema20: ind === 'ema',
+          ema50: ind === 'ema',
+          bb: ind === 'bollinger',
+          rsi: ind === 'rsi',
+          macd: ind === 'macd'
+        }));
       }
     };
     window.addEventListener('workstation_prefs_changed', handlePrefs);
@@ -496,6 +517,40 @@ export const StockChart = React.memo(function StockChart({
     if (range !== '5Y' && range !== '10Y') return null;
     return analyzeHistoricalPattern(candles, range, symbol);
   }, [candles, range, symbol]);
+
+  // Technical Overlays & Oscillators + Benchmark Compare State
+  const [indicators, setIndicators] = useState(() => {
+    const def = readWorkstationPrefs()?.defaultTechnicalIndicator || 'rsi';
+    return {
+      ema20: def === 'ema',
+      ema50: def === 'ema',
+      bb: def === 'bollinger',
+      volume: true,
+      rsi: def === 'rsi',
+      macd: def === 'macd'
+    };
+  });
+  const [compareSymbol, setCompareSymbol] = useState('');
+  const [compareSeries, setCompareSeries] = useState(null);
+
+  useEffect(() => {
+    if (!compareSymbol) {
+      setCompareSeries(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/stocks/history/${encodeURIComponent(compareSymbol)}?range=${encodeURIComponent(range)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled && json.success && Array.isArray(json.candles)) {
+          setCompareSeries(json.candles);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCompareSeries(null);
+      });
+    return () => { cancelled = true; };
+  }, [compareSymbol, range]);
 
   // Zoom & Historical Pattern Panning State
   const [zoomLevel, setZoomLevel] = useState(1.0); // 1.0 to 5.0
@@ -845,7 +900,7 @@ export const StockChart = React.memo(function StockChart({
       ctx.lineTo(padding.left + chartW, y);
       ctx.stroke();
 
-      ctx.fillText(`$${p.toFixed(2)}`, padding.left + chartW + 8, y + 4);
+      ctx.fillText(`${chartCurr}${p.toFixed(2)}`, padding.left + chartW + 8, y + 4);
     }
 
     // Draw Vertical Time Grid Lines & Bottom X-Axis Date / Milestone Labels (Deduplicated & Edge-Clamped)
@@ -922,7 +977,7 @@ export const StockChart = React.memo(function StockChart({
       ctx.font = 'bold 9px "IBM Plex Mono", monospace';
       ctx.fillStyle = '#10b981';
       ctx.textAlign = 'left';
-      ctx.fillText(`${range} HIGH: $${maxCandle.high.toFixed(2)}`, padding.left + 8, peakY - 4);
+      ctx.fillText(`${range} HIGH: ${chartCurr}${maxCandle.high.toFixed(2)}`, padding.left + 8, peakY - 4);
 
       // Trough Guide
       ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
@@ -932,7 +987,7 @@ export const StockChart = React.memo(function StockChart({
       ctx.stroke();
 
       ctx.fillStyle = '#f43f5e';
-      ctx.fillText(`${range} LOW: $${minCandle.low.toFixed(2)}`, padding.left + 8, troughY + 12);
+      ctx.fillText(`${range} LOW: ${chartCurr}${minCandle.low.toFixed(2)}`, padding.left + 8, troughY + 12);
       ctx.restore();
     }
 
@@ -954,6 +1009,122 @@ export const StockChart = React.memo(function StockChart({
       }
       return nextLivePos;
     });
+
+    if (indicators.volume && visibleCandles.length > 0) {
+      const maxVol = Math.max(1, ...visibleCandles.map((c) => Number(c.volume || 0)));
+      const volBandH = chartH * 0.18;
+      const barW = Math.max(2, Math.min(14, (plotW / (visibleCandles.length || 1)) * 0.55));
+      ctx.save();
+      visibleCandles.forEach((c, idx) => {
+        const vol = Number(c.volume || 0);
+        if (vol <= 0) return;
+        const h = (vol / maxVol) * volBandH;
+        const x = getX(idx);
+        const y = padding.top + chartH - h;
+        ctx.fillStyle = (c.close >= c.open) ? 'rgba(16, 185, 129, 0.22)' : 'rgba(244, 63, 94, 0.22)';
+        ctx.fillRect(x - barW / 2, y, barW, h);
+      });
+      ctx.restore();
+    }
+
+    if (indicators.bb && candles.length >= 2) {
+      const allBB = computeBollingerBands(candles, 20, 2);
+      const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
+      const visBB = allBB.slice(startIdx, startIdx + visibleCandles.length);
+      if (visBB.length === visibleCandles.length) {
+        ctx.save();
+        ctx.beginPath();
+        visBB.forEach((b, i) => {
+          const x = getX(i);
+          const y = getY(b.upper);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        for (let i = visBB.length - 1; i >= 0; i--) {
+          ctx.lineTo(getX(i), getY(visBB[i].lower));
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(99, 102, 241, 0.08)';
+        ctx.fill();
+
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(129, 140, 248, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        visBB.forEach((b, i) => {
+          const x = getX(i);
+          const y = getY(b.upper);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        ctx.beginPath();
+        visBB.forEach((b, i) => {
+          const x = getX(i);
+          const y = getY(b.lower);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if ((indicators.ema20 || indicators.ema50) && candles.length >= 2) {
+      const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
+      if (indicators.ema20) {
+        const ema20All = computeEMA(candles, 20).slice(startIdx, startIdx + visibleCandles.length);
+        ctx.save();
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ema20All.forEach((val, i) => {
+          const x = getX(i);
+          const y = getY(val);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (indicators.ema50) {
+        const ema50All = computeEMA(candles, 50).slice(startIdx, startIdx + visibleCandles.length);
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ema50All.forEach((val, i) => {
+          const x = getX(i);
+          const y = getY(val);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (compareSeries && compareSeries.length >= 2 && visibleCandles.length >= 2) {
+      const sliceLen = Math.min(compareSeries.length, visibleCandles.length);
+      const cmpSlice = compareSeries.slice(-sliceLen);
+      const baseAnchor = visibleCandles[visibleCandles.length - sliceLen]?.close || visibleCandles[0].close;
+      const cmpAnchor = Number(cmpSlice[0]?.close || 1);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      cmpSlice.forEach((c, i) => {
+        const normPrice = (Number(c.close || cmpAnchor) / Math.max(0.01, cmpAnchor)) * baseAnchor;
+        const x = getX(visibleCandles.length - sliceLen + i);
+        const y = getY(normPrice);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (chartType === 'area') {
       // Area gradient path
@@ -1109,7 +1280,7 @@ export const StockChart = React.memo(function StockChart({
 
       ctx.restore();
     }
-  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan]);
+  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles]);
 
   // Imperative overlay crosshair renderer: runs in <0.05ms directly inside pointer rAF with zero React delay
   const drawOverlayCrosshair = useCallback((point) => {
@@ -1547,6 +1718,50 @@ export const StockChart = React.memo(function StockChart({
 
   const latestCandle = candles.length > 0 ? candles[candles.length - 1] : null;
 
+  const subPaneData = useMemo(() => {
+    if ((!indicators.rsi && !indicators.macd) || candles.length < 2) return null;
+    const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
+    const len = visibleCandles.length || 1;
+    const rsiSlice = indicators.rsi ? computeRSI(candles, 14).slice(startIdx, startIdx + len) : [];
+    const macdSlice = indicators.macd ? computeMACD(candles, 12, 26, 9).slice(startIdx, startIdx + len) : [];
+    return {
+      rsi: rsiSlice,
+      macd: macdSlice,
+      latestRsi: rsiSlice.length ? rsiSlice[rsiSlice.length - 1] : null,
+      latestMacd: macdSlice.length ? macdSlice[macdSlice.length - 1] : null
+    };
+  }, [indicators.rsi, indicators.macd, candles, visibleCandles.length, clampedPan]);
+
+  const handleExportPng = () => {
+    if (!baseCanvasRef.current) return;
+    const a = document.createElement('a');
+    a.href = baseCanvasRef.current.toDataURL('image/png');
+    a.download = `${symbol}_${range}_Chart.png`;
+    a.click();
+  };
+
+  const handleExportCsv = () => {
+    if (!visibleCandles || visibleCandles.length === 0) return;
+    const rows = ['Time,Open,High,Low,Close,Volume'];
+    visibleCandles.forEach((c) => {
+      rows.push([
+        JSON.stringify(c.time || ''),
+        Number(c.open || 0).toFixed(4),
+        Number(c.high || 0).toFixed(4),
+        Number(c.low || 0).toFixed(4),
+        Number(c.close || 0).toFixed(4),
+        Math.round(Number(c.volume || 0))
+      ].join(','));
+    });
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${symbol}_${range}_OHLCV.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', minWidth: 0, maxWidth: '100%', width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
       {/* Chart Control Bar (Fixed Single Line on Desktop, Responsive Wrap on Mobile) */}
@@ -1750,7 +1965,7 @@ export const StockChart = React.memo(function StockChart({
             max="2036-12-31"
             showQuickJumps
             onChange={(dateStr) => {
-              const snap = computeDateMarketSnapshot(symbol, liveQuoteRef.current, dateStr);
+              const snap = computeDateMarketSnapshot(symbol, liveQuoteRef.current, dateStr, candles);
               window.dispatchEvent(
                 new CustomEvent('auratrade_calendar_date_changed', {
                   detail: {
@@ -2127,6 +2342,234 @@ export const StockChart = React.memo(function StockChart({
           latestClose={latestCandle ? latestCandle.close : null}
         />
       </div>
+
+      {/* Compact Technical Indicators, Compare, Accessible Zoom & Export Toolbar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.4rem',
+          padding: '0.35rem 0.75rem',
+          background: 'var(--bg-secondary)',
+          borderTop: '1px solid var(--border-subtle)',
+          fontSize: '0.68rem'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
+          <span style={{ color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginRight: '0.15rem' }}>Indicators:</span>
+          {[
+            { key: 'ema20', label: 'EMA 20', color: '#06b6d4' },
+            { key: 'ema50', label: 'EMA 50', color: '#f59e0b' },
+            { key: 'bb', label: 'BB (20)', color: '#818cf8' },
+            { key: 'volume', label: 'VOL', color: '#10b981' },
+            { key: 'rsi', label: 'RSI (14)', color: '#38bdf8' },
+            { key: 'macd', label: 'MACD', color: '#c084fc' }
+          ].map((ind) => {
+            const on = Boolean(indicators[ind.key]);
+            return (
+              <button
+                key={ind.key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setIndicators((prev) => ({ ...prev, [ind.key]: !prev[ind.key] }))}
+                style={{
+                  padding: '0.16rem 0.42rem',
+                  borderRadius: '4px',
+                  fontSize: '0.66rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: `1px solid ${on ? ind.color : 'var(--border-subtle)'}`,
+                  background: on ? `${ind.color}22` : 'transparent',
+                  color: on ? ind.color : 'var(--text-muted)'
+                }}
+              >
+                {ind.label}
+              </button>
+            );
+          })}
+          <select
+            aria-label="Compare benchmark overlay"
+            value={compareSymbol}
+            onChange={(e) => setCompareSymbol(e.target.value)}
+            style={{
+              padding: '0.16rem 0.35rem',
+              borderRadius: '4px',
+              fontSize: '0.66rem',
+              fontWeight: 600,
+              background: 'var(--bg-input)',
+              color: compareSymbol ? '#c084fc' : 'var(--text-secondary)',
+              border: '1px solid var(--border-subtle)',
+              cursor: 'pointer'
+            }}
+          >
+            <option value="">vs Benchmark...</option>
+            <option value="SPY">vs S&amp;P 500 (SPY)</option>
+            <option value="^NSEI">vs NIFTY 50</option>
+            <option value="QQQ">vs Nasdaq (QQQ)</option>
+            <option value="GOLD">vs Gold Spot</option>
+          </select>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
+            aria-label="Zoom out chart"
+            title="Zoom out"
+            onClick={() => setZoomLevel((z) => Math.max(1.0, Number((z - 0.5).toFixed(1))))}
+          >
+            <ZoomOut size={12} />
+          </button>
+          <span className="font-mono" style={{ fontSize: '0.66rem', color: 'var(--text-muted)', minWidth: '28px', textAlign: 'center' }}>
+            {zoomLevel.toFixed(1)}x
+          </span>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
+            aria-label="Zoom in chart"
+            title="Zoom in"
+            onClick={() => setZoomLevel((z) => Math.min(5.0, Number((z + 0.5).toFixed(1))))}
+          >
+            <ZoomIn size={12} />
+          </button>
+          {(zoomLevel > 1.0 || clampedPan > 0) && (
+            <button
+              type="button"
+              className="btn-icon"
+              style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
+              aria-label="Reset chart zoom and pan"
+              title="Reset zoom"
+              onClick={() => { setZoomLevel(1.0); setPanOffset(0); }}
+            >
+              <RotateCcw size={12} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ padding: '0.2rem 0.42rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.65rem', fontWeight: 700 }}
+            onClick={handleExportPng}
+            title="Download chart PNG snapshot"
+          >
+            <Download size={11} /> PNG
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ padding: '0.2rem 0.42rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.65rem', fontWeight: 700 }}
+            onClick={handleExportCsv}
+            title="Export OHLCV CSV"
+          >
+            <Download size={11} /> CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible RSI / MACD Quantitative Sub-Pane */}
+      {subPaneData && (
+        <div
+          style={{
+            padding: '0.45rem 0.75rem',
+            background: 'var(--bg-primary)',
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.35rem'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.68rem', fontFamily: 'var(--font-mono)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              {indicators.rsi && (
+                <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+                  RSI (14): {subPaneData.latestRsi !== null ? subPaneData.latestRsi.toFixed(1) : '--'}
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '0.3rem' }}>
+                    {subPaneData.latestRsi >= 70 ? '(Overbought)' : subPaneData.latestRsi <= 30 ? '(Oversold)' : '(Neutral)'}
+                  </span>
+                </span>
+              )}
+              {indicators.macd && subPaneData.latestMacd && (
+                <span style={{ color: '#c084fc', fontWeight: 700 }}>
+                  MACD (12,26,9): {subPaneData.latestMacd.macd.toFixed(2)} | Sig: {subPaneData.latestMacd.signal.toFixed(2)}
+                </span>
+              )}
+            </div>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.64rem' }}>Oscillator Sub-Pane</span>
+          </div>
+
+          <svg viewBox="0 0 600 68" style={{ width: '100%', height: '68px', display: 'block' }} preserveAspectRatio="none">
+            {indicators.rsi && subPaneData.rsi.length >= 2 && (
+              <>
+                <line x1="0" y1="20" x2="600" y2="20" stroke="rgba(244, 63, 94, 0.35)" strokeDasharray="3 3" strokeWidth="1" />
+                <line x1="0" y1="48" x2="600" y2="48" stroke="rgba(16, 185, 129, 0.35)" strokeDasharray="3 3" strokeWidth="1" />
+                <path
+                  d={subPaneData.rsi
+                    .map((val, i) => {
+                      const x = (i / Math.max(1, subPaneData.rsi.length - 1)) * 600;
+                      const y = 64 - (Math.max(0, Math.min(100, val)) / 100) * 60;
+                      return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+                    })
+                    .join(' ')}
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="1.6"
+                />
+              </>
+            )}
+            {indicators.macd && subPaneData.macd.length >= 2 && (() => {
+              const vals = subPaneData.macd.flatMap((m) => [m.macd, m.signal, m.hist]);
+              const maxAbs = Math.max(0.0001, ...vals.map((v) => Math.abs(v)));
+              const bw = Math.max(1.5, 580 / subPaneData.macd.length);
+              return (
+                <>
+                  {subPaneData.macd.map((m, i) => {
+                    const x = (i / Math.max(1, subPaneData.macd.length - 1)) * 600;
+                    const h = Math.min(30, (Math.abs(m.hist) / maxAbs) * 28);
+                    const y = m.hist >= 0 ? 34 - h : 34;
+                    return (
+                      <rect
+                        key={i}
+                        x={x - bw / 2}
+                        y={y}
+                        width={bw * 0.75}
+                        height={Math.max(1, h)}
+                        fill={m.hist >= 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)'}
+                      />
+                    );
+                  })}
+                  <path
+                    d={subPaneData.macd
+                      .map((m, i) => {
+                        const x = (i / Math.max(1, subPaneData.macd.length - 1)) * 600;
+                        const y = 34 - (m.macd / maxAbs) * 26;
+                        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                    fill="none"
+                    stroke="#c084fc"
+                    strokeWidth="1.4"
+                  />
+                  <path
+                    d={subPaneData.macd
+                      .map((m, i) => {
+                        const x = (i / Math.max(1, subPaneData.macd.length - 1)) * 600;
+                        const y = 34 - (m.signal / maxAbs) * 26;
+                        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                    fill="none"
+                    stroke="#f59e0b"
+                    strokeWidth="1.2"
+                  />
+                </>
+              );
+            })()}
+          </svg>
+        </div>
+      )}
 
       {/* Interactive Timeline Pattern Scrubber & History Range Controller */}
       <div

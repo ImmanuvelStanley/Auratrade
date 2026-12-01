@@ -262,16 +262,17 @@ export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoP
     }
   };
 
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
+
   const handleClearAllHistory = () => {
-    if (window.confirm('Clear all saved chat history? This cannot be undone.')) {
-      setChatHistory([]);
-      try {
-        const key = getChatHistoryKey(user?.id);
-        localStorage.removeItem(key);
-      } catch {}
-      setMessages([]);
-      setCurrentSessionId(null);
-    }
+    setChatHistory([]);
+    try {
+      const key = getChatHistoryKey(user?.id);
+      localStorage.removeItem(key);
+    } catch {}
+    setMessages([]);
+    setCurrentSessionId(null);
+    setConfirmClearChat(false);
   };
 
   const formatSessionTime = (timestamp) => {
@@ -866,15 +867,26 @@ export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoP
                     </div>
 
                     {chatHistory.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleClearAllHistory}
-                        className="assistant-history-clear-btn"
-                        title="Clear all chat history"
-                      >
-                        <Trash2 size={12} />
-                        <span>Clear All</span>
-                      </button>
+                      confirmClearChat ? (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                          <button type="button" onClick={handleClearAllHistory} className="btn btn-bear" style={{ fontSize: '0.68rem', padding: '0.2rem 0.5rem' }}>
+                            Confirm Clear
+                          </button>
+                          <button type="button" onClick={() => setConfirmClearChat(false)} className="btn btn-secondary" style={{ fontSize: '0.68rem', padding: '0.2rem 0.45rem' }}>
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearChat(true)}
+                          className="assistant-history-clear-btn"
+                          title="Clear all chat history"
+                        >
+                          <Trash2 size={12} />
+                          <span>Clear All</span>
+                        </button>
+                      )
                     )}
                   </div>
 

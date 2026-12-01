@@ -21,6 +21,7 @@ import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 import { downloadOrderPdf, downloadStatementPdf } from '../utils/statementPdfGenerator';
 import { DepositCashModal } from './DepositCashModal';
+import { getFxRate } from '../utils/currencyUtils';
 
 const ALLOCATION_COLORS = [
   '#06b6d4',
@@ -67,6 +68,7 @@ export const PortfolioView = React.memo(function PortfolioView({
     return { name: user?.name || 'Trader', currency: user?.traderProfile?.currency || 'USD' };
   })();
   const activeCurrency = traderProfile.currency || 'USD';
+  const activeFxRate = getFxRate(activeCurrency);
 
   // Instant guaranteed safe fallback ($1,000 baseline) so user never sees an infinite loading block
   const safePortfolio = portfolio || {
@@ -226,15 +228,20 @@ export const PortfolioView = React.memo(function PortfolioView({
 
   const handleExportCsv = () => {
     const headers = ['Timestamp', 'Type', 'Symbol', 'Shares', 'Price', 'Total Amount', 'Realized PnL'];
-    const rows = (allTransactions || []).map((t) => [
-      t.timestamp ? `"${new Date(t.timestamp).toLocaleString()}"` : '""',
-      `"${t.type || ''}"`,
-      `"${t.symbol || ''}"`,
-      t.shares || 0,
-      t.price || 0,
-      t.total || 0,
-      t.realizedPnL || 0
-    ]);
+    const rows = (allTransactions || []).map((t) => {
+      const qty = Number(t.shares) || 0;
+      const px = Number(t.price) || 0;
+      const computedTotal = t.total !== undefined ? Number(t.total) : (t.amount !== undefined ? Number(t.amount) : qty * px);
+      return [
+        t.timestamp ? `"${new Date(t.timestamp).toLocaleString()}"` : '""',
+        `"${t.type || ''}"`,
+        `"${t.symbol || ''}"`,
+        qty,
+        px.toFixed(2),
+        Number.isFinite(computedTotal) ? computedTotal.toFixed(2) : '0.00',
+        Number(t.realizedPnL || 0).toFixed(2)
+      ];
+    });
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
@@ -245,29 +252,46 @@ export const PortfolioView = React.memo(function PortfolioView({
     document.body.removeChild(link);
   };
 
-  // Portfolio NAV Historical Trajectory Curve Generator
-  const navPoints = useMemo(() => {
+  // Track cumulative funded capital (Baseline $1,000 + net deposits - withdrawals) for accurate NAV & Net Growth %
+  const { netFundedCapital, navPoints } = useMemo(() => {
     const baseline = 1000.0;
+    let funded = baseline;
     if (!allTransactions || allTransactions.length === 0) {
-      return [
-        { label: 'Inception', val: baseline },
-        { label: 'Current Live', val: totalValue }
-      ];
+      return {
+        netFundedCapital: funded,
+        navPoints: [
+          { label: 'Inception', val: baseline },
+          { label: 'Current Live', val: totalValue }
+        ]
+      };
     }
     const sorted = [...allTransactions].reverse();
     let runningVal = baseline;
     const pts = [{ label: 'Inception ($1,000)', val: baseline }];
-    sorted.forEach((tx, idx) => {
-      const pnl = Number(tx.realizedPnL || 0);
-      runningVal += pnl;
+    sorted.forEach((tx) => {
+      const txType = String(tx.type || '').toUpperCase();
+      if (txType === 'DEPOSIT') {
+        const dep = Number(tx.price || tx.amount || tx.total || 0);
+        funded += dep;
+        runningVal += dep;
+      } else if (txType === 'WITHDRAW') {
+        const wd = Number(tx.price || tx.amount || tx.total || 0);
+        funded = Math.max(1, funded - wd);
+        runningVal -= wd;
+      } else {
+        runningVal += Number(tx.realizedPnL || 0);
+      }
       pts.push({
-        label: `${tx.type} ${tx.symbol}`,
+        label: `${tx.type} ${tx.symbol || 'CASH'}`,
         val: parseFloat(runningVal.toFixed(2))
       });
     });
     pts.push({ label: 'Current Live NAV', val: parseFloat(totalValue.toFixed(2)) });
-    return pts;
+    return { netFundedCapital: Math.max(1, funded), navPoints: pts };
   }, [allTransactions, totalValue]);
+
+  const netGrowthAmount = totalValue - netFundedCapital;
+  const netGrowthPercent = (netGrowthAmount / netFundedCapital) * 100;
 
   return (
     <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
@@ -447,16 +471,16 @@ export const PortfolioView = React.memo(function PortfolioView({
               style={{
                 padding: '0.28rem 0.65rem',
                 borderRadius: '8px',
-                background: totalValue >= 1000 ? 'var(--bull-green-bg)' : 'var(--bear-red-bg)',
-                border: `1px solid ${totalValue >= 1000 ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)'}`,
+                background: netGrowthPercent >= 0 ? 'var(--bull-green-bg)' : 'var(--bear-red-bg)',
+                border: `1px solid ${netGrowthPercent >= 0 ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)'}`,
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.35rem'
               }}
             >
               <span style={{ color: 'var(--text-muted)' }}>Net Growth:</span>
-              <strong className={`font-mono ${totalValue >= 1000 ? 'text-bull' : 'text-bear'}`}>
-                {totalValue >= 1000 ? '+' : ''}{((totalValue - 1000) / 10).toFixed(2)}%
+              <strong className={`font-mono ${netGrowthPercent >= 0 ? 'text-bull' : 'text-bear'}`}>
+                {netGrowthPercent >= 0 ? '+' : ''}{netGrowthPercent.toFixed(2)}%
               </strong>
             </div>
           </div>
@@ -694,6 +718,75 @@ export const PortfolioView = React.memo(function PortfolioView({
           </div>
         </div>
       )}
+
+      {/* Institutional Portfolio Risk Analytics & Region Diversification */}
+      {(() => {
+        const cashVal = Number(safePortfolio.cashBalance || 0);
+        const cashShare = totalValue > 0 ? (cashVal / totalValue) * 100 : 100;
+        let peakNav = 0;
+        let maxDdPct = 0;
+        navPoints.forEach((p) => {
+          if (p.val > peakNav) peakNav = p.val;
+          if (peakNav > 0) {
+            const dd = ((p.val - peakNav) / peakNav) * 100;
+            if (dd < maxDdPct) maxDdPct = dd;
+          }
+        });
+        const regionWeights = { 'North America': 0, 'India (NSE/MCX)': 0, 'Bullion & Global': 0, 'Cash Reserve': cashVal };
+        dynamicHoldings.forEach((h) => {
+          const v = Number(h.currentVal || h.currentValue) || (Number(h.shares || 0) * Number(h.livePrice || h.averagePrice || 0));
+          const sym = String(h.symbol || '').toUpperCase();
+          if (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX')) regionWeights['India (NSE/MCX)'] += v;
+          else if (sym.includes('GOLD') || sym.includes('SILVER') || sym.includes('.L') || sym.includes('.DE') || sym.includes('.T')) regionWeights['Bullion & Global'] += v;
+          else regionWeights['North America'] += v;
+        });
+        const equityShare = 100 - cashShare;
+        const estBeta = parseFloat(((equityShare / 100) * 1.12).toFixed(2));
+        const estVol = parseFloat((Math.max(1.2, equityShare * 0.19)).toFixed(1));
+        const annRet = netGrowthPercent * 1.5;
+        const estSharpe = estVol > 0 ? parseFloat(((annRet - 4.0) / estVol).toFixed(2)) : 0;
+
+        return (
+          <div className="glass-card" style={{ padding: '0.95rem 1.2rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Institutional Risk Telemetry &amp; Geographic Split
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Live Weighted Exposure Metrics</span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Est. Sharpe Ratio</div>
+                <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: estSharpe >= 1 ? 'var(--bull-green)' : 'var(--accent-cyan)', marginTop: '2px' }}>{estSharpe.toFixed(2)}</div>
+              </div>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Portfolio Beta (vs SPY)</div>
+                <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>{estBeta.toFixed(2)}x</div>
+              </div>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Annualized Volatility</div>
+                <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--warning-amber)', marginTop: '2px' }}>{estVol}%</div>
+              </div>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Max Historical Drawdown</div>
+                <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: maxDdPct < -5 ? 'var(--bear-red)' : 'var(--text-primary)', marginTop: '2px' }}>{maxDdPct.toFixed(2)}%</div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', fontSize: '0.73rem' }}>
+              {Object.entries(regionWeights).filter(([, v]) => v > 0).map(([label, val]) => {
+                const pct = totalValue > 0 ? (val / totalValue) * 100 : 0;
+                return (
+                  <span key={label} style={{ padding: '0.25rem 0.55rem', borderRadius: '6px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    {label}: <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>{pct.toFixed(1)}%</strong>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Pending Limit / Stop-Loss / Take-Profit Orders */}
       {allOrders.length > 0 && (
@@ -1079,7 +1172,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                     traderProfile,
                     portfolio: safePortfolio,
                     currency: activeCurrency,
-                    fxRate: 1.0
+                    fxRate: activeFxRate
                   });
                 }}
                 style={{
@@ -1189,7 +1282,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                               traderProfile,
                               cashBalance: safePortfolio.cashBalance,
                               currency: activeCurrency,
-                              fxRate: 1.0
+                              fxRate: activeFxRate
                             });
                           }}
                           style={{

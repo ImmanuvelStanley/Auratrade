@@ -95,14 +95,19 @@ export function SocketProvider({ children }) {
       const target = parseFloat(alert.targetPrice);
       const isAbove = alert.condition === 'ABOVE' && currentPrice >= target;
       const isBelow = alert.condition === 'BELOW' && currentPrice <= target;
+      const chgPct = Number(quote.changePercent || 0);
+      const isPctMove = alert.condition === 'PCT_CHANGE' && Math.abs(chgPct) >= target;
 
-      if (isAbove || isBelow) {
+      if (isAbove || isBelow || isPctMove) {
+        const condPhrase = alert.condition === 'PCT_CHANGE'
+          ? `moved ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}% (Threshold: ±${target.toFixed(2)}%)`
+          : `has reached ${alert.condition === 'ABOVE' ? 'or exceeded' : 'or dropped below'} ${target.toFixed(2)} (Current: ${currentPrice.toFixed(2)})`;
         // Trigger alert notification
         const notif = {
           id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
           alertId: alert.id,
           title: `Price Alert: ${sym}`,
-          message: `${sym} has reached ${alert.condition === 'ABOVE' ? 'or exceeded' : 'or dropped below'} $${target.toFixed(2)} (Current: $${currentPrice.toFixed(2)})`,
+          message: `${sym} ${condPhrase}`,
           symbol: sym,
           price: currentPrice,
           condition: alert.condition,
@@ -123,9 +128,9 @@ export function SocketProvider({ children }) {
 
         setNotifications(prev => [notif, ...prev]);
 
-        // Sync with backend
+        // Sync triggered status cleanly with backend
         if (tokenRef.current) {
-          fetch(`/api/alerts/${alert.id}/toggle`, {
+          fetch(`/api/alerts/${alert.id}/trigger`, {
             method: 'PATCH',
             headers: { Authorization: `Bearer ${tokenRef.current}` }
           }).catch(() => {});
@@ -224,14 +229,12 @@ export function SocketProvider({ children }) {
 
         socket.on('disconnect', () => {
           isSocketAlive = false;
-          // Remains online via serverless streaming fallback
-          setConnectionStatus('online');
+          setConnectionStatus('reconnecting');
         });
 
         socket.on('connect_error', () => {
           isSocketAlive = false;
-          // Gracefully fallback to serverless polling without throwing errors
-          setConnectionStatus('online');
+          setConnectionStatus('reconnecting');
         });
 
         socket.on('price-update', (quote) => {
@@ -275,6 +278,15 @@ export function SocketProvider({ children }) {
 
     // High-Performance Serverless Live Ticks Poller (Active across Vercel & as backup for WebSocket)
     let isPollingBusy = false;
+    let consecutivePollFailures = 0;
+
+    const handleOffline = () => setConnectionStatus('offline');
+    const handleOnline = () => {
+      setConnectionStatus('reconnecting');
+      pollLiveTicks();
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
 
     const pollLiveTicks = async () => {
       if (isPollingBusy) return;
@@ -292,6 +304,8 @@ export function SocketProvider({ children }) {
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.ticks) {
+            consecutivePollFailures = 0;
+            setConnectionStatus('online');
             const measuredLatency = Math.max(6, Math.min(60, Date.now() - start));
             setLatencyMs(measuredLatency);
 
@@ -305,9 +319,17 @@ export function SocketProvider({ children }) {
               ...data.ticks
             }));
           }
+        } else {
+          consecutivePollFailures += 1;
+          if (!isSocketAlive) {
+            setConnectionStatus(consecutivePollFailures >= 2 ? 'offline' : 'reconnecting');
+          }
         }
       } catch (_) {
-        // Network blip, will retry next interval
+        consecutivePollFailures += 1;
+        if (!isSocketAlive) {
+          setConnectionStatus(consecutivePollFailures >= 2 ? 'offline' : 'reconnecting');
+        }
       } finally {
         isPollingBusy = false;
       }
@@ -378,6 +400,8 @@ export function SocketProvider({ children }) {
     return () => {
       clearInterval(liveTicksInterval);
       clearInterval(microTickInterval);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
 
       if (socket) {
         socket.off('connect');
@@ -640,13 +664,14 @@ export function SocketProvider({ children }) {
   ]);
 
   const notificationsValue = useMemo(() => ({
+    connectionStatus,
     notifications,
     setNotifications,
     clearNotifications,
     dismissNotification,
     markAllNotificationsRead,
     refreshMarketNotifications: fetchNotificationsFeed
-  }), [notifications, clearNotifications, dismissNotification, markAllNotificationsRead, fetchNotificationsFeed]);
+  }), [connectionStatus, notifications, clearNotifications, dismissNotification, markAllNotificationsRead, fetchNotificationsFeed]);
 
   const contextValue = useMemo(() => ({
     socket: socketRef.current,

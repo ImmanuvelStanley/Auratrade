@@ -854,6 +854,8 @@ class PredictionService {
         const r = String(cat.region || '').toLowerCase();
         if (normRegion === 'india_emerging') {
           if (!r.includes('india')) return false;
+        } else if (normRegion === 'asia_pacific' || normRegion === 'asiapac') {
+          if (r !== 'asiapac' && r !== 'asia_pacific') return false;
         } else if (normRegion === 'etf') {
           if (r !== 'etf' && !String(cat.sector || '').toLowerCase().includes('etf') && !String(cat.sector || '').toLowerCase().includes('commodity') && !String(cat.sector || '').toLowerCase().includes('metal') && !String(cat.sector || '').toLowerCase().includes('forex')) {
             return false;

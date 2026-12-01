@@ -138,6 +138,55 @@ router.delete('/:id', requireAuth, async (req, res) => {
   }
 });
 
+// Mark an alert as triggered (without disabling or clearing lastTriggeredAt)
+router.patch('/:id/trigger', requireAuth, async (req, res) => {
+  try {
+    const alerts = await store.getAlerts(req.user.id);
+    const alert = alerts.find(a => a.id === req.params.id);
+    if (!alert) {
+      return res.status(404).json({ success: false, error: 'Alert not found.' });
+    }
+
+    const updated = await store.updateAlert(alert.id, {
+      status: 'TRIGGERED',
+      lastTriggeredAt: new Date().toISOString()
+    });
+
+    res.json({ success: true, alert: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Update an existing alert (targetPrice, condition, cooldownMinutes)
+router.patch('/:id', requireAuth, async (req, res) => {
+  try {
+    const alerts = await store.getAlerts(req.user.id);
+    const alert = alerts.find(a => a.id === req.params.id);
+    if (!alert) {
+      return res.status(404).json({ success: false, error: 'Alert not found or unauthorized.' });
+    }
+    const updates = {};
+    if (req.body.targetPrice !== undefined && Number.isFinite(parseFloat(req.body.targetPrice))) {
+      updates.targetPrice = parseFloat(req.body.targetPrice);
+    }
+    if (req.body.condition && ['ABOVE', 'BELOW', 'PCT_CHANGE'].includes(String(req.body.condition).toUpperCase())) {
+      updates.condition = String(req.body.condition).toUpperCase();
+    }
+    if (req.body.cooldownMinutes !== undefined && Number.isFinite(parseInt(req.body.cooldownMinutes, 10))) {
+      updates.cooldownMinutes = parseInt(req.body.cooldownMinutes, 10);
+    }
+    if (req.body.status && ['ACTIVE', 'DISABLED'].includes(String(req.body.status).toUpperCase())) {
+      updates.status = String(req.body.status).toUpperCase();
+      if (updates.status === 'ACTIVE') updates.lastTriggeredAt = null;
+    }
+    const updated = await store.updateAlert(alert.id, updates);
+    res.json({ success: true, alert: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Toggle alert active/disabled or re-arm triggered alert
 router.patch('/:id/toggle', requireAuth, async (req, res) => {
   try {

@@ -24,8 +24,11 @@ class NotificationService {
 
   getEmailTransporter() {
     require('dotenv').config();
-    const smtpUser = (process.env.SMTP_USER || 'immanuvelstanley@gmail.com').trim();
-    const smtpPass = (process.env.SMTP_PASS || 'swptzscremieciug').replace(/\s+/g, '');
+    const smtpUser = (process.env.SMTP_USER || '').trim();
+    const smtpPass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+    if (!smtpUser || !smtpPass) {
+      return null;
+    }
     const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
     const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 465;
 
@@ -105,7 +108,7 @@ class NotificationService {
     const transporter = this.getEmailTransporter();
     if (transporter) {
       try {
-        const smtpUser = (process.env.SMTP_USER || 'immanuvelstanley@gmail.com').trim();
+        const smtpUser = (process.env.SMTP_USER || '').trim();
         const fromAddress = process.env.SMTP_FROM || `"AuraTrade Security" <${smtpUser}>`;
         await transporter.sendMail({
           from: fromAddress,
@@ -239,7 +242,7 @@ class NotificationService {
     const transporter = this.getEmailTransporter();
     if (transporter) {
       try {
-        const smtpUser = (process.env.SMTP_USER || 'immanuvelstanley@gmail.com').trim();
+        const smtpUser = (process.env.SMTP_USER || '').trim();
         const fromAddress = process.env.SMTP_FROM || `"AuraTrade Security" <${smtpUser}>`;
         await transporter.sendMail({
           from: fromAddress,

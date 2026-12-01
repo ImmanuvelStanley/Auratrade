@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { ShoppingBag, ArrowUpRight, ArrowDownRight, Zap, DollarSign } from 'lucide-react';
-import { useSocket } from '../context/SocketContext';
+import { useSocketQuote } from '../context/SocketContext';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeComplete }) {
-  const { quotes } = useSocket();
+  const liveQuote = useSocketQuote(symbol);
   const [loading, setLoading] = useState(false);
   const [quickStatus, setQuickStatus] = useState('');
 
-  const liveQuote = quotes[symbol];
   const price = liveQuote?.price || 150.0;
+  const currSym = getCurrencyPrefix(liveQuote?.currency, symbol);
   const holding = portfolio?.holdings?.find(h => h.symbol === symbol);
   const sharesOwned = holding ? holding.shares : 0;
   const avgPrice = holding ? holding.averagePrice : 0;
@@ -52,7 +53,44 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Failed');
-      setQuickStatus(`Bought ${sharesCount} ${symbol} @ $${price.toFixed(2)}!`);
+      setQuickStatus(`Bought ${sharesCount} ${symbol} @ ${currSym}${price.toFixed(2)}!`);
+      if (onTradeComplete) onTradeComplete();
+      setTimeout(() => setQuickStatus(''), 2500);
+    } catch (err) {
+      setQuickStatus(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleInstantSell = async (sharesCount) => {
+    const token = localStorage.getItem('auratrade_token');
+    if (!token) {
+      if (onOpenTradeModal) onOpenTradeModal(symbol);
+      return;
+    }
+    const qtyToSell = Math.min(sharesOwned, sharesCount);
+    if (qtyToSell <= 0) {
+      setQuickStatus(`Error: No ${symbol} shares available to sell.`);
+      return;
+    }
+
+    setLoading(true);
+    setQuickStatus('');
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const res = await fetch('/api/portfolio/trade', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          symbol,
+          type: 'SELL',
+          shares: qtyToSell
+        })
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Sell failed');
+      setQuickStatus(`Sold ${qtyToSell} ${symbol} @ ${currSym}${price.toFixed(2)}!`);
       if (onTradeComplete) onTradeComplete();
       setTimeout(() => setQuickStatus(''), 2500);
     } catch (err) {
@@ -96,7 +134,7 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
             >
               {sharesOwned > 0 ? (
                 <>
-                  {pnl >= 0 ? '+' : '-'}${Math.abs(pnl).toFixed(2)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%)
+                  {pnl >= 0 ? '+' : '-'}{currSym}{Math.abs(pnl).toFixed(2)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%)
                 </>
               ) : (
                 '--'
@@ -122,7 +160,7 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
           </div>
         )}
 
-        {/* Instant Buy Tranches */}
+        {/* Instant Buy & Sell Tranches */}
         <div>
           <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.4rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             1-Click Market Buy
@@ -140,6 +178,35 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
               </button>
             ))}
           </div>
+          {sharesOwned > 0 && (
+            <div style={{ marginTop: '0.55rem' }}>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                1-Click Market Sell
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+                {[1, 5].map((qty) => (
+                  <button
+                    key={`sell-${qty}`}
+                    className="btn btn-bear"
+                    style={{ fontSize: '0.75rem', padding: '0.4rem' }}
+                    disabled={loading || sharesOwned < 0.0001}
+                    onClick={() => handleInstantSell(qty)}
+                  >
+                    -{Math.min(sharesOwned, qty)} Sh
+                  </button>
+                ))}
+                <button
+                  className="btn btn-bear"
+                  style={{ fontSize: '0.75rem', padding: '0.4rem' }}
+                  disabled={loading || sharesOwned <= 0}
+                  onClick={() => handleInstantSell(sharesOwned)}
+                  title="Close full position at market"
+                >
+                  Close All
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

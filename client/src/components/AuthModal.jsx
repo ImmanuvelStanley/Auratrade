@@ -295,7 +295,7 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
   };
 
   return (
-    <div className="modal-overlay" onClick={closable ? onClose : undefined} id="auth-modal-overlay">
+    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closable ? onClose : undefined} id="auth-modal-overlay">
       <div
         className="modal-card auth-modal-card"
         onClick={(e) => e.stopPropagation()}

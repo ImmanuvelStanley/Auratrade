@@ -2,7 +2,18 @@
 class SoundFx {
   constructor() {
     this.audioCtx = null;
-    this.soundEnabled = true;
+    this.soundEnabled = this._readPrefEnabled();
+  }
+
+  _readPrefEnabled() {
+    try {
+      const prefKey = Object.keys(localStorage).find((k) => k.startsWith('trader_workstation_prefs_'));
+      if (prefKey) {
+        const parsed = JSON.parse(localStorage.getItem(prefKey) || '{}');
+        if (parsed.soundFx !== undefined) return Boolean(parsed.soundFx);
+      }
+    } catch (e) {}
+    return true;
   }
 
   getAudioContext() {
@@ -24,7 +35,7 @@ class SoundFx {
   }
 
   playAlertChime() {
-    if (!this.soundEnabled) return;
+    if (!this.soundEnabled || !this._readPrefEnabled()) return;
     try {
       const ctx = this.getAudioContext();
       if (!ctx) return;

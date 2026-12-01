@@ -8,7 +8,7 @@
 const express = require('express');
 const router = express.Router();
 const securitySentinel = require('../services/securitySentinel');
-const { optionalAuth } = require('../middleware/authMiddleware');
+const { optionalAuth, requireAuth } = require('../middleware/authMiddleware');
 
 /**
  * GET /api/security/status
@@ -59,17 +59,59 @@ router.get('/verify', (req, res) => {
 });
 
 /**
- * POST /api/security/unban
- * Unban an IP or clear all bans (Admin / diagnostic utility)
+ * POST /api/security/simulate-probe
+ * Safe sandbox diagnostic probe: runs live Sentinel signature matching without banning the caller IP
  */
-router.post('/unban', (req, res) => {
+router.post('/simulate-probe', (req, res) => {
+  const { attackType = 'sqli' } = req.body || {};
+  const probes = {
+    sqli: { payload: "' UNION SELECT * FROM secret_data--", bucket: 'sqlInjection', severity: 45, label: 'SQL_INJECTION' },
+    xss: { payload: "<script>alert('Simulated XSS')</script>", bucket: 'xss', severity: 40, label: 'XSS_SCRIPT_INJECTION' },
+    traversal: { payload: '../../../../etc/passwd', bucket: 'pathTraversal', severity: 45, label: 'PATH_TRAVERSAL' }
+  };
+  const spec = probes[String(attackType).toLowerCase()] || probes.sqli;
+  const patterns = securitySentinel.patterns[spec.bucket] || [];
+  const matched = patterns.some((pat) => pat.test(spec.payload));
+
+  if (matched) {
+    const clientIp = securitySentinel.getClientIp(req);
+    securitySentinel.stats.totalInspectedRequests++;
+    securitySentinel.stats.totalBlockedAttacks++;
+    const eventId = 'SEC_SIM_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    securitySentinel.logAudit(
+      spec.label,
+      clientIp,
+      `Sandbox probe blocked (${spec.payload.slice(0, 48)})`,
+      'BLOCKED_SIMULATION'
+    );
+    return res.status(403).json({
+      success: false,
+      blocked: true,
+      code: 'THREAT_SIGNATURE_DETECTED',
+      type: spec.label,
+      incidentId: eventId,
+      message: 'Backend Sentinel signature engine matched and intercepted simulated attack cleanly.'
+    });
+  }
+
+  return res.json({ success: true, blocked: false, message: 'No threat pattern matched.' });
+});
+
+/**
+ * POST /api/security/unban
+ * Authenticated IP unban utility (global clearAll restricted to admin role)
+ */
+router.post('/unban', requireAuth, (req, res) => {
   const { ip, clearAll } = req.body || {};
   if (clearAll) {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ success: false, error: 'Admin role required to clear global IP ban list.' });
+    }
     securitySentinel.clearAllBans();
     return res.json({ success: true, message: 'All IP bans cleared successfully.' });
   }
 
-  const targetIp = ip || securitySentinel.getClientIp(req);
+  const targetIp = (req.user?.role === 'admin' && ip) ? ip : securitySentinel.getClientIp(req);
   const unbanned = securitySentinel.unbanIp(targetIp);
   res.json({
     success: true,

@@ -127,6 +127,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
 
     const path = prediction.forecastPath;
     if (path.length === 0) return;
+    const canvasCurr = prediction.currencySymbol || getCurrencySymbol(prediction.currency || lockedAsset?.currency || 'USD');
 
     const rect = container.getBoundingClientRect();
     const width = rect.width;
@@ -192,7 +193,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
       ctx.lineTo(padding.left + chartW, y);
       ctx.stroke();
 
-      ctx.fillText(`$${p.toFixed(2)}`, padding.left + chartW + 6, y + 3);
+      ctx.fillText(`${canvasCurr}${p.toFixed(2)}`, padding.left + chartW + 6, y + 3);
     }
 
     // 1. Shaded 90% Statistical Confidence Corridor
@@ -386,7 +387,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
   if (!prediction) return null;
 
   const isUpside = prediction.target30DUpside >= 0;
-  const predCurr = prediction.currencySymbol || getCurrencySymbol(prediction.currency || lockData?.currency || 'USD');
+  const predCurr = prediction.currencySymbol || getCurrencySymbol(prediction.currency || lockedAsset?.currency || 'USD');
   const isUndervalued = prediction.valuationStatus === 'UNDERVALUED';
   const isOvervalued = prediction.valuationStatus === 'OVERVALUED';
   const valuationColor = isUndervalued ? 'var(--bull-green)' : isOvervalued ? '#f59e0b' : 'var(--accent-cyan)';
@@ -465,7 +466,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
               border: `1px solid ${valuationColor}`,
               color: valuationColor
             }}
-            title={`DCF Intrinsic Fair Value: $${(prediction.fairValuePrice || prediction.currentPrice).toFixed(2)}`}
+            title={`DCF Intrinsic Fair Value: ${predCurr}${(prediction.fairValuePrice || prediction.currentPrice).toFixed(2)}`}
           >
             <Scale size={11} />
             {prediction.valuationStatus || 'FAIR VALUE'}: {prediction.marginOfSafety >= 0 ? '+' : ''}{prediction.marginOfSafety}%
@@ -810,7 +811,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
                 {predCurr}{(prediction.fairValuePrice || prediction.currentPrice).toFixed(2)}
               </div>
               <div style={{ fontSize: '0.65rem', color: '#64748b' }}>
-                vs Live Market: ${prediction.currentPrice.toFixed(2)}
+                vs Live Market: {predCurr}{prediction.currentPrice.toFixed(2)}
               </div>
             </div>
           </div>
@@ -963,9 +964,9 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
         {/* 52-Week Range Animated Slider Bar */}
         <div style={{ padding: '0.9rem 1.25rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: 'var(--text-muted)', flexWrap: 'wrap', gap: '0.4rem' }}>
-            <span>52W Low: <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>${prediction.fiftyTwoWeekLow.toFixed(2)}</strong></span>
+            <span>52W Low: <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>{predCurr}{prediction.fiftyTwoWeekLow.toFixed(2)}</strong></span>
             <span>Current Range Position: <strong className="font-mono" style={{ color: 'var(--accent-cyan)' }}>{prediction.positionIn52Week}%</strong></span>
-            <span>52W High: <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>${prediction.fiftyTwoWeekHigh.toFixed(2)}</strong></span>
+            <span>52W High: <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>{predCurr}{prediction.fiftyTwoWeekHigh.toFixed(2)}</strong></span>
           </div>
 
           <div style={{ position: 'relative', height: '8px', background: 'var(--bg-card)', borderRadius: 'var(--radius-full)', border: '1px solid var(--border-subtle)' }}>
@@ -1081,11 +1082,11 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span style={{ color: 'var(--text-muted)' }}>Expected:</span>
                   <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>
-                    ${hoverPoint.data.expected != null ? Number(hoverPoint.data.expected).toFixed(2) : '0.00'}
+                    {predCurr}{hoverPoint.data.expected != null ? Number(hoverPoint.data.expected).toFixed(2) : '0.00'}
                   </strong>
                 </div>
                 <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem', marginTop: '0.15rem' }}>
-                  90% Range: ${hoverPoint.data.lower != null ? Number(hoverPoint.data.lower).toFixed(2) : '0.00'} – ${hoverPoint.data.upper != null ? Number(hoverPoint.data.upper).toFixed(2) : '0.00'}
+                  90% Range: {predCurr}{hoverPoint.data.lower != null ? Number(hoverPoint.data.lower).toFixed(2) : '0.00'} – {predCurr}{hoverPoint.data.upper != null ? Number(hoverPoint.data.upper).toFixed(2) : '0.00'}
                 </div>
               </div>
             )}

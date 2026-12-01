@@ -128,7 +128,8 @@ class AIAdvisorService {
     } catch (e) { }
 
     const currCode = quote?.currency || (detectedTicker.endsWith('.NS') || detectedTicker.endsWith('.BO') || detectedTicker.endsWith('.MCX') ? 'INR' : 'USD');
-    const currSymbol = currCode === 'INR' ? '₹' : currCode === 'EUR' ? '€' : currCode === 'GBP' ? '£' : currCode === 'JPY' || currCode === 'CNY' ? '¥' : '$';
+    const CURR_MAP = { INR: '₹', EUR: '€', GBP: '£', JPY: '¥', CNY: '¥', HKD: 'HK$', AUD: 'A$', CAD: 'CA$', CHF: 'CHF ', SGD: 'S$', AED: 'د.إ ', SAR: 'SAR ' };
+    const currSymbol = CURR_MAP[currCode] || '$';
 
     const liveContext = {
       symbol: detectedTicker,
@@ -1464,10 +1465,11 @@ Using our institutional drift-volatility model and 30-day regression engine (RSI
       lowerMsg.includes('quote for ') ||
       Boolean(this.extractTickerFromQuery(message))
     ) {
-      const entryZone = `$${(p * 0.992).toFixed(2)} - $${p.toFixed(2)}`;
-      const takeProfit1 = `$${(p * (1 + Math.max(0.035, (upside / 100) * 0.6))).toFixed(2)}`;
-      const takeProfit2 = `$${target30D.toFixed(2)}`;
-      const stopLoss = `$${(p * 0.965).toFixed(2)}`;
+      const cSym = liveContext?.currSymbol || '$';
+      const entryZone = `${cSym}${(p * 0.992).toFixed(2)} - ${cSym}${p.toFixed(2)}`;
+      const takeProfit1 = `${cSym}${(p * (1 + Math.max(0.035, (upside / 100) * 0.6))).toFixed(2)}`;
+      const takeProfit2 = `${cSym}${target30D.toFixed(2)}`;
+      const stopLoss = `${cSym}${(p * 0.965).toFixed(2)}`;
       const riskReward = '1 : 2.8';
 
       setup = {
@@ -1480,15 +1482,15 @@ Using our institutional drift-volatility model and 30-day regression engine (RSI
       };
 
       thinking = [
-        `Explicit trade setup requested for ${sym}. Ingested live price: $${p.toFixed(2)}, RSI: ${rsi}, Rating: ${rating}.`,
+        `Explicit trade setup requested for ${sym}. Ingested live price: ${cSym}${p.toFixed(2)}, RSI: ${rsi}, Rating: ${rating}.`,
         "Calculated technical value zone, volatility bands, and 30-day regression forecast levels.",
         "Formulated asymmetric trade setup with 1:2.8 reward-to-risk ratio.",
         "Attached risk sizing guardrails, platform trade ticket link, and alternative options structure."
       ];
 
-      reply = `### Institutional Execution Assessment: **${sym}** (Live Price: $${p.toFixed(2)})
+      reply = `### Institutional Execution Assessment: **${sym}** (Live Price: ${cSym}${p.toFixed(2)})
 
-Based on real-time order flow data, an RSI (14) reading of **${rsi}**, and 30-day quantitative regression target of **$${target30D.toFixed(2)} (+${upside.toFixed(1)}%)**, here is the bespoke execution plan:
+Based on real-time order flow data, an RSI (14) reading of **${rsi}**, and 30-day quantitative regression target of **${cSym}${target30D.toFixed(2)} (+${upside.toFixed(1)}%)**, here is the bespoke execution plan:
 
 #### Primary Desk Recommendation
 ${rating === 'STRONG BUY' || rating === 'BUY'
@@ -1501,11 +1503,11 @@ ${rating === 'STRONG BUY' || rating === 'BUY'
   * **Target 1**: **${takeProfit1}** (+${(Math.max(0.035, (upside / 100) * 0.6) * 100).toFixed(1)}%) — Scale out 50% and move stop-loss to breakeven.
   * **Stop-Loss**: Hard structural stop at **${stopLoss}** (-3.5%).
 * **Option 2: Active Swing Strategy (Breakout Confirmation)**
-  * **Entry**: Enter on a verified 15-minute candle close above $${(p * 1.012).toFixed(2)} with above-average volume.
+  * **Entry**: Enter on a verified 15-minute candle close above ${cSym}${(p * 1.012).toFixed(2)} with above-average volume.
   * **Target 2**: **${takeProfit2}** (+${upside.toFixed(1)}%) trailing the 20-period Exponential Moving Average.
-  * **Stop-Loss**: Placed under the breakout candle low at $${(p * 0.98).toFixed(2)}.
+  * **Stop-Loss**: Placed under the breakout candle low at ${cSym}${(p * 0.98).toFixed(2)}.
 * **Option 3: Tactical / Options Flow (Hedged Exposure)**
-  * Sell an out-of-the-money Cash-Secured Put at the $${support.toFixed(2)} support shelf to collect premium, or purchase a Bull Call Debit Spread (Delta 0.65 / 0.35) to cap downside risk.
+  * Sell an out-of-the-money Cash-Secured Put at the ${cSym}${support.toFixed(2)} support shelf to collect premium, or purchase a Bull Call Debit Spread (Delta 0.65 / 0.35) to cap downside risk.
 
 #### Capital Allocation & Direct Execution
 * **Account Sizing**: Allocate no more than 6% to 8% of total equity ($${(cash * 0.08).toLocaleString('en-US', { maximumFractionDigits: 0 })}) to this single setup.

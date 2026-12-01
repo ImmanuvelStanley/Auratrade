@@ -14,6 +14,7 @@ import {
   Zap,
   Info
 } from 'lucide-react';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPatternAnalysisCard({
   patternData,
@@ -25,6 +26,7 @@ export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPattern
   const [hoveredYear, setHoveredYear] = useState(null);
 
   if (!patternData) return null;
+  const currSym = getCurrencyPrefix(patternData?.currency, symbol);
 
   const {
     yearsSpan,
@@ -230,7 +232,7 @@ export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPattern
             <span>{isOverallBullish ? '+' : ''}{totalReturnPercent}%</span>
           </div>
           <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            ${startPrice} → ${endPrice} ({isOverallBullish ? '+' : ''}${totalReturnDollars})
+            {currSym}{startPrice} → {currSym}{endPrice} ({isOverallBullish ? '+' : ''}{currSym}{Math.abs(Number(totalReturnDollars))})
           </div>
         </div>
 
@@ -283,7 +285,7 @@ export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPattern
               color: 'var(--text-primary)'
             }}
           >
-            ${peak.price}
+            {currSym}{peak.price}
           </div>
           <div style={{ fontSize: '0.68rem', color: peak.distancePercent >= -5 ? '#34d399' : 'var(--text-muted)', marginTop: '0.2rem' }}>
             {peak.distancePercent}% from Peak ({peak.dateFormatted})
@@ -311,7 +313,7 @@ export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPattern
               color: 'var(--text-primary)'
             }}
           >
-            ${trough.price}
+            {currSym}{trough.price}
           </div>
           <div style={{ fontSize: '0.68rem', color: 'var(--bull-green)', marginTop: '0.2rem' }}>
             +{trough.gainPercent}% up from Low ({trough.dateFormatted})
@@ -370,7 +372,7 @@ export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPattern
             {maxDrawdown.percent}%
           </div>
           <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            Peak ${maxDrawdown.peakPrice} → ${maxDrawdown.troughPrice}
+            Peak {currSym}{maxDrawdown.peakPrice} → {currSym}{maxDrawdown.troughPrice}
           </div>
         </div>
       </div>
@@ -433,7 +435,7 @@ export const MultiYearPatternAnalysisCard = React.memo(function MultiYearPattern
                   cursor: 'pointer',
                   position: 'relative'
                 }}
-                title={`${item.year}: Open $${item.open} • Close $${item.close} • High $${item.high} • Low $${item.low} (${item.barsCount} weekly bars)`}
+                title={`${item.year}: Open ${currSym}${item.open} • Close ${currSym}${item.close} • High ${currSym}${item.high} • Low ${currSym}${item.low} (${item.barsCount} weekly bars)`}
               >
                 {isBest && (
                   <span

@@ -29,6 +29,7 @@ import { soundFx } from '../utils/audio';
 import { BrandLogo } from './BrandLogo';
 import { DepositCashModal } from './DepositCashModal';
 import { CountryFlag } from './CountryFlag';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 // Institutional quick-select chips for market titans and commodities
 const TOP_TECH_TITANS = [
@@ -55,12 +56,28 @@ export function TradeModal({
 }) {
   const { user } = useAuth();
   const { quotes, subscribe } = useSocket();
+  const readPrefs = () => {
+    try {
+      const k = user?.id ? `trader_workstation_prefs_${user.id}` : 'trader_workstation_prefs_guest';
+      const raw = localStorage.getItem(k);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  };
+  const initPrefs = readPrefs();
+  const mapOrderPref = (val) => {
+    const up = String(val || 'MARKET').toUpperCase();
+    return ['MARKET', 'LIMIT', 'STOP_LOSS', 'TAKE_PROFIT'].includes(up) ? up : 'MARKET';
+  };
+
   const [symbol, setSymbol] = useState(defaultSymbol);
   const [orderType, setOrderType] = useState('BUY'); // 'BUY' | 'SELL'
-  const [orderKind, setOrderKind] = useState('MARKET'); // 'MARKET' | 'LIMIT'
+  const [orderKind, setOrderKind] = useState(() => mapOrderPref(initPrefs.defaultOrderType));
   const [limitPrice, setLimitPrice] = useState('');
+  const [trailingPct, setTrailingPct] = useState('');
   const [sizeMode, setSizeMode] = useState('SHARES'); // 'SHARES' | 'USD'
-  const [shares, setShares] = useState('1');
+  const [shares, setShares] = useState(() => String(initPrefs.defaultShares || 1));
   const [usdAmount, setUsdAmount] = useState('100');
   const [stopLossPrice, setStopLossPrice] = useState('');
   const [takeProfitPrice, setTakeProfitPrice] = useState('');
@@ -91,12 +108,18 @@ export function TradeModal({
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const searchDropdownRef = useRef(null);
 
-  // Sync internal symbol if defaultSymbol prop changes
+  // Sync internal symbol if defaultSymbol prop changes + close on Escape
   useEffect(() => {
     if (defaultSymbol) {
       setSymbol(defaultSymbol);
     }
   }, [defaultSymbol]);
+
+  useEffect(() => {
+    const onEsc = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [onClose]);
 
   // Subscribe to live websocket updates for selected ticker
   useEffect(() => {
@@ -158,6 +181,7 @@ export function TradeModal({
 
   const liveQuote = quotes[symbol];
   const price = liveQuote?.price || 150.00;
+  const currSym = getCurrencyPrefix(liveQuote?.currency, symbol);
   const parsedLimitPrice = parseFloat(limitPrice);
   const execPrice = orderKind === 'LIMIT' && Number.isFinite(parsedLimitPrice) && parsedLimitPrice > 0 ? parsedLimitPrice : price;
   const rawShares = sizeMode === 'USD'
@@ -214,8 +238,9 @@ export function TradeModal({
       return;
     }
 
-    if (orderKind === 'LIMIT' && (!Number.isFinite(parsedLimitPrice) || parsedLimitPrice <= 0)) {
-      setError('Please enter a valid positive Limit target price.');
+    const isPendingKind = orderKind !== 'MARKET';
+    if (isPendingKind && (!Number.isFinite(parsedLimitPrice) || parsedLimitPrice <= 0)) {
+      setError(`Please enter a valid positive ${orderKind.replace('_', ' ')} target price.`);
       return;
     }
 
@@ -238,11 +263,11 @@ export function TradeModal({
     const parsedTP = takeProfitPrice ? parseFloat(takeProfitPrice) : undefined;
     if (orderKind === 'MARKET' && orderType === 'BUY') {
       if (parsedSL !== undefined && (!Number.isFinite(parsedSL) || parsedSL <= 0 || parsedSL >= execPrice)) {
-        setError(`Stop-Loss price must be greater than $0 and below current entry ($${execPrice.toFixed(2)}).`);
+        setError(`Stop-Loss price must be greater than ${currSym}0 and below current entry (${currSym}${execPrice.toFixed(2)}).`);
         return;
       }
       if (parsedTP !== undefined && (!Number.isFinite(parsedTP) || parsedTP <= execPrice)) {
-        setError(`Take-Profit price must be above current entry ($${execPrice.toFixed(2)}).`);
+        setError(`Take-Profit price must be above current entry (${currSym}${execPrice.toFixed(2)}).`);
         return;
       }
     }
@@ -255,25 +280,39 @@ export function TradeModal({
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch('/api/portfolio/trade', {
+      const isStandingTriggerOrder = orderKind === 'STOP_LOSS' || orderKind === 'TAKE_PROFIT';
+      const endpoint = isStandingTriggerOrder ? '/api/portfolio/orders' : '/api/portfolio/trade';
+      const payload = isStandingTriggerOrder
+        ? {
+            symbol,
+            type: orderType,
+            orderKind,
+            shares: numShares,
+            targetPrice: parsedLimitPrice,
+            trailingPct: (orderKind === 'STOP_LOSS' && orderType === 'SELL' && trailingPct) ? parseFloat(trailingPct) : undefined,
+            allowReserveBreach
+          }
+        : {
+            symbol,
+            type: orderType,
+            shares: numShares,
+            allowReserveBreach,
+            orderKind,
+            limitPrice: orderKind === 'LIMIT' ? parsedLimitPrice : undefined,
+            stopLossPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedSL) ? parsedSL : undefined,
+            takeProfitPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedTP) ? parsedTP : undefined
+          };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          symbol,
-          type: orderType,
-          shares: numShares,
-          allowReserveBreach,
-          orderKind,
-          limitPrice: orderKind === 'LIMIT' ? parsedLimitPrice : undefined,
-          stopLossPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedSL) ? parsedSL : undefined,
-          takeProfitPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedTP) ? parsedTP : undefined
-        })
+        body: JSON.stringify(payload)
       });
 
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Trade order failed');
 
-      if (json.pending && json.order) {
+      if ((json.pending || isStandingTriggerOrder) && json.order) {
         setQueuedOrder({
           ...json.order,
           name: liveQuote?.name || symbol
@@ -307,6 +346,12 @@ export function TradeModal({
       soundFx.playAlertChime();
 
       if (onTradeComplete) onTradeComplete();
+
+      if (readPrefs()?.autoCloseTradeModal) {
+        setTimeout(() => {
+          if (onClose) onClose();
+        }, 1200);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -315,7 +360,7 @@ export function TradeModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <div
         className="modal-card pro-trade-modal-card"
         onClick={(e) => e.stopPropagation()}
@@ -415,7 +460,7 @@ export function TradeModal({
                 {queuedOrder.orderKind} Order Queued
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0, maxWidth: '420px' }}>
-                {successMsg || `Working ${queuedOrder.type} ${queuedOrder.shares} ${queuedOrder.symbol} @ $${Number(queuedOrder.targetPrice).toFixed(2)}. Automatically fills when live market reaches your target.`}
+                {successMsg || `Working ${queuedOrder.type} ${queuedOrder.shares} ${queuedOrder.symbol} @ ${getCurrencyPrefix(undefined, queuedOrder.symbol)}${Number(queuedOrder.targetPrice).toFixed(2)}. Automatically fills when live market reaches your target.`}
               </p>
             </div>
 
@@ -447,7 +492,7 @@ export function TradeModal({
               </div>
               <div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Trigger Price</div>
-                <div className="font-mono" style={{ fontWeight: 700, color: 'var(--warning-amber)' }}>${Number(queuedOrder.targetPrice).toFixed(2)}</div>
+                <div className="font-mono" style={{ fontWeight: 700, color: 'var(--warning-amber)' }}>{getCurrencyPrefix(undefined, queuedOrder.symbol)}{Number(queuedOrder.targetPrice).toFixed(2)}</div>
               </div>
             </div>
 
@@ -496,7 +541,7 @@ export function TradeModal({
                 Order Executed & Cleared
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0, maxWidth: '420px' }}>
-                {successMsg || `Executed ${executedTrade.type} ${executedTrade.shares} shares of ${executedTrade.symbol} at $${Number(executedTrade.price).toFixed(2)}`}
+                {successMsg || `Executed ${executedTrade.type} ${executedTrade.shares} shares of ${executedTrade.symbol} at ${getCurrencyPrefix(undefined, executedTrade.symbol)}${Number(executedTrade.price).toFixed(2)}`}
               </p>
             </div>
 
@@ -561,7 +606,7 @@ export function TradeModal({
                 <div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Execution Price</div>
                   <div className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>
-                    ${Number(executedTrade.price).toFixed(2)}
+                    {getCurrencyPrefix(undefined, executedTrade.symbol)}{Number(executedTrade.price).toFixed(2)}
                   </div>
                 </div>
               </div>
@@ -577,7 +622,7 @@ export function TradeModal({
               >
                 <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.84rem' }}>Total Settlement Consideration:</span>
                 <span className="font-mono" style={{ fontSize: '1.15rem', fontWeight: 800, color: executedTrade.type === 'BUY' ? 'var(--bull-green)' : 'var(--accent-cyan)' }}>
-                  ${(Number(executedTrade.shares) * Number(executedTrade.price)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {getCurrencyPrefix(undefined, executedTrade.symbol)}{(Number(executedTrade.shares) * Number(executedTrade.price)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
 
@@ -598,7 +643,7 @@ export function TradeModal({
                         border: `1px solid ${bo.orderKind === 'TAKE_PROFIT' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.35)'}`
                       }}
                     >
-                      {bo.orderKind === 'TAKE_PROFIT' ? 'TP' : 'SL'} @ ${Number(bo.targetPrice).toFixed(2)}
+                      {bo.orderKind === 'TAKE_PROFIT' ? 'TP' : 'SL'} @ {getCurrencyPrefix(undefined, executedTrade.symbol)}{Number(bo.targetPrice).toFixed(2)}
                     </span>
                   ))}
                 </div>
@@ -839,7 +884,7 @@ export function TradeModal({
                         </div>
                       </div>
                       <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.88rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
-                        ${item.price?.toFixed(2) || '--'}
+                        {getCurrencyPrefix(item.currency, item.symbol)}{item.price?.toFixed(2) || '--'}
                       </div>
                     </div>
                   ))}
@@ -1076,7 +1121,7 @@ export function TradeModal({
                     letterSpacing: '-0.02em'
                   }}
                 >
-                  ${price.toFixed(2)}
+                  {currSym}{price.toFixed(2)}
                 </div>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                   Position: <strong style={{ color: 'var(--text-primary)' }}>{currentHolding ? formatSharesQty(currentHolding.shares) : 0}</strong> shares
@@ -1100,25 +1145,33 @@ export function TradeModal({
                 <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                   <Zap size={13} style={{ color: 'var(--accent-cyan)' }} /> Execution Type
                 </span>
-                <div style={{ display: 'flex', gap: '0.3rem', background: 'var(--bg-segment)', padding: '3px', borderRadius: '7px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem', background: 'var(--bg-segment)', padding: '3px', borderRadius: '7px', border: '1px solid var(--border-subtle)' }}>
                   {[
                     { id: 'MARKET', label: 'Market (Instant)' },
-                    { id: 'LIMIT', label: 'Limit (Target Price)' }
+                    { id: 'LIMIT', label: 'Limit (Target Price)' },
+                    { id: 'STOP_LOSS', label: 'Stop-Loss' },
+                    { id: 'TAKE_PROFIT', label: 'Take-Profit' }
                   ].map((mode) => (
                     <button
                       key={mode.id}
                       type="button"
                       onClick={() => {
                         setOrderKind(mode.id);
-                        if (mode.id === 'LIMIT' && !limitPrice) {
+                        if (mode.id === 'LIMIT') {
                           const defaultLimit = orderType === 'BUY' ? price * 0.985 : price * 1.02;
                           setLimitPrice(defaultLimit.toFixed(2));
+                        } else if (mode.id === 'STOP_LOSS') {
+                          const defaultStop = orderType === 'SELL' ? price * 0.95 : price * 1.03;
+                          setLimitPrice(defaultStop.toFixed(2));
+                        } else if (mode.id === 'TAKE_PROFIT') {
+                          const defaultTp = orderType === 'SELL' ? price * 1.08 : price * 0.94;
+                          setLimitPrice(defaultTp.toFixed(2));
                         }
                       }}
                       style={{
-                        padding: '0.24rem 0.6rem',
+                        padding: '0.24rem 0.52rem',
                         borderRadius: '5px',
-                        fontSize: '0.72rem',
+                        fontSize: '0.7rem',
                         fontWeight: 700,
                         border: 'none',
                         cursor: 'pointer',
@@ -1133,36 +1186,46 @@ export function TradeModal({
                 </div>
               </div>
 
-              {orderKind === 'LIMIT' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginTop: '0.15rem' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
-                      {orderType === 'BUY' ? 'Fill at or below Limit Price ($)' : 'Fill at or above Limit Price ($)'}
+              {orderKind !== 'MARKET' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.15rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: '140px' }}>
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                        {orderKind === 'STOP_LOSS'
+                          ? `Stop-Loss Trigger (${currSym}) • ${orderType === 'SELL' ? 'triggers if price drops ≤ trigger' : 'triggers if price rises ≥ trigger'}`
+                          : orderKind === 'TAKE_PROFIT'
+                            ? `Take-Profit Trigger (${currSym}) • ${orderType === 'SELL' ? 'triggers if price rises ≥ target' : 'triggers if price drops ≤ target'}`
+                            : (orderType === 'BUY' ? `Fill at or below Limit Price (${currSym})` : `Fill at or above Limit Price (${currSym})`)}
+                      </div>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        className="input-field font-mono"
+                        style={{ width: '100%', padding: '0.45rem 0.65rem', fontSize: '0.9rem', fontWeight: 700 }}
+                        value={limitPrice}
+                        onChange={(e) => setLimitPrice(e.target.value)}
+                        placeholder={price.toFixed(2)}
+                      />
                     </div>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      required
-                      className="input-field font-mono"
-                      style={{ width: '100%', padding: '0.45rem 0.65rem', fontSize: '0.9rem', fontWeight: 700 }}
-                      value={limitPrice}
-                      onChange={(e) => setLimitPrice(e.target.value)}
-                      placeholder={price.toFixed(2)}
-                    />
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.25rem', alignSelf: 'flex-end', paddingBottom: '2px' }}>
-                    {(orderType === 'BUY' ? [-0.02, -0.05] : [0.02, 0.05]).map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setLimitPrice((price * (1 + pct)).toFixed(2))}
-                        style={{
-                          padding: '0.42rem 0.5rem',
-                          borderRadius: '6px',
-                          background: 'var(--bg-subtle)',
-                          border: '1px solid var(--border-subtle)',
-                          color: 'var(--text-secondary)',
+                    <div style={{ display: 'flex', gap: '0.25rem', alignSelf: 'flex-end', paddingBottom: '2px' }}>
+                      {(orderKind === 'STOP_LOSS'
+                        ? (orderType === 'SELL' ? [-0.03, -0.05] : [0.03, 0.05])
+                        : orderKind === 'TAKE_PROFIT'
+                          ? (orderType === 'SELL' ? [0.05, 0.1] : [-0.05, -0.1])
+                          : (orderType === 'BUY' ? [-0.02, -0.05] : [0.02, 0.05])
+                      ).map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setLimitPrice((price * (1 + pct)).toFixed(2))}
+                          style={{
+                            padding: '0.42rem 0.5rem',
+                            borderRadius: '6px',
+                            background: 'var(--bg-subtle)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-secondary)',
                           fontSize: '0.68rem',
                           fontWeight: 700,
                           cursor: 'pointer'
@@ -1171,7 +1234,44 @@ export function TradeModal({
                         {pct > 0 ? `+${pct * 100}%` : `${pct * 100}%`}
                       </button>
                     ))}
+                    </div>
                   </div>
+                  {orderKind === 'STOP_LOSS' && orderType === 'SELL' && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', paddingTop: '0.2rem' }}>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        Trailing Stop Offset (auto-ratchets up with highs)
+                      </span>
+                      <div style={{ display: 'flex', gap: '0.25rem' }}>
+                        {[
+                          { val: '', label: 'Fixed' },
+                          { val: '2', label: '2% Trail' },
+                          { val: '5', label: '5% Trail' },
+                          { val: '10', label: '10% Trail' }
+                        ].map((opt) => (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => {
+                              setTrailingPct(opt.val);
+                              if (opt.val) setLimitPrice((price * (1 - parseFloat(opt.val) / 100)).toFixed(2));
+                            }}
+                            style={{
+                              padding: '0.2rem 0.45rem',
+                              borderRadius: '5px',
+                              fontSize: '0.66rem',
+                              fontWeight: 700,
+                              border: '1px solid var(--border-subtle)',
+                              background: trailingPct === opt.val ? 'rgba(6, 182, 212, 0.16)' : 'transparent',
+                              color: trailingPct === opt.val ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1438,12 +1538,12 @@ export function TradeModal({
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                   <div>
-                    <div style={{ fontSize: '0.66rem', color: 'var(--bear-red)', fontWeight: 700, marginBottom: '0.2rem' }}>Stop-Loss Price ($)</div>
+                    <div style={{ fontSize: '0.66rem', color: 'var(--bear-red)', fontWeight: 700, marginBottom: '0.2rem' }}>Stop-Loss Price ({currSym})</div>
                     <input
                       type="number"
                       step="0.01"
                       min="0.01"
-                      placeholder={`< $${price.toFixed(2)}`}
+                      placeholder={`< ${currSym}${price.toFixed(2)}`}
                       className="input-field font-mono"
                       style={{ width: '100%', padding: '0.38rem 0.55rem', fontSize: '0.82rem' }}
                       value={stopLossPrice}
@@ -1451,12 +1551,12 @@ export function TradeModal({
                     />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.66rem', color: 'var(--bull-green)', fontWeight: 700, marginBottom: '0.2rem' }}>Take-Profit Price ($)</div>
+                    <div style={{ fontSize: '0.66rem', color: 'var(--bull-green)', fontWeight: 700, marginBottom: '0.2rem' }}>Take-Profit Price ({currSym})</div>
                     <input
                       type="number"
                       step="0.01"
                       min="0.01"
-                      placeholder={`> $${price.toFixed(2)}`}
+                      placeholder={`> ${currSym}${price.toFixed(2)}`}
                       className="input-field font-mono"
                       style={{ width: '100%', padding: '0.38rem 0.55rem', fontSize: '0.82rem' }}
                       value={takeProfitPrice}
@@ -1632,7 +1732,7 @@ export function TradeModal({
               ) : (
                 <>
                   <span>
-                    {orderKind === 'LIMIT' ? `Queue ${orderType} LIMIT` : `Confirm ${orderType}`} {formatSharesQty(numShares)} {symbol} • ${(totalCost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {orderKind !== 'MARKET' ? `Queue ${orderType} ${orderKind.replace('_', ' ')}` : `Confirm ${orderType}`} {formatSharesQty(numShares)} {symbol} • {currSym}{(totalCost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                   <ArrowRight size={18} />
                 </>

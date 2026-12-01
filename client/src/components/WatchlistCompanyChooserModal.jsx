@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { CountryFlag } from './CountryFlag';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 // Cache market companies in module memory so subsequent modal opens are instantaneous (0ms)
 let cachedMarketCompanies = null;
@@ -104,7 +105,13 @@ export function WatchlistCompanyChooserModal({
     let list = companies;
 
     if (selectedRegion !== 'all') {
-      list = list.filter((c) => c.region === selectedRegion);
+      list = list.filter((c) => {
+        const reg = String(c.region || '').toLowerCase();
+        if (selectedRegion === 'india_emerging') return reg.includes('india');
+        if (selectedRegion === 'etf') return reg === 'etf' || reg === 'global_commodities';
+        if (selectedRegion === 'asiapac') return reg === 'asiapac' || reg === 'asia_pacific';
+        return reg === selectedRegion;
+      });
     }
 
     if (selectedSector !== 'All Sectors') {
@@ -572,7 +579,7 @@ export function WatchlistCompanyChooserModal({
                       {/* Price & Change Pill */}
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', flexShrink: 0 }}>
                         <span className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                          ${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {getCurrencyPrefix(quote?.currency || comp.currency, comp.symbol)}{price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                         <span
                           className={`quote-change-pill ${isBull ? 'bull' : 'bear'}`}

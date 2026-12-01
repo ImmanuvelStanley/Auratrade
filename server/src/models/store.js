@@ -24,6 +24,7 @@ class DataStore {
 
     this.users = new Map();
     this.watchlists = new Map(); // userId -> Set of symbols
+    this.watchlistGroups = new Map(); // userId -> { activeList, lists: { [name]: string[] } }
     this.alerts = new Map(); // alertId -> alertObj
     this.portfolios = new Map(); // userId -> portfolioObj
     this.notifications = new Map(); // userId -> array of notifications
@@ -205,6 +206,7 @@ class DataStore {
           });
         }
         if (data.watchlists) Object.entries(data.watchlists).forEach(([k, v]) => this.watchlists.set(k, new Set(v)));
+        if (data.watchlistGroups) Object.entries(data.watchlistGroups).forEach(([k, v]) => this.watchlistGroups.set(k, v));
         if (data.alerts && Array.isArray(data.alerts)) data.alerts.forEach(a => this.alerts.set(a.id, a));
         if (data.portfolios) Object.entries(data.portfolios).forEach(([k, v]) => this.portfolios.set(k, v));
         if (data.notifications) Object.entries(data.notifications).forEach(([k, v]) => this.notifications.set(k, v));
@@ -226,6 +228,7 @@ class DataStore {
         const data = JSON.parse(raw);
         if (data.users) data.users.forEach(u => this.users.set(u.id, u));
         if (data.watchlists) Object.entries(data.watchlists).forEach(([k, v]) => this.watchlists.set(k, new Set(v)));
+        if (data.watchlistGroups) Object.entries(data.watchlistGroups).forEach(([k, v]) => this.watchlistGroups.set(k, v));
         if (data.alerts) data.alerts.forEach(a => this.alerts.set(a.id, a));
         if (data.portfolios) Object.entries(data.portfolios).forEach(([k, v]) => this.portfolios.set(k, v));
         console.log('🛡️ [DataStore] Successfully recovered state from hourly snapshot.');
@@ -259,6 +262,7 @@ class DataStore {
       const data = {
         users: Array.from(this.users.values()),
         watchlists: Object.fromEntries(Array.from(this.watchlists.entries()).map(([k, set]) => [k, Array.from(set)])),
+        watchlistGroups: Object.fromEntries(this.watchlistGroups.entries()),
         alerts: Array.from(this.alerts.values()),
         portfolios: Object.fromEntries(this.portfolios.entries()),
         notifications: Object.fromEntries(this.notifications.entries()),
@@ -861,42 +865,100 @@ class DataStore {
   }
 
   // --- Watchlist Operations ---
-  async getWatchlist(userId) {
+  _ensureWatchlistGroup(userId) {
     if (!this.watchlists.has(userId)) {
       this.watchlists.set(userId, new Set(['AAPL', 'MSFT', 'NVDA']));
-      this.save();
     }
-    return Array.from(this.watchlists.get(userId));
+    if (!this.watchlistGroups.has(userId)) {
+      this.watchlistGroups.set(userId, {
+        activeList: 'Core Watchlist',
+        lists: {
+          'Core Watchlist': Array.from(this.watchlists.get(userId))
+        }
+      });
+    }
+    return this.watchlistGroups.get(userId);
+  }
+
+  async getWatchlist(userId) {
+    const group = this._ensureWatchlistGroup(userId);
+    const active = group.lists[group.activeList] || Array.from(this.watchlists.get(userId) || []);
+    this.watchlists.set(userId, new Set(active));
+    return active;
+  }
+
+  async getWatchlistGroups(userId) {
+    const group = this._ensureWatchlistGroup(userId);
+    return {
+      activeList: group.activeList,
+      lists: group.lists
+    };
+  }
+
+  async createWatchlistGroup(userId, name) {
+    const cleanName = String(name || '').trim().slice(0, 32);
+    if (!cleanName) throw new Error('Watchlist name is required.');
+    const group = this._ensureWatchlistGroup(userId);
+    if (!group.lists[cleanName]) {
+      group.lists[cleanName] = [];
+    }
+    group.activeList = cleanName;
+    this.watchlists.set(userId, new Set(group.lists[cleanName]));
+    this.save();
+    return { activeList: group.activeList, lists: group.lists, symbols: group.lists[cleanName] };
+  }
+
+  async switchWatchlistGroup(userId, name) {
+    const group = this._ensureWatchlistGroup(userId);
+    if (!group.lists[name]) throw new Error('Watchlist not found.');
+    group.activeList = name;
+    this.watchlists.set(userId, new Set(group.lists[name]));
+    this.save();
+    return { activeList: group.activeList, lists: group.lists, symbols: group.lists[name] };
+  }
+
+  async reorderWatchlist(userId, symbolsOrder = []) {
+    const group = this._ensureWatchlistGroup(userId);
+    const cleaned = Array.from(new Set((symbolsOrder || []).map((s) => String(s || '').toUpperCase().trim()).filter(Boolean)));
+    group.lists[group.activeList] = cleaned;
+    this.watchlists.set(userId, new Set(cleaned));
+    this.save();
+    if (this.isMongoConnected) {
+      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: cleaned }, { upsert: true }).catch(e => console.error('[DataStore] Mongo reorderWatchlist error:', e.message));
+    }
+    return cleaned;
   }
 
   async addToWatchlist(userId, symbol) {
     const sym = symbol.toUpperCase().trim();
-    if (!this.watchlists.has(userId)) {
-      this.watchlists.set(userId, new Set());
-    }
-    const set = this.watchlists.get(userId);
+    const group = this._ensureWatchlistGroup(userId);
+    const set = new Set(group.lists[group.activeList] || []);
     set.add(sym);
+    const arr = Array.from(set);
+    group.lists[group.activeList] = arr;
+    this.watchlists.set(userId, set);
     this.save();
 
     if (this.isMongoConnected) {
-      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: Array.from(set) }, { upsert: true }).catch(e => console.error('[DataStore] Mongo addToWatchlist error:', e.message));
+      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: arr }, { upsert: true }).catch(e => console.error('[DataStore] Mongo addToWatchlist error:', e.message));
     }
-    return Array.from(set);
+    return arr;
   }
 
   async removeFromWatchlist(userId, symbol) {
     const sym = symbol.toUpperCase().trim();
-    if (this.watchlists.has(userId)) {
-      const set = this.watchlists.get(userId);
-      set.delete(sym);
-      this.save();
+    const group = this._ensureWatchlistGroup(userId);
+    const set = new Set(group.lists[group.activeList] || []);
+    set.delete(sym);
+    const arr = Array.from(set);
+    group.lists[group.activeList] = arr;
+    this.watchlists.set(userId, set);
+    this.save();
 
-      if (this.isMongoConnected) {
-        Watchlist.findOneAndUpdate({ userId }, { userId, symbols: Array.from(set) }, { upsert: true }).catch(e => console.error('[DataStore] Mongo removeFromWatchlist error:', e.message));
-      }
-      return Array.from(set);
+    if (this.isMongoConnected) {
+      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: arr }, { upsert: true }).catch(e => console.error('[DataStore] Mongo removeFromWatchlist error:', e.message));
     }
-    return [];
+    return arr;
   }
 
   // --- Alert Operations ---
@@ -1088,6 +1150,36 @@ class DataStore {
     return { portfolio, transaction: tx };
   }
 
+  async withdrawFunds(userId, amount, payoutMethod = 'Bank Wire Withdrawal', note = '') {
+    const withdrawAmt = parseFloat(amount);
+    if (isNaN(withdrawAmt) || withdrawAmt <= 0) {
+      throw new Error('Withdrawal amount must be greater than 0.');
+    }
+    const portfolio = await this.getPortfolio(userId);
+    if (portfolio.cashBalance + 0.001 < withdrawAmt) {
+      throw new Error(`Insufficient cash balance ($${portfolio.cashBalance.toFixed(2)} available).`);
+    }
+    portfolio.cashBalance = parseFloat(Math.max(0, portfolio.cashBalance - withdrawAmt).toFixed(2));
+
+    const tx = {
+      id: 'wdr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      type: 'WITHDRAW',
+      symbol: 'USD',
+      shares: 1,
+      price: withdrawAmt,
+      paymentMethod: payoutMethod,
+      note: note || `Simulated withdrawal of $${withdrawAmt.toLocaleString('en-US', { minimumFractionDigits: 2 })} via ${payoutMethod}`,
+      timestamp: new Date().toISOString()
+    };
+    portfolio.transactions.unshift(tx);
+    this.save(true);
+
+    if (this.isMongoConnected) {
+      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo withdraw error:', e.message));
+    }
+    return { portfolio, transaction: tx };
+  }
+
   async executeTrade(userId, { symbol, type, shares, price, allowReserveBreach = false, executionMode = 'MARKET' }) {
     const sym = symbol.toUpperCase().trim();
     const roundQty = (val) => Math.round(val * 10000) / 10000;
@@ -1171,10 +1263,11 @@ class DataStore {
     return { portfolio, transaction: tx };
   }
 
-  async createPendingOrder(userId, { symbol, type, orderKind = 'LIMIT', shares, targetPrice, allowReserveBreach = false, ocoGroupId = null }) {
+  async createPendingOrder(userId, { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct = null, allowReserveBreach = false, ocoGroupId = null }) {
     const sym = String(symbol || '').toUpperCase().trim();
     const qty = Math.round(parseFloat(shares) * 10000) / 10000;
     const trigger = parseFloat(targetPrice);
+    const trail = trailingPct ? parseFloat(trailingPct) : null;
     const side = String(type || '').toUpperCase();
     const kind = String(orderKind || 'LIMIT').toUpperCase();
 
@@ -1203,7 +1296,7 @@ class DataStore {
       if (!allowReserveBreach && (portfolio.cashBalance - estCost) + 0.001 < minBalance) {
         throw new Error(`Safe Zone Reserve prevents queueing $${estCost.toFixed(2)} order. Enable 'Authorize Safe Zone Breach' or reduce size.`);
       }
-    } else if (kind === 'LIMIT') {
+    } else {
       const existingHolding = portfolio.holdings.find(h => h.symbol === sym);
       if (!existingHolding || existingHolding.shares + 0.00005 < qty) {
         throw new Error(`Insufficient ${sym} shares to queue SELL order.`);
@@ -1217,6 +1310,8 @@ class DataStore {
       orderKind: kind,
       shares: qty,
       targetPrice: parseFloat(trigger.toFixed(2)),
+      trailingPct: (kind === 'STOP_LOSS' && Number.isFinite(trail) && trail > 0 && trail <= 50) ? parseFloat(trail.toFixed(2)) : null,
+      trailingHigh: (kind === 'STOP_LOSS' && Number.isFinite(trail) && trail > 0) ? parseFloat((trigger / (1 - trail / 100)).toFixed(2)) : null,
       allowReserveBreach: Boolean(allowReserveBreach),
       ocoGroupId: ocoGroupId || null,
       status: 'PENDING',
@@ -1277,6 +1372,18 @@ class DataStore {
         } else if (order.orderKind === 'TAKE_PROFIT') {
           shouldTrigger = order.type === 'SELL' ? (px >= order.targetPrice) : (px <= order.targetPrice);
         } else if (order.orderKind === 'STOP_LOSS') {
+          // Dynamically trail stop upward on favorable ticks if trailingPct is set on a SELL stop
+          if (order.type === 'SELL' && order.trailingPct > 0) {
+            const highWater = Math.max(Number(order.trailingHigh || px), px);
+            const raisedStop = parseFloat((highWater * (1 - order.trailingPct / 100)).toFixed(2));
+            if (highWater > Number(order.trailingHigh || 0)) {
+              order.trailingHigh = highWater;
+              if (raisedStop > order.targetPrice) {
+                order.targetPrice = raisedStop;
+                this.save();
+              }
+            }
+          }
           shouldTrigger = order.type === 'SELL' ? (px <= order.targetPrice) : (px >= order.targetPrice);
         }
 
