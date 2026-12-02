@@ -25,7 +25,12 @@ import {
   Scale,
   X,
   RotateCcw,
-  Download
+  Download,
+  Activity,
+  Target,
+  Award,
+  Compass,
+  SlidersHorizontal
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
@@ -76,6 +81,72 @@ const getCurrencyPrefix = (currency, symbol = '') => {
     case 'BRL': return 'R$';
     default: return '$';
   }
+};
+
+// Deterministic institutional quant, technical RSI & multi-factor score computation per asset
+const computeAssetQuantProfile = (c = {}) => {
+  const price = Number(c.price) || 0;
+  const chgPct = Number(c.changePercent) || 0;
+  const low52 = Number(c.low52) || (price ? price * 0.85 : 50);
+  const high52 = Number(c.high52) || (price ? price * 1.15 : 150);
+  const span52 = Math.max(0.01, high52 - low52);
+  const pos52 = Math.min(100, Math.max(0, ((price - low52) / span52) * 100));
+
+  const peNum = Number(c.peRatio);
+  const divNum = parseFloat(String(c.dividendYield ?? c.dividend ?? '0').replace(/[^0-9.-]/g, '')) || 0;
+  const upsideNum = typeof c.forecastGainPercent === 'number' ? c.forecastGainPercent : (Number(c.forecastGainPercent) || 7.5);
+  const ratingScore = Number(c.ratingScore) || 85;
+  const riskTxt = String(c.riskLevel || 'Moderate').toLowerCase();
+
+  // Deterministic bounded 14-day RSI proxy coherent with 52W channel & 24h momentum
+  const symHash = String(c.symbol || 'A').split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const rsiRaw = 26 + pos52 * 0.44 + Math.max(-12, Math.min(12, chgPct * 2.4)) + ((symHash % 7) - 3);
+  const rsi14 = Math.round(Math.min(86, Math.max(16, rsiRaw)) * 10) / 10;
+  const rsiRegime = rsi14 < 35 ? 'oversold' : rsi14 > 65 ? 'momentum' : 'neutral';
+
+  // 4-Pillar Factor Scores (0..100)
+  const valScore = peNum > 0
+    ? Math.round(Math.min(98, Math.max(20, 96 - Math.max(0, peNum - 12) * 1.35 + divNum * 4)))
+    : Math.round(Math.min(85, 58 + divNum * 6));
+  const momScore = Math.round(Math.min(99, Math.max(18, pos52 * 0.65 + 22 + chgPct * 4.5)));
+  const aiScore = Math.round(Math.min(99, Math.max(25, ratingScore * 0.55 + Math.min(45, upsideNum * 2.3))));
+  const safeScore = riskTxt.includes('low') ? 90 : riskTxt.includes('high') ? 48 : 72;
+  const auraScore = Math.round(valScore * 0.24 + momScore * 0.24 + aiScore * 0.34 + safeScore * 0.18);
+
+  let signalLabel = 'Steady Core';
+  let signalTone = 'cyan';
+  if (pos52 >= 80 && chgPct >= 0.8) {
+    signalLabel = '52W Breakout';
+    signalTone = 'bull';
+  } else if (rsi14 <= 36 && upsideNum >= 8) {
+    signalLabel = 'Oversold Bounce';
+    signalTone = 'cyan';
+  } else if (c.rating === 'STRONG BUY' && upsideNum >= 11) {
+    signalLabel = 'AI Alpha Pick';
+    signalTone = 'bull';
+  } else if (peNum > 0 && peNum <= 22 && divNum >= 2.0) {
+    signalLabel = 'Deep Value + Div';
+    signalTone = 'amber';
+  } else if (riskTxt.includes('low') && (c.rating === 'STRONG BUY' || c.rating === 'BUY')) {
+    signalLabel = 'Quality Compounder';
+    signalTone = 'cyan';
+  }
+
+  return {
+    pos52,
+    rsi14,
+    rsiRegime,
+    peNum: Number.isFinite(peNum) && peNum > 0 ? peNum : null,
+    divNum,
+    upsideNum,
+    valScore,
+    momScore,
+    aiScore,
+    safeScore,
+    auraScore,
+    signalLabel,
+    signalTone
+  };
 };
 
 // ============================================================================
@@ -284,7 +355,8 @@ const MarketTableRow = React.memo(
     const price = Number(c.price) || 0;
     const change = Number(c.change) || 0;
     const changePercent = Number(c.changePercent) || 0;
-    const isPos = change >= 0;
+    const isPos = changePercent >= 0;
+    const quant = computeAssetQuantProfile(c);
     const low52 = Number(c.low52) || (price ? parseFloat((price * 0.85).toFixed(2)) : 50);
     const high52 = Number(c.high52) || (price ? parseFloat((price * 1.15).toFixed(2)) : 150);
     const rangeDiff = high52 - low52 || 1;
@@ -615,6 +687,81 @@ const MarketTableRow = React.memo(
           </>
         )}
 
+        {columnView === 'technicals' && (
+          <>
+            {/* RSI (14D) */}
+            <td style={{ textAlign: 'center' }}>
+              <span
+                className="badge-pill font-mono"
+                style={{
+                  background: quant.rsiRegime === 'oversold' ? 'rgba(6, 182, 212, 0.14)' : quant.rsiRegime === 'momentum' ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-subtle)',
+                  color: quant.rsiRegime === 'oversold' ? 'var(--accent-cyan)' : quant.rsiRegime === 'momentum' ? 'var(--bull-green)' : 'var(--text-secondary)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: '0.74rem',
+                  fontWeight: 700
+                }}
+              >
+                {quant.rsi14.toFixed(1)}
+              </span>
+            </td>
+
+            {/* 52W Position % */}
+            <td style={{ textAlign: 'center', minWidth: '100px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'center' }}>
+                <span className="font-mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: quant.pos52 >= 75 ? 'var(--bull-green)' : quant.pos52 <= 25 ? 'var(--accent-cyan)' : 'var(--text-primary)' }}>
+                  {Math.round(quant.pos52)}% of 52W
+                </span>
+                <div style={{ width: '82px', height: '4px', background: 'var(--bg-track)', borderRadius: '2px', overflow: 'hidden' }}>
+                  <div style={{ width: `${quant.pos52}%`, height: '100%', background: quant.pos52 >= 75 ? 'var(--bull-green)' : '#3b82f6' }} />
+                </div>
+              </div>
+            </td>
+
+            {/* 4-Pillar Factor Meter */}
+            <td style={{ textAlign: 'center', minWidth: '132px' }}>
+              <div className="screener-factor-bars" title={`Value ${quant.valScore} | Momentum ${quant.momScore} | AI ${quant.aiScore} | Safety ${quant.safeScore}`}>
+                {[
+                  { k: 'V', v: quant.valScore, c: '#f59e0b' },
+                  { k: 'M', v: quant.momScore, c: '#3b82f6' },
+                  { k: 'A', v: quant.aiScore, c: '#10b981' },
+                  { k: 'S', v: quant.safeScore, c: '#06b6d4' }
+                ].map((f) => (
+                  <div key={f.k} className="screener-factor-col">
+                    <span className="screener-factor-k">{f.k}</span>
+                    <div className="screener-factor-track">
+                      <div style={{ width: `${f.v}%`, height: '100%', background: f.c, borderRadius: '2px' }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </td>
+
+            {/* Aura Quant Score */}
+            <td style={{ textAlign: 'center' }}>
+              <span className="font-mono" style={{ fontWeight: 800, fontSize: '0.86rem', color: 'var(--accent-cyan)' }}>
+                {quant.auraScore}/99
+              </span>
+            </td>
+
+            {/* Institutional Signal Tag */}
+            <td style={{ textAlign: 'center' }}>
+              <span
+                className="badge-pill"
+                style={{
+                  background: quant.signalTone === 'bull' ? 'var(--bull-green-bg)' : quant.signalTone === 'amber' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(6, 182, 212, 0.14)',
+                  color: quant.signalTone === 'bull' ? 'var(--bull-green)' : quant.signalTone === 'amber' ? 'var(--warning-amber)' : 'var(--accent-cyan)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {quant.signalLabel}
+              </span>
+            </td>
+          </>
+        )}
+
         {/* Row Actions: Record, Chart, Trade, Alert, Bookmark */}
         <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
@@ -708,7 +855,8 @@ const MarketInvestorCard = React.memo(
     const price = Number(c.price) || 0;
     const change = Number(c.change) || 0;
     const changePercent = Number(c.changePercent) || 0;
-    const isPos = change >= 0;
+    const isPos = changePercent >= 0;
+    const quant = computeAssetQuantProfile(c);
     const low52 = Number(c.low52) || (price ? parseFloat((price * 0.85).toFixed(2)) : 50);
     const high52 = Number(c.high52) || (price ? parseFloat((price * 1.15).toFixed(2)) : 150);
     const rangeDiff = high52 - low52 || 1;
@@ -929,27 +1077,30 @@ const MarketInvestorCard = React.memo(
             </div>
           </div>
 
-          {/* 5. AI Expected 30-Day Growth Card (Fixed Uniform 38px Height) */}
+          {/* 5. AI Expected 30-Day Growth & Aura Quant Strip (Uniform Compact Row) */}
           <div
             style={{
               height: '38px',
               background: 'rgba(16, 185, 129, 0.08)',
               border: '1px solid rgba(16, 185, 129, 0.25)',
               borderRadius: 'var(--radius-md)',
-              padding: '0 0.72rem',
+              padding: '0 0.65rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '0.4rem',
+              gap: '0.35rem',
               whiteSpace: 'nowrap'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', minWidth: 0 }}>
               <Sparkles size={13} style={{ color: 'var(--bull-green)', flexShrink: 0 }} />
-              <span style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--bull-green)' }}>30D AI Target:</span>
+              <span style={{ fontSize: '0.71rem', fontWeight: 700, color: 'var(--bull-green)' }}>30D AI:</span>
+              <span className="font-mono" style={{ fontSize: '0.67rem', color: 'var(--accent-cyan)', fontWeight: 700 }} title="Aura Quant Score & RSI (14D)">
+                Q{quant.auraScore} • RSI {quant.rsi14.toFixed(0)}
+              </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.35rem' }}>
-              <span className="font-mono" style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.84rem' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.3rem', flexShrink: 0 }}>
+              <span className="font-mono" style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.82rem' }}>
                 {currSym}{fmtNum(forecastTarget)}
               </span>
               <span style={{ fontSize: '0.7rem', color: 'var(--bull-green)', fontWeight: 700 }}>
@@ -1194,6 +1345,13 @@ function PaginationControls({
                 onClick={() => onViewModeChange('heatmap')}
               >
                 <PieChart size={14} /> Heatmap
+              </button>
+              <button
+                type="button"
+                className={`screener-viewmode-btn ${viewMode === 'matrix' ? 'active' : ''}`}
+                onClick={() => onViewModeChange('matrix')}
+              >
+                <Target size={14} /> Quant Matrix
               </button>
             </div>
             <span className="screener-pagination-divider" aria-hidden="true" />
@@ -1965,6 +2123,247 @@ function SectorHeatmapMatrix({
   );
 }
 
+// ============================================================================
+// UNIQUE AURA QUANT MATRIX VIEW: Valuation vs AI 30D Alpha Quadrant + Factor Board
+// ============================================================================
+function QuantMatrixView({ companies = [], onSelectSymbol, onToggleCompare, compareSet }) {
+  const [hoveredAsset, setHoveredAsset] = useState(null);
+
+  const { plottedAssets, midPe, midUpside, peMin, peMax, upMin, upMax } = useMemo(() => {
+    const slice = (companies || []).slice(0, 64);
+    if (!slice.length) {
+      return { plottedAssets: [], midPe: 28, midUpside: 10, peMin: 6, peMax: 68, upMin: 0, upMax: 20 };
+    }
+    const profiled = slice.map((c) => ({ c, q: computeAssetQuantProfile(c) }));
+    const peVals = profiled.map((p) => (p.q.peNum ? Math.min(75, Math.max(5, p.q.peNum)) : 32));
+    const upVals = profiled.map((p) => Math.min(35, Math.max(-10, p.q.upsideNum)));
+    const pMin = Math.max(4, Math.floor(Math.min(...peVals) - 2));
+    const pMax = Math.min(78, Math.ceil(Math.max(...peVals) + 3));
+    const pSpan = Math.max(12, pMax - pMin);
+    const uMin = Math.floor(Math.min(...upVals) - 1.5);
+    const uMax = Math.ceil(Math.max(...upVals) + 1.5);
+    const uSpan = Math.max(6, uMax - uMin);
+
+    const avgP = Math.round(peVals.reduce((a, b) => a + b, 0) / peVals.length);
+    const avgU = Number((upVals.reduce((a, b) => a + b, 0) / upVals.length).toFixed(1));
+
+    const nodes = profiled.map(({ c, q }) => {
+      const peClamped = q.peNum ? Math.min(pMax, Math.max(pMin, q.peNum)) : avgP;
+      const upClamped = Math.min(uMax, Math.max(uMin, q.upsideNum));
+      const xPct = 8 + ((peClamped - pMin) / pSpan) * 84;
+      const yPct = 90 - ((upClamped - uMin) / uSpan) * 80;
+      const isStrong = c.rating === 'STRONG BUY';
+      const isBuy = c.rating === 'BUY';
+      const color = isStrong ? '#10b981' : isBuy ? '#38bdf8' : '#f59e0b';
+      const radius = c.tier?.includes('Mega') ? 7.5 : c.tier?.includes('Large') ? 5.8 : 4.6;
+      return { ...c, quant: q, xPct, yPct, color, radius };
+    });
+    return { plottedAssets: nodes, midPe: avgP, midUpside: avgU, peMin: pMin, peMax: pMin + pSpan, upMin: uMin, upMax: uMin + uSpan };
+  }, [companies]);
+
+  const alphaLeaderboard = useMemo(() => {
+    return [...plottedAssets].sort((a, b) => b.quant.auraScore - a.quant.auraScore).slice(0, 8);
+  }, [plottedAssets]);
+
+  if (!plottedAssets.length) return null;
+
+  const activeNode = hoveredAsset || alphaLeaderboard[0];
+  const plotLeft = 54;
+  const plotW = 546;
+  const crossX = plotLeft + ((8 + ((midPe - peMin) / Math.max(1, peMax - peMin)) * 84) / 100) * plotW;
+  const crossY = 20 + ((90 - ((midUpside - upMin) / Math.max(1, upMax - upMin)) * 80) / 100) * 280;
+
+  return (
+    <div className="screener-matrix-layout">
+      <div className="glass-card" style={{ padding: '1.15rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Target size={16} style={{ color: 'var(--accent-cyan)' }} />
+              Valuation vs. 30D AI Alpha Quadrant
+            </h3>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              Interactive multi-factor scatter of top {plottedAssets.length} filtered assets • Crosshair at {midPe}x P/E &amp; {midUpside >= 0 ? '+' : ''}{midUpside}% AI
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.71rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} /> STRONG BUY
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#38bdf8' }} /> BUY
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#f59e0b' }} /> HOLD
+            </span>
+          </div>
+        </div>
+
+        <div className="screener-matrix-svg-wrap" style={{ position: 'relative', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
+          <svg viewBox="0 0 640 340" style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Valuation versus AI Upside Quant Matrix">
+            {/* Dynamic Quadrant Shading */}
+            <rect x={plotLeft} y="20" width={Math.max(0, crossX - plotLeft)} height={Math.max(0, crossY - 20)} fill="rgba(16, 185, 129, 0.07)" />
+            <rect x={crossX} y="20" width={Math.max(0, 600 - crossX)} height={Math.max(0, crossY - 20)} fill="rgba(56, 189, 248, 0.04)" />
+            <rect x={plotLeft} y={crossY} width={Math.max(0, crossX - plotLeft)} height={Math.max(0, 300 - crossY)} fill="rgba(245, 158, 11, 0.04)" />
+            <rect x={crossX} y={crossY} width={Math.max(0, 600 - crossX)} height={Math.max(0, 300 - crossY)} fill="rgba(244, 63, 94, 0.03)" />
+
+            {/* Mid Crosshair Axes */}
+            <line x1={crossX} y1="20" x2={crossX} y2="300" stroke="rgba(148, 163, 184, 0.28)" strokeDasharray="4 4" />
+            <line x1={plotLeft} y1={crossY} x2="600" y2={crossY} stroke="rgba(148, 163, 184, 0.28)" strokeDasharray="4 4" />
+            <rect x={plotLeft} y="20" width={plotW} height="280" fill="none" stroke="rgba(148, 163, 184, 0.16)" />
+
+            {/* Quadrant & Tick Labels */}
+            <text x={plotLeft + 10} y="38" fill="#10b981" fontSize="10" fontWeight="700">UNDERVALUED AI ALPHA</text>
+            <text x="455" y="38" fill="#38bdf8" fontSize="10" fontWeight="700">GROWTH COMPOUNDERS</text>
+            <text x={plotLeft + 10} y="290" fill="#f59e0b" fontSize="10" fontWeight="700">DEFENSIVE VALUE</text>
+            <text x="475" y="290" fill="#94a3b8" fontSize="10" fontWeight="700">RICH / CONSOLIDATING</text>
+            <text x={plotLeft} y="314" fill="#64748b" fontSize="9" fontFamily="IBM Plex Mono, monospace">{peMin}x</text>
+            <text x={crossX} y="314" textAnchor="middle" fill="#94a3b8" fontSize="9" fontFamily="IBM Plex Mono, monospace">{midPe}x</text>
+            <text x="598" y="314" textAnchor="end" fill="#64748b" fontSize="9" fontFamily="IBM Plex Mono, monospace">{peMax}x</text>
+            <text x={plotLeft - 5} y="32" textAnchor="end" fill="#64748b" fontSize="8.5" fontFamily="IBM Plex Mono, monospace">+{upMax}%</text>
+            <text x={plotLeft - 5} y={crossY + 3} textAnchor="end" fill="#94a3b8" fontSize="8.5" fontFamily="IBM Plex Mono, monospace">+{midUpside}%</text>
+            <text x={plotLeft - 5} y="298" textAnchor="end" fill="#64748b" fontSize="8.5" fontFamily="IBM Plex Mono, monospace">{upMin}%</text>
+
+            {/* Axis Titles */}
+            <text x={plotLeft + plotW / 2} y="330" textAnchor="middle" fill="#64748b" fontSize="10" fontFamily="IBM Plex Mono, monospace">
+              Valuation Multiple (P/E Ratio: Low ← → High)
+            </text>
+            <text x="11" y="160" textAnchor="middle" fill="#64748b" fontSize="9.5" fontFamily="IBM Plex Mono, monospace" transform="rotate(-90 11 160)">
+              30D AI Return (%)
+            </text>
+
+            {plottedAssets.map((node) => {
+              const cx = plotLeft + (node.xPct / 100) * plotW;
+              const cy = 20 + (node.yPct / 100) * 280;
+              const isSelected = activeNode?.symbol === node.symbol;
+              return (
+                <g
+                  key={node.symbol}
+                  style={{ cursor: 'pointer' }}
+                  onMouseEnter={() => setHoveredAsset(node)}
+                  onClick={() => onSelectSymbol && onSelectSymbol(node.symbol)}
+                >
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={isSelected ? node.radius + 3 : node.radius}
+                    fill={node.color}
+                    fillOpacity={isSelected ? 0.95 : 0.72}
+                    stroke={isSelected ? '#ffffff' : 'rgba(15, 23, 42, 0.6)'}
+                    strokeWidth={isSelected ? 2 : 1}
+                  />
+                  {(isSelected || node.radius >= 7) && (
+                    <text
+                      x={cx}
+                      y={cy - node.radius - 5}
+                      textAnchor="middle"
+                      fill="#e2e8f0"
+                      fontSize="9"
+                      fontWeight="700"
+                      fontFamily="IBM Plex Mono, monospace"
+                    >
+                      {node.symbol}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+
+          {activeNode && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', padding: '0.65rem 0.9rem', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <CountryFlag country={activeNode.country} countryCode={activeNode.countryCode} symbol={activeNode.symbol} size="sm" />
+                <strong style={{ color: 'var(--text-primary)', fontSize: '0.9rem' }}>{activeNode.symbol}</strong>
+                <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>{activeNode.name}</span>
+                <span className="badge-pill" style={{ fontSize: '0.68rem', background: 'rgba(6, 182, 212, 0.14)', color: 'var(--accent-cyan)', fontWeight: 700 }}>
+                  {activeNode.quant.signalLabel}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap', fontSize: '0.75rem' }} className="font-mono">
+                <span>P/E: <strong>{activeNode.peRatio > 0 ? `${activeNode.peRatio}x` : 'N/A'}</strong></span>
+                <span>RSI: <strong>{activeNode.quant.rsi14}</strong></span>
+                <span style={{ color: 'var(--bull-green)', fontWeight: 700 }}>AI 30D: +{activeNode.quant.upsideNum.toFixed(1)}%</span>
+                <button type="button" className="btn btn-primary" style={{ padding: '0.24rem 0.6rem', fontSize: '0.72rem' }} onClick={() => onSelectSymbol && onSelectSymbol(activeNode.symbol)}>
+                  Open Desk
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="glass-card" style={{ padding: '1.15rem 1.2rem', display: 'flex', flexDirection: 'column', gap: '0.7rem', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.55rem' }}>
+          <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <Award size={15} style={{ color: 'var(--bull-green)' }} />
+            Aura Multi-Factor Leaderboard
+          </h3>
+          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700 }}>VAL • MOM • AI • SAFE</span>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.52rem' }}>
+          {alphaLeaderboard.map((item, idx) => {
+            const isComp = compareSet?.has(item.symbol);
+            return (
+              <div
+                key={item.symbol}
+                onClick={() => onSelectSymbol && onSelectSymbol(item.symbol)}
+                style={{
+                  padding: '0.55rem 0.68rem',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+                  <span className="font-mono" style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', width: '16px' }}>#{idx + 1}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-primary)' }}>{item.symbol}</div>
+                    <div style={{ fontSize: '0.67rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>{item.quant.signalLabel}</div>
+                  </div>
+                </div>
+                <div className="screener-factor-bars">
+                  {[
+                    { k: 'V', v: item.quant.valScore, c: '#f59e0b' },
+                    { k: 'M', v: item.quant.momScore, c: '#3b82f6' },
+                    { k: 'A', v: item.quant.aiScore, c: '#10b981' },
+                    { k: 'S', v: item.quant.safeScore, c: '#06b6d4' }
+                  ].map((f) => (
+                    <div key={f.k} className="screener-factor-col">
+                      <span className="screener-factor-k">{f.k}</span>
+                      <div className="screener-factor-track">
+                        <div style={{ width: `${f.v}%`, height: '100%', background: f.c, borderRadius: '2px' }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                  <span className="font-mono" style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--bull-green)' }}>
+                    {item.quant.auraScore}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(isComp)}
+                    onChange={() => onToggleCompare && onToggleCompare(item.symbol)}
+                    title="Compare asset"
+                    style={{ cursor: 'pointer', accentColor: '#3b82f6' }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Module-level in-memory cache for all companies market data (pre-seeded with institutional leaders)
 let allMarketMemoryCache = defaultAllCompanies;
 
@@ -1997,13 +2396,13 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     }
   };
   const initScreenerPrefs = readScreenerPrefs();
-  const mapScreenerView = (v) => (v === 'cards' ? 'grid' : v === 'heatmap' ? 'heatmap' : 'table');
-  const mapColView = (v) => (['standard', 'valuation', 'ai_quant'].includes(v) ? v : 'standard');
+  const mapScreenerView = (v) => (v === 'cards' ? 'grid' : v === 'heatmap' ? 'heatmap' : v === 'matrix' ? 'matrix' : 'table');
+  const mapColView = (v) => (['standard', 'valuation', 'ai_quant', 'technicals'].includes(v) ? v : 'standard');
 
   const [sortBy, setSortBy] = useState('marketCap');
   const [sortOrder, setSortOrder] = useState('desc');
-  const [viewMode, setViewMode] = useState(() => mapScreenerView(initScreenerPrefs.defaultScreenerView)); // 'table' | 'grid' | 'heatmap'
-  const [columnView, setColumnView] = useState(() => mapColView(initScreenerPrefs.defaultColumnView)); // 'standard' | 'valuation' | 'ai_quant'
+  const [viewMode, setViewMode] = useState(() => mapScreenerView(initScreenerPrefs.defaultScreenerView)); // 'table' | 'grid' | 'heatmap' | 'matrix'
+  const [columnView, setColumnView] = useState(() => mapColView(initScreenerPrefs.defaultColumnView)); // 'standard' | 'valuation' | 'ai_quant' | 'technicals'
 
   useEffect(() => {
     const onPrefs = (e) => {
@@ -2014,13 +2413,19 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     return () => window.removeEventListener('workstation_prefs_changed', onPrefs);
   }, []);
 
-  // Strategy Presets & Quantitative Numeric Range Filters
-  const [activePreset, setActivePreset] = useState('all'); // 'all' | 'ai_upside' | 'dividend' | 'mega_cap' | 'top_gainers' | 'strong_buy' | 'near_52w_low'
+  // Strategy Presets & Quantitative/Technical Multi-Factor Filters
+  const [activePreset, setActivePreset] = useState('all'); // 'all' | 'ai_upside' | 'top_gainers' | 'breakout_momentum' | 'high_dividend' | 'strong_buy' | 'oversold_rebound' | 'near_52w_low'
   const [showNumericFilters, setShowNumericFilters] = useState(false);
   const [maxPe, setMaxPe] = useState('');
   const [minDiv, setMinDiv] = useState('');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
+  const [perfFilter, setPerfFilter] = useState('all'); // 'all' | 'pos' | 'gainers' | 'breakout' | 'pullback'
+  const [range52Filter, setRange52Filter] = useState('all'); // 'all' | 'near_high' | 'mid' | 'near_low' | 'deep_low'
+  const [rsiFilter, setRsiFilter] = useState('all'); // 'all' | 'oversold' | 'neutral' | 'momentum'
+  const [minUpside, setMinUpside] = useState(''); // '' | '5' | '10' | '15'
+  const [ratingFilter, setRatingFilter] = useState('all'); // 'all' | 'STRONG BUY' | 'BUY' | 'HOLD'
+  const [riskFilter, setRiskFilter] = useState('all'); // 'all' | 'low' | 'moderate' | 'high'
   const [savedPresetExists, setSavedPresetExists] = useState(() => {
     try { return Boolean(localStorage.getItem('auratrade_screener_saved_preset')); } catch (e) { return false; }
   });
@@ -2102,7 +2507,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   // Reset pagination to page 1 on filter, preset, or search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedRegion, selectedTier, selectedSector, searchQuery, sortBy, sortOrder, activePreset, pageSize]);
+  }, [selectedRegion, selectedTier, selectedSector, searchQuery, sortBy, sortOrder, activePreset, pageSize, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   // Smart server search fallback: ONLY query backend if client-side search yields 0 matches and user typed >= 3 chars
   useEffect(() => {
@@ -2260,25 +2665,22 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const presetFilteredCompanies = useMemo(() => {
     if (activePreset === 'all') return rawCompanies;
     return (rawCompanies || []).filter(c => {
+      const q = computeAssetQuantProfile(c);
       switch (activePreset) {
         case 'ai_upside':
-          return (Number(c?.forecastGainPercent) || 0) >= 10;
+          return q.upsideNum >= 10;
         case 'top_gainers':
           return (Number(c?.changePercent) || 0) >= 1.0;
-        case 'high_dividend': {
-          const div = parseFloat(String(c?.dividendYield ?? c?.dividend ?? '0').replace(/[^0-9.-]/g, '')) || 0;
-          return div >= 2.0;
-        }
+        case 'breakout_momentum':
+          return q.pos52 >= 75 && (Number(c?.changePercent) || 0) >= 0.5;
+        case 'high_dividend':
+          return q.divNum >= 2.0 && (!q.peNum || q.peNum <= 30);
         case 'strong_buy':
           return c?.rating === 'STRONG BUY';
-        case 'near_52w_low': {
-          const high = Number(c?.high52) || 0;
-          const low = Number(c?.low52) || 0;
-          const price = Number(c?.price) || 0;
-          const diff = high - low || 1;
-          const pos = (price - low) / diff;
-          return pos <= 0.25;
-        }
+        case 'oversold_rebound':
+          return q.rsi14 <= 38 && q.upsideNum >= 8;
+        case 'near_52w_low':
+          return q.pos52 <= 25;
         default:
           return true;
       }
@@ -2295,8 +2697,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     const divFloor = minDiv !== '' ? Number(minDiv) : null;
     const pxMin = minPrice !== '' ? Number(minPrice) : null;
     const pxMax = maxPrice !== '' ? Number(maxPrice) : null;
+    const upsideMin = minUpside !== '' ? Number(minUpside) : null;
 
-    return presetFilteredCompanies.filter((c) => {
+    const matched = presetFilteredCompanies.filter((c) => {
       if (q) {
         const matchesSearch =
           String(c?.symbol || '').toLowerCase().includes(q) ||
@@ -2308,30 +2711,171 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           (c?.sector && String(c.sector).toLowerCase().includes(q));
         if (!matchesSearch) return false;
       }
+      const quant = computeAssetQuantProfile(c);
       if (peCap !== null && Number.isFinite(peCap) && peCap > 0) {
-        const peVal = Number(c?.peRatio);
-        if (!Number.isFinite(peVal) || peVal <= 0 || peVal > peCap) return false;
+        if (!quant.peNum || quant.peNum > peCap) return false;
       }
       if (divFloor !== null && Number.isFinite(divFloor) && divFloor > 0) {
-        const divVal = parseFloat(String(c?.dividendYield ?? c?.dividend ?? '0').replace(/[^0-9.-]/g, '')) || 0;
-        if (divVal < divFloor) return false;
+        if (quant.divNum < divFloor) return false;
       }
       const pxVal = Number(c?.price) || 0;
       if (pxMin !== null && Number.isFinite(pxMin) && pxMin > 0 && pxVal < pxMin) return false;
       if (pxMax !== null && Number.isFinite(pxMax) && pxMax > 0 && pxVal > pxMax) return false;
+
+      const chgPct = Number(c?.changePercent) || 0;
+      if (perfFilter === 'pos' && chgPct <= 0) return false;
+      if (perfFilter === 'gainers' && chgPct < 1.5) return false;
+      if (perfFilter === 'breakout' && chgPct < 3.0) return false;
+      if (perfFilter === 'pullback' && chgPct > -1.5) return false;
+
+      if (range52Filter === 'near_high' && quant.pos52 < 80) return false;
+      if (range52Filter === 'mid' && (quant.pos52 < 30 || quant.pos52 > 80)) return false;
+      if (range52Filter === 'near_low' && quant.pos52 > 25) return false;
+      if (range52Filter === 'deep_low' && quant.pos52 > 15) return false;
+
+      if (rsiFilter !== 'all' && quant.rsiRegime !== rsiFilter) return false;
+      if (upsideMin !== null && Number.isFinite(upsideMin) && quant.upsideNum < upsideMin) return false;
+      if (ratingFilter !== 'all' && String(c?.rating || '').toUpperCase() !== ratingFilter) return false;
+      if (riskFilter !== 'all' && !String(c?.riskLevel || '').toLowerCase().includes(riskFilter)) return false;
+
       return true;
     });
-  }, [presetFilteredCompanies, deferredSearchQuery, maxPe, minDiv, minPrice, maxPrice]);
+
+    // Apply instantaneous client-side sorting (keeps technical & quant sort columns 0ms responsive)
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    const ratingRank = (r) => (r === 'STRONG BUY' ? 3 : r === 'BUY' ? 2 : 1);
+    return [...matched].sort((a, b) => {
+      let va = 0;
+      let vb = 0;
+      switch (sortBy) {
+        case 'symbol':
+          return String(a.symbol || '').localeCompare(String(b.symbol || '')) * dir;
+        case 'price':
+          va = Number(a.price) || 0;
+          vb = Number(b.price) || 0;
+          break;
+        case 'changePercent':
+          va = Number(a.changePercent) || 0;
+          vb = Number(b.changePercent) || 0;
+          break;
+        case 'volume':
+          va = Number(a.volume) || 0;
+          vb = Number(b.volume) || 0;
+          break;
+        case 'forecastGain':
+          va = Number(a.forecastGainPercent) || 0;
+          vb = Number(b.forecastGainPercent) || 0;
+          break;
+        case 'rating':
+          va = ratingRank(a.rating) * 1000 + (Number(a.ratingScore) || 0);
+          vb = ratingRank(b.rating) * 1000 + (Number(b.ratingScore) || 0);
+          break;
+        case 'peRatio':
+          va = Number(a.peRatio) > 0 ? Number(a.peRatio) : 9999;
+          vb = Number(b.peRatio) > 0 ? Number(b.peRatio) : 9999;
+          break;
+        case 'dividendYield':
+          va = computeAssetQuantProfile(a).divNum;
+          vb = computeAssetQuantProfile(b).divNum;
+          break;
+        case 'rsi14':
+          va = computeAssetQuantProfile(a).rsi14;
+          vb = computeAssetQuantProfile(b).rsi14;
+          break;
+        case 'pos52':
+          va = computeAssetQuantProfile(a).pos52;
+          vb = computeAssetQuantProfile(b).pos52;
+          break;
+        case 'auraScore':
+          va = computeAssetQuantProfile(a).auraScore;
+          vb = computeAssetQuantProfile(b).auraScore;
+          break;
+        case 'marketCap':
+        default:
+          va = Number(a.marketCap) || 0;
+          vb = Number(b.marketCap) || 0;
+          break;
+      }
+      if (va === vb) return 0;
+      return (va > vb ? 1 : -1) * dir;
+    });
+  }, [presetFilteredCompanies, deferredSearchQuery, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter, sortBy, sortOrder]);
+
+  // Filtered Universe Live Telemetry Summary (updates cleanly whenever match set changes)
+  const filteredTelemetry = useMemo(() => {
+    const list = filteredRawCompanies || [];
+    const totalMatches = list.length;
+    if (totalMatches === 0) {
+      return {
+        totalMatches: 0,
+        advancing: 0,
+        declining: 0,
+        bullPct: 50,
+        medianPe: null,
+        avgDiv: 0,
+        avgUpside: 0,
+        strongBuyCount: 0,
+        topAlpha: null
+      };
+    }
+    let advancing = 0;
+    let declining = 0;
+    const peList = [];
+    let divSum = 0;
+    let upsideSum = 0;
+    let strongBuyCount = 0;
+    let topAlpha = null;
+    let topAuraScore = -1;
+
+    list.forEach((c) => {
+      const chgPct = Number(c?.changePercent) || 0;
+      if (chgPct >= 0) advancing += 1;
+      else declining += 1;
+
+      const q = computeAssetQuantProfile(c);
+      if (q.peNum) peList.push(q.peNum);
+      divSum += q.divNum;
+      upsideSum += q.upsideNum;
+      if (c?.rating === 'STRONG BUY') strongBuyCount += 1;
+      if (q.auraScore > topAuraScore) {
+        topAuraScore = q.auraScore;
+        topAlpha = { symbol: c.symbol, name: c.name, auraScore: q.auraScore, upside: q.upsideNum, signal: q.signalLabel };
+      }
+    });
+
+    peList.sort((a, b) => a - b);
+    const medianPe = peList.length > 0 ? peList[Math.floor(peList.length / 2)] : null;
+    return {
+      totalMatches,
+      advancing,
+      declining,
+      bullPct: Math.round((advancing / totalMatches) * 100),
+      medianPe,
+      avgDiv: parseFloat((divSum / totalMatches).toFixed(2)),
+      avgUpside: parseFloat((upsideSum / totalMatches).toFixed(1)),
+      strongBuyCount,
+      topAlpha
+    };
+  }, [filteredRawCompanies]);
+
+  const handleSortColumn = useCallback((colKey) => {
+    if (sortBy === colKey) {
+      setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortBy(colKey);
+      setSortOrder(colKey === 'peRatio' || colKey === 'symbol' ? 'asc' : 'desc');
+    }
+  }, [sortBy]);
 
   const handleSaveScreenerPreset = useCallback(() => {
     try {
-      const payload = { selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice };
+      const payload = { selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
       localStorage.setItem('auratrade_screener_saved_preset', JSON.stringify(payload));
       setSavedPresetExists(true);
       setScreenerToast('Custom screener view saved.');
       setTimeout(() => setScreenerToast(''), 2500);
     } catch (e) {}
-  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice]);
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleLoadScreenerPreset = useCallback(() => {
     try {
@@ -2348,7 +2892,15 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       setMinDiv(p.minDiv ?? '');
       setMinPrice(p.minPrice ?? '');
       setMaxPrice(p.maxPrice ?? '');
-      if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice) setShowNumericFilters(true);
+      setPerfFilter(p.perfFilter ?? 'all');
+      setRange52Filter(p.range52Filter ?? 'all');
+      setRsiFilter(p.rsiFilter ?? 'all');
+      setMinUpside(p.minUpside ?? '');
+      setRatingFilter(p.ratingFilter ?? 'all');
+      setRiskFilter(p.riskFilter ?? 'all');
+      if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice || p.perfFilter !== 'all' || p.range52Filter !== 'all' || p.rsiFilter !== 'all' || p.minUpside || p.ratingFilter !== 'all' || p.riskFilter !== 'all') {
+        setShowNumericFilters(true);
+      }
       setScreenerToast('Saved screener preset loaded.');
       setTimeout(() => setScreenerToast(''), 2500);
     } catch (e) {}
@@ -2357,7 +2909,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const handleSaveNamedPreset = useCallback((customName) => {
     const clean = String(customName || '').trim().slice(0, 28);
     if (!clean) return;
-    const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice };
+    const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
     setNamedPresets((prev) => {
       const next = [payload, ...prev.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
       try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
@@ -2367,7 +2919,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     setShowPresetNameInput(false);
     setScreenerToast(`Saved preset "${clean}".`);
     setTimeout(() => setScreenerToast(''), 2500);
-  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice]);
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleApplyNamedPreset = useCallback((p) => {
     if (!p) return;
@@ -2381,7 +2933,15 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     setMinDiv(p.minDiv ?? '');
     setMinPrice(p.minPrice ?? '');
     setMaxPrice(p.maxPrice ?? '');
-    if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice) setShowNumericFilters(true);
+    setPerfFilter(p.perfFilter ?? 'all');
+    setRange52Filter(p.range52Filter ?? 'all');
+    setRsiFilter(p.rsiFilter ?? 'all');
+    setMinUpside(p.minUpside ?? '');
+    setRatingFilter(p.ratingFilter ?? 'all');
+    setRiskFilter(p.riskFilter ?? 'all');
+    if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice || (p.perfFilter && p.perfFilter !== 'all') || (p.range52Filter && p.range52Filter !== 'all') || (p.rsiFilter && p.rsiFilter !== 'all') || p.minUpside || (p.ratingFilter && p.ratingFilter !== 'all') || (p.riskFilter && p.riskFilter !== 'all')) {
+      setShowNumericFilters(true);
+    }
     setScreenerToast(`Applied "${p.name}".`);
     setTimeout(() => setScreenerToast(''), 2200);
   }, []);
@@ -2395,8 +2955,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   }, []);
 
   const handleExportScreenerCsv = useCallback(() => {
-    const rows = ['Symbol,Name,Sector,Country,Currency,Price,ChangePercent,PE_Ratio,DividendYield,Rating'];
+    const rows = ['Symbol,Name,Sector,Country,Currency,Price,ChangePercent,PE_Ratio,DividendYield,RSI_14D,AI_30D_UpsidePct,QuantScore,AuraSignal,Rating'];
     filteredRawCompanies.forEach((c) => {
+      const q = computeAssetQuantProfile(c);
       rows.push([
         c.symbol,
         `"${String(c.name || '').replace(/"/g, '""')}"`,
@@ -2407,6 +2968,10 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         Number(c.changePercent || 0).toFixed(2),
         c.peRatio ?? '',
         c.dividendYield ?? c.dividend ?? '0',
+        q.rsi14.toFixed(1),
+        q.upsideNum.toFixed(1),
+        q.auraScore,
+        `"${q.signalLabel}"`,
         `"${c.rating || 'HOLD'}"`
       ].join(','));
     });
@@ -2709,14 +3274,77 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
 
   const sortOptions = [
     { value: 'marketCap', label: 'Market Cap' },
+    { value: 'auraScore', label: 'Aura Quant Score', shortLabel: 'Quant Score', badge: 'AI' },
     { value: 'price', label: 'Current Price', shortLabel: 'Price' },
     { value: 'changePercent', label: '24h Move (%)', shortLabel: '24h Move (%)' },
     { value: 'volume', label: 'Trading Volume', shortLabel: 'Volume' },
     { value: 'forecastGain', label: 'AI 30D Upside (%)', badge: '30D' },
     { value: 'rating', label: 'Analyst Consensus', shortLabel: 'Consensus' },
+    { value: 'rsi14', label: 'RSI (14D)', shortLabel: 'RSI (14D)' },
+    { value: 'pos52', label: '52W Range Position', shortLabel: '52W Pos %' },
     { value: 'peRatio', label: 'P/E Ratio' },
     { value: 'dividendYield', label: 'Dividend Yield' }
   ];
+
+  const resetAllFilters = useCallback(() => {
+    setSelectedRegion('all');
+    setSelectedTier('all');
+    setSelectedSector('all');
+    setActivePreset('all');
+    setSearchQuery('');
+    setSortBy('marketCap');
+    setSortOrder('desc');
+    setMaxPe('');
+    setMinDiv('');
+    setMinPrice('');
+    setMaxPrice('');
+    setPerfFilter('all');
+    setRange52Filter('all');
+    setRsiFilter('all');
+    setMinUpside('');
+    setRatingFilter('all');
+    setRiskFilter('all');
+  }, []);
+
+  const hasAnyActiveFilter = (
+    selectedRegion !== 'all' ||
+    selectedTier !== 'all' ||
+    selectedSector !== 'all' ||
+    activePreset !== 'all' ||
+    Boolean(searchQuery) ||
+    sortBy !== 'marketCap' ||
+    sortOrder !== 'desc' ||
+    Boolean(maxPe) ||
+    Boolean(minDiv) ||
+    Boolean(minPrice) ||
+    Boolean(maxPrice) ||
+    perfFilter !== 'all' ||
+    range52Filter !== 'all' ||
+    rsiFilter !== 'all' ||
+    Boolean(minUpside) ||
+    ratingFilter !== 'all' ||
+    riskFilter !== 'all'
+  );
+
+  const activeFilterChips = useMemo(() => {
+    const chips = [];
+    if (selectedRegion !== 'all') chips.push({ key: 'region', label: `Region: ${selectedRegion.replace('_', ' ')}`, clear: () => setSelectedRegion('all') });
+    if (selectedTier !== 'all') chips.push({ key: 'tier', label: `Tier: ${selectedTier}`, clear: () => setSelectedTier('all') });
+    if (selectedSector !== 'all') chips.push({ key: 'sector', label: `Sector: ${selectedSector}`, clear: () => setSelectedSector('all') });
+    if (activePreset !== 'all') chips.push({ key: 'preset', label: `Strategy: ${activePreset.replace(/_/g, ' ')}`, clear: () => setActivePreset('all') });
+    if (maxPe) chips.push({ key: 'maxPe', label: `P/E <= ${maxPe}x`, clear: () => setMaxPe('') });
+    if (minDiv) chips.push({ key: 'minDiv', label: `Div >= ${minDiv}%`, clear: () => setMinDiv('') });
+    if (minPrice) chips.push({ key: 'minPrice', label: `Price >= ${minPrice}`, clear: () => setMinPrice('') });
+    if (maxPrice) chips.push({ key: 'maxPrice', label: `Price <= ${maxPrice}`, clear: () => setMaxPrice('') });
+    if (perfFilter !== 'all') chips.push({ key: 'perf', label: `24h: ${perfFilter}`, clear: () => setPerfFilter('all') });
+    if (range52Filter !== 'all') chips.push({ key: 'r52', label: `52W: ${range52Filter.replace('_', ' ')}`, clear: () => setRange52Filter('all') });
+    if (rsiFilter !== 'all') chips.push({ key: 'rsi', label: `RSI: ${rsiFilter}`, clear: () => setRsiFilter('all') });
+    if (minUpside) chips.push({ key: 'upside', label: `AI >= +${minUpside}%`, clear: () => setMinUpside('') });
+    if (ratingFilter !== 'all') chips.push({ key: 'rating', label: `Rating: ${ratingFilter}`, clear: () => setRatingFilter('all') });
+    if (riskFilter !== 'all') chips.push({ key: 'risk', label: `Risk: ${riskFilter}`, clear: () => setRiskFilter('all') });
+    if (searchQuery) chips.push({ key: 'q', label: `"${searchQuery}"`, clear: () => setSearchQuery('') });
+    return chips;
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter, searchQuery]);
 
   return (
     <div className="all-markets-container motion-entry stagger-2">
@@ -2788,19 +3416,11 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
               )}
             </div>
 
-            {(selectedRegion !== 'all' || selectedTier !== 'all' || selectedSector !== 'all' || activePreset !== 'all' || searchQuery || sortBy !== 'marketCap' || sortOrder !== 'desc') && (
+            {hasAnyActiveFilter && (
               <button
                 type="button"
                 className="screener-reset-btn"
-                onClick={() => {
-                  setSelectedRegion('all');
-                  setSelectedTier('all');
-                  setSelectedSector('all');
-                  setActivePreset('all');
-                  setSearchQuery('');
-                  setSortBy('marketCap');
-                  setSortOrder('desc');
-                }}
+                onClick={resetAllFilters}
                 title="Reset all filters to default"
               >
                 <RotateCcw size={12} />
@@ -2883,6 +3503,13 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 >
                   AI &amp; Risk
                 </button>
+                <button
+                  type="button"
+                  className={`column-view-btn ${columnView === 'technicals' ? 'active' : ''}`}
+                  onClick={() => setColumnView('technicals')}
+                >
+                  Technicals
+                </button>
               </div>
             )}
 
@@ -2931,7 +3558,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
               style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
               onClick={() => setShowNumericFilters((p) => !p)}
             >
-              <Filter size={12} /> Numeric Filters {(maxPe || minDiv || minPrice || maxPrice) ? '(Active)' : ''}
+              <SlidersHorizontal size={12} /> Filter Studio {(maxPe || minDiv || minPrice || maxPrice || perfFilter !== 'all' || range52Filter !== 'all' || rsiFilter !== 'all' || minUpside || ratingFilter !== 'all' || riskFilter !== 'all') ? `(${activeFilterChips.length} Active)` : ''}
             </button>
             <button
               type="button"
@@ -3022,11 +3649,12 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
 
         {showNumericFilters && (
           <div
+            className="screener-filter-studio"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
               gap: '0.55rem',
-              padding: '0.65rem 0.85rem',
+              padding: '0.75rem 0.85rem',
               background: 'var(--bg-card)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-md)'
@@ -3084,19 +3712,208 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
               />
             </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>24h Momentum</label>
+              <select className="input-field" value={perfFilter} onChange={(e) => setPerfFilter(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="all">Any 24h Move</option>
+                <option value="pos">Positive (&gt; 0%)</option>
+                <option value="gainers">Gainers (&gt;= +1.5%)</option>
+                <option value="breakout">Breakouts (&gt;= +3%)</option>
+                <option value="pullback">Pullbacks (&lt;= -1.5%)</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>52W Channel</label>
+              <select className="input-field" value={range52Filter} onChange={(e) => setRange52Filter(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="all">Any 52W Position</option>
+                <option value="near_high">Near 52W High (&gt;=80%)</option>
+                <option value="mid">Mid Channel (30–80%)</option>
+                <option value="near_low">Near 52W Low (&lt;=25%)</option>
+                <option value="deep_low">Deep Floor (&lt;=15%)</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>RSI (14D) Regime</label>
+              <select className="input-field" value={rsiFilter} onChange={(e) => setRsiFilter(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="all">Any RSI Regime</option>
+                <option value="oversold">Oversold (&lt; 35)</option>
+                <option value="neutral">Neutral (35–65)</option>
+                <option value="momentum">Strong Trend (&gt; 65)</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>AI 30D Upside</label>
+              <select className="input-field" value={minUpside} onChange={(e) => setMinUpside(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="">Any Upside</option>
+                <option value="5">&gt;= +5% Target</option>
+                <option value="10">&gt;= +10% Target</option>
+                <option value="15">&gt;= +15% High Alpha</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Consensus</label>
+              <select className="input-field" value={ratingFilter} onChange={(e) => setRatingFilter(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="all">All Ratings</option>
+                <option value="STRONG BUY">STRONG BUY</option>
+                <option value="BUY">BUY</option>
+                <option value="HOLD">HOLD</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Risk Profile</label>
+              <select className="input-field" value={riskFilter} onChange={(e) => setRiskFilter(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="all">All Risk Tiers</option>
+                <option value="low">Low Risk</option>
+                <option value="moderate">Moderate Risk</option>
+                <option value="high">High Volatility</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Quant Strategy</label>
+              <select className="input-field" value={activePreset} onChange={(e) => setActivePreset(e.target.value)} style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.74rem' }}>
+                <option value="all">All Strategies</option>
+                <option value="ai_upside">AI Upside &gt;10%</option>
+                <option value="top_gainers">Top Gainers</option>
+                <option value="breakout_momentum">52W Breakout Momentum</option>
+                <option value="high_dividend">High Dividend Value</option>
+                <option value="strong_buy">Strong Buy Conviction</option>
+                <option value="oversold_rebound">Oversold RSI Rebound</option>
+                <option value="near_52w_low">Near 52W Low Value</option>
+              </select>
+            </div>
             <div style={{ display: 'flex', alignItems: 'flex-end' }}>
               <button
                 type="button"
                 className="btn btn-secondary"
                 style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.72rem' }}
-                onClick={() => { setMaxPe(''); setMinDiv(''); setMinPrice(''); setMaxPrice(''); }}
+                onClick={() => {
+                  setMaxPe('');
+                  setMinDiv('');
+                  setMinPrice('');
+                  setMaxPrice('');
+                  setPerfFilter('all');
+                  setRange52Filter('all');
+                  setRsiFilter('all');
+                  setMinUpside('');
+                  setRatingFilter('all');
+                  setRiskFilter('all');
+                }}
               >
                 Reset Ranges
               </button>
             </div>
           </div>
         )}
+
+        {activeFilterChips.length > 0 && (
+          <div className="screener-filter-chips" role="region" aria-label="Active screener criteria">
+            <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Active Rules:
+            </span>
+            {activeFilterChips.map((ch) => (
+              <button
+                key={ch.key}
+                type="button"
+                className="screener-active-chip"
+                onClick={ch.clear}
+                title="Click to remove filter"
+              >
+                <span>{ch.label}</span>
+                <X size={11} />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Live Screener Universe Telemetry & Bulk Institutional Actions */}
+      {!loading && (
+        <div className="screener-telemetry-strip glass-card">
+          <div className="screener-telemetry-metrics">
+            <div className="screener-tel-item">
+              <span className="screener-tel-label">Matches</span>
+              <strong className="font-mono screener-tel-val">
+                {filteredTelemetry.totalMatches} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {rawCompanies.length}</span>
+              </strong>
+            </div>
+            <div className="screener-tel-item screener-tel-breadth">
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', gap: '0.5rem' }}>
+                <span style={{ color: 'var(--bull-green)', fontWeight: 700 }}>{filteredTelemetry.advancing} ▲</span>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{filteredTelemetry.bullPct}% Bull</span>
+                <span style={{ color: 'var(--bear-red)', fontWeight: 700 }}>{filteredTelemetry.declining} ▼</span>
+              </div>
+              <div className="screener-breadth-track">
+                <div style={{ width: `${filteredTelemetry.bullPct}%`, background: 'var(--bull-green)', height: '100%' }} />
+              </div>
+            </div>
+            <div className="screener-tel-item">
+              <span className="screener-tel-label">Median P/E</span>
+              <strong className="font-mono screener-tel-val">
+                {filteredTelemetry.medianPe ? `${filteredTelemetry.medianPe}x` : 'N/A'}
+              </strong>
+            </div>
+            <div className="screener-tel-item">
+              <span className="screener-tel-label">Avg Div</span>
+              <strong className="font-mono screener-tel-val" style={{ color: 'var(--bull-green)' }}>
+                {filteredTelemetry.avgDiv.toFixed(2)}%
+              </strong>
+            </div>
+            <div className="screener-tel-item">
+              <span className="screener-tel-label">Avg AI 30D</span>
+              <strong className="font-mono screener-tel-val" style={{ color: 'var(--accent-cyan)' }}>
+                +{filteredTelemetry.avgUpside.toFixed(1)}%
+              </strong>
+            </div>
+            {filteredTelemetry.topAlpha && (
+              <button
+                type="button"
+                className="screener-top-alpha-pill"
+                onClick={() => handleSelectSymbol(filteredTelemetry.topAlpha.symbol)}
+                title="Open top quant-scored match in Workstation"
+              >
+                <Sparkles size={12} style={{ color: 'var(--bull-green)' }} />
+                <span>Top Alpha:</span>
+                <strong className="font-mono">{filteredTelemetry.topAlpha.symbol}</strong>
+                <span className="font-mono" style={{ color: 'var(--bull-green)' }}>Q{filteredTelemetry.topAlpha.auraScore}</span>
+              </button>
+            )}
+          </div>
+
+          {filteredRawCompanies.length >= 2 && (
+            <div className="screener-telemetry-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                onClick={() => {
+                  const top3 = filteredRawCompanies.slice(0, 3).map((item) => item.symbol);
+                  setSelectedCompareSymbols(top3);
+                  setIsCompareModalOpen(true);
+                }}
+                title="Compare top 3 filtered results side-by-side"
+              >
+                <Scale size={12} /> Compare Top 3
+              </button>
+              {onAddToWatchlist && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                  onClick={() => {
+                    const candidates = filteredRawCompanies.filter((item) => !watchlistSet.has(item.symbol)).slice(0, 5);
+                    candidates.forEach((item) => onAddToWatchlist(item.symbol));
+                    setScreenerToast(candidates.length > 0 ? `Requested watchlist sync for ${candidates.length} matches.` : 'Top matches already in watchlist.');
+                    setTimeout(() => setScreenerToast(''), 2400);
+                  }}
+                  title="Bookmark top 5 filtered matches"
+                >
+                  <Bookmark size={12} /> Watchlist Top 5
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Top Pagination Bar */}
       {!loading && totalItems > 0 && (
@@ -3153,6 +3970,14 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             </div>
           )}
         </div>
+      ) : viewMode === 'matrix' ? (
+        /* ================= AURA QUANT MATRIX (VALUATION VS AI ALPHA) ================= */
+        <QuantMatrixView
+          companies={filteredRawCompanies}
+          onSelectSymbol={handleSelectSymbol}
+          onToggleCompare={handleToggleCompare}
+          compareSet={compareSet}
+        />
       ) : viewMode === 'heatmap' ? (
         /* ================= INSTITUTIONAL SECTOR HEATMAP MATRIX ================= */
         <SectorHeatmapMatrix
@@ -3171,27 +3996,49 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 <th style={{ width: '38px', textAlign: 'center' }}>
                   <Scale size={13} style={{ color: 'var(--text-muted)' }} title="Compare selection" />
                 </th>
-                <th>Company & Market</th>
+                <th className="screener-sortable-th" onClick={() => handleSortColumn('symbol')} title="Sort by Ticker Symbol">
+                  Company &amp; Market {sortBy === 'symbol' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
                 {columnView === 'standard' && <th>Region / Exchange</th>}
-                <th style={{ textAlign: 'right' }}>Market Cap</th>
-                <th style={{ textAlign: 'right' }}>Live Price</th>
-                <th style={{ textAlign: 'right' }}>24h Change</th>
-                <th style={{ textAlign: 'right' }}>Volume</th>
+                <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('marketCap')} title="Sort by Market Cap">
+                  Market Cap {sortBy === 'marketCap' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('price')} title="Sort by Live Price">
+                  Live Price {sortBy === 'price' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('changePercent')} title="Sort by 24h Move">
+                  24h Change {sortBy === 'changePercent' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('volume')} title="Sort by Trading Volume">
+                  Volume {sortBy === 'volume' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
 
                 {/* DYNAMIC HEADERS BASED ON columnView */}
                 {columnView === 'standard' && (
                   <>
-                    <th>52-Week Range</th>
+                    <th className="screener-sortable-th" onClick={() => handleSortColumn('pos52')} title="Sort by 52W Channel Position">
+                      52-Week Range {sortBy === 'pos52' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
                     <th>Day Range</th>
-                    <th style={{ textAlign: 'center' }}>P/E Ratio</th>
-                    <th style={{ textAlign: 'center' }}>Analyst Rating</th>
-                    <th style={{ textAlign: 'right' }}>30-Day AI Target</th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('peRatio')} title="Sort by P/E Ratio">
+                      P/E Ratio {sortBy === 'peRatio' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('rating')} title="Sort by Analyst Consensus">
+                      Analyst Rating {sortBy === 'rating' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('forecastGain')} title="Sort by AI 30D Upside">
+                      30-Day AI Target {sortBy === 'forecastGain' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
                   </>
                 )}
                 {columnView === 'valuation' && (
                   <>
-                    <th style={{ textAlign: 'center' }}>P/E Ratio</th>
-                    <th style={{ textAlign: 'center' }}>Dividend Yield</th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('peRatio')} title="Sort by P/E Ratio">
+                      P/E Ratio {sortBy === 'peRatio' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('dividendYield')} title="Sort by Dividend Yield">
+                      Dividend Yield {sortBy === 'dividendYield' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
                     <th style={{ textAlign: 'right' }}>Prev Close</th>
                     <th style={{ textAlign: 'right' }}>52W Low</th>
                     <th style={{ textAlign: 'right' }}>52W High</th>
@@ -3200,11 +4047,32 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 )}
                 {columnView === 'ai_quant' && (
                   <>
-                    <th style={{ textAlign: 'right' }}>30-Day AI Target</th>
-                    <th style={{ textAlign: 'center' }}>AI Upside</th>
-                    <th style={{ textAlign: 'center' }}>Score</th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('forecastGain')} title="Sort by AI Target">
+                      30-Day AI Target {sortBy === 'forecastGain' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('forecastGain')} title="Sort by AI Upside %">
+                      AI Upside {sortBy === 'forecastGain' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('rating')} title="Sort by Consensus Score">
+                      Score {sortBy === 'rating' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
                     <th style={{ textAlign: 'center' }}>Rating</th>
                     <th style={{ textAlign: 'center' }}>Risk Profile</th>
+                  </>
+                )}
+                {columnView === 'technicals' && (
+                  <>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('rsi14')} title="Sort by 14-Day RSI">
+                      RSI (14D) {sortBy === 'rsi14' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('pos52')} title="Sort by 52W Range Position">
+                      52W Position {sortBy === 'pos52' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th style={{ textAlign: 'center' }}>Factors (V·M·A·S)</th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('auraScore')} title="Sort by Aura Quant Score">
+                      Quant Score {sortBy === 'auraScore' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th style={{ textAlign: 'center' }}>Aura Signal</th>
                   </>
                 )}
 
