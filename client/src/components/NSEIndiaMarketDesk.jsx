@@ -232,18 +232,6 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
     return () => clearInterval(interval);
   }, [isActive]);
 
-  if (loading && !data) {
-    return (
-      <div className="glass-card" style={{ padding: '3rem', textAlign: 'center' }}>
-        <RefreshCw size={28} className="spin" style={{ color: 'var(--accent-cyan)', marginBottom: '1rem' }} />
-        <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Connecting to National Stock Exchange of India (NSE)...</h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
-          Ingesting real-time NIFTY 50, Bank Nifty, Market Breadth, and Sectoral Indices feeds...
-        </p>
-      </div>
-    );
-  }
-
   const { quotes: socketQuotes } = useSocket();
 
   // Merge incoming live WebSocket prices into NSE desk indices and equities
@@ -267,6 +255,18 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
       return { ...prev, heroIndices: syncHero };
     });
   }, [isActive, socketQuotes]);
+
+  if (loading && !data) {
+    return (
+      <div className="glass-card" style={{ padding: '3rem', textAlign: 'center' }}>
+        <RefreshCw size={28} className="spin" style={{ color: 'var(--accent-cyan)', marginBottom: '1rem' }} />
+        <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Connecting to National Stock Exchange of India (NSE)...</h3>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+          Ingesting real-time NIFTY 50, Bank Nifty, Market Breadth, and Sectoral Indices feeds...
+        </p>
+      </div>
+    );
+  }
 
   const { status, marketBreadth, heroIndices, topGainers, topLosers, mostActiveValue, mostActiveVolume, sectoralIndices, currencyDesk } = data || {};
 
@@ -409,7 +409,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                 </span>
                 <span style={{ fontSize: '0.72rem', fontWeight: 700, color: isBull ? 'var(--bull-green)' : 'var(--bear-red)', display: 'inline-flex', alignItems: 'center' }}>
                   {isBull ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
-                  {isBull ? '+' : ''}{chgPctVal.toFixed(2)}%
+                  {chgPctVal >= 0 ? '+' : ''}{chgPctVal.toFixed(2)}%
                 </span>
               </div>
             );
@@ -462,7 +462,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                     style={{ fontSize: '0.75rem', fontWeight: 700, padding: '0.25rem 0.55rem' }}
                   >
                     {isBull ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                    {isBull ? '+' : ''}{chgPct.toFixed(2)}%
+                    {chgPct >= 0 ? '+' : ''}{chgPct.toFixed(2)}%
                   </span>
                 </div>
 
@@ -482,7 +482,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                     {price ? price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--'}
                   </span>
                   <span className={`font-mono ${isBull ? 'text-bull' : 'text-bear'}`} style={{ fontSize: '0.85rem', fontWeight: 600 }}>
-                    {isBull ? '+' : ''}{chg.toFixed(2)}
+                    {chg >= 0 ? '+' : ''}{chg.toFixed(2)}
                   </span>
                   {tickDirections[idx.symbol] && (
                     <span
@@ -597,7 +597,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                         padding: '0.2rem 0.6rem'
                       }}
                     >
-                      {isBull ? '▲ +' : '▼ '}{secChgPct.toFixed(2)}% ({isBull ? '+' : ''}{secChg.toFixed(2)})
+                      {secChgPct >= 0 ? '▲ +' : '▼ '}{secChgPct.toFixed(2)}% ({secChg >= 0 ? '+' : ''}{secChg.toFixed(2)})
                     </span>
                   </div>
                   <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
@@ -908,7 +908,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                         ₹{cLtp.toFixed(2)}
                       </span>
                       <span style={{ fontSize: '0.7rem', color: isBull ? 'var(--bull-green)' : 'var(--bear-red)', marginLeft: '0.35rem' }}>
-                        {isBull ? '+' : ''}{cChgPct.toFixed(2)}%
+                        {cChgPct >= 0 ? '+' : ''}{cChgPct.toFixed(2)}%
                       </span>
                     </div>
                   </div>
@@ -993,7 +993,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                             flexShrink: 0
                           }}
                         >
-                          {isBull ? '+' : ''}{secChgPct.toFixed(2)}%
+                          {secChgPct >= 0 ? '+' : ''}{secChgPct.toFixed(2)}%
                         </span>
                       </div>
 
@@ -1525,7 +1525,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <span className={`font-mono ${isBull ? 'text-bull' : 'text-bear'}`} style={{ fontWeight: 600 }}>
-                        {isBull ? '+' : ''}{chg.toFixed(2)}
+                        {chg >= 0 ? '+' : ''}{chg.toFixed(2)}
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
@@ -1533,7 +1533,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                         className={`status-pill ${isBull ? 'bg-bull' : 'bg-bear'}`}
                         style={{ display: 'inline-flex', padding: '0.2rem 0.5rem', fontSize: '0.75rem', fontWeight: 700 }}
                       >
-                        {isBull ? '+' : ''}{chgPct.toFixed(2)}%
+                        {chgPct >= 0 ? '+' : ''}{chgPct.toFixed(2)}%
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>

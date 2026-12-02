@@ -9,67 +9,35 @@ import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopicSidebar } from './components/TopicSidebar';
 import { OpeningReveal } from './components/OpeningReveal';
+import { LiveQuoteCard } from './components/LiveQuoteCard';
+import { StockChart } from './components/StockChart';
+import { WatchlistTable } from './components/WatchlistTable';
+import { PortfolioView } from './components/PortfolioView';
+import { MarketPredictionCard } from './components/MarketPredictionCard';
+import { QuickTradeWidget } from './components/QuickTradeWidget';
+import { OrderBookDepthWidget } from './components/OrderBookDepthWidget';
+import { UserProfile } from './components/UserProfile';
+import { NSEIndiaMarketDesk } from './components/NSEIndiaMarketDesk';
+import { GlobalIndicesDesk } from './components/GlobalIndicesDesk';
+import { GoldSilverMarketDesk } from './components/GoldSilverMarketDesk';
+import { WatchlistAlertsHub } from './components/WatchlistAlertsHub';
+import { StockDeepRecordModal, StockDeepRecordSection } from './components/StockDeepRecordModal';
 
-const loadLiveQuoteCard = () => import('./components/LiveQuoteCard');
-const loadStockChart = () => import('./components/StockChart');
-const loadWatchlistTable = () => import('./components/WatchlistTable');
-const loadPortfolioView = () => import('./components/PortfolioView');
-const loadMarketPredictionCard = () => import('./components/MarketPredictionCard');
-const loadQuickTradeWidget = () => import('./components/QuickTradeWidget');
-const loadOrderBookDepthWidget = () => import('./components/OrderBookDepthWidget');
 const loadAIAssistant = () => import('./components/AIAssistant');
 const loadAlertModal = () => import('./components/AlertModal');
 const loadTradeModal = () => import('./components/TradeModal');
 const loadAuthModal = () => import('./components/AuthModal');
-const loadUserProfile = () => import('./components/UserProfile');
 const loadAutoPredictorModal = () => import('./components/AutoPredictorModal');
-const loadNSEIndiaMarketDesk = () => import('./components/NSEIndiaMarketDesk');
-const loadGlobalIndicesDesk = () => import('./components/GlobalIndicesDesk');
-const loadGoldSilverMarketDesk = () => import('./components/GoldSilverMarketDesk');
 const loadSecurityModal = () => import('./components/SecurityModal');
-const loadWatchlistAlertsHub = () => import('./components/WatchlistAlertsHub');
-const loadStockDeepRecordModal = () => import('./components/StockDeepRecordModal');
 
-const TAB_PREFETCHERS = {
-  dashboard: [loadLiveQuoteCard, loadStockChart, loadWatchlistTable, loadMarketPredictionCard, loadQuickTradeWidget, loadOrderBookDepthWidget, loadStockDeepRecordModal],
-  'nse-india': [loadNSEIndiaMarketDesk],
-  'global-indices': [loadGlobalIndicesDesk],
-  'gold-silver': [loadGoldSilverMarketDesk],
-  'watchlist-alerts': [loadWatchlistAlertsHub],
-  watchlist: [loadWatchlistAlertsHub],
-  alerts: [loadWatchlistAlertsHub],
-  portfolio: [loadPortfolioView],
-  profile: [loadUserProfile]
-};
+const prefetchTopicChunks = () => {};
 
-const prefetchTopicChunks = (topicId) => {
-  const loaders = TAB_PREFETCHERS[topicId];
-  if (!loaders) return;
-  loaders.forEach((fn) => {
-    try { fn().catch(() => {}); } catch (e) {}
-  });
-};
-
-const LiveQuoteCard = lazy(() => loadLiveQuoteCard().then((m) => ({ default: m.LiveQuoteCard })));
-const StockChart = lazy(() => loadStockChart().then((m) => ({ default: m.StockChart })));
-const WatchlistTable = lazy(() => loadWatchlistTable().then((m) => ({ default: m.WatchlistTable })));
-const PortfolioView = lazy(() => loadPortfolioView().then((m) => ({ default: m.PortfolioView })));
-const MarketPredictionCard = lazy(() => loadMarketPredictionCard().then((m) => ({ default: m.MarketPredictionCard })));
-const QuickTradeWidget = lazy(() => loadQuickTradeWidget().then((m) => ({ default: m.QuickTradeWidget })));
-const OrderBookDepthWidget = lazy(() => loadOrderBookDepthWidget().then((m) => ({ default: m.OrderBookDepthWidget })));
 const AIAssistant = lazy(() => loadAIAssistant().then((m) => ({ default: m.AIAssistant })));
 const AlertModal = lazy(() => loadAlertModal().then((m) => ({ default: m.AlertModal })));
 const TradeModal = lazy(() => loadTradeModal().then((m) => ({ default: m.TradeModal })));
 const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
-const UserProfile = lazy(() => loadUserProfile().then((m) => ({ default: m.UserProfile })));
 const AutoPredictorModal = lazy(() => loadAutoPredictorModal().then((m) => ({ default: m.AutoPredictorModal })));
-const NSEIndiaMarketDesk = lazy(() => loadNSEIndiaMarketDesk().then((m) => ({ default: m.NSEIndiaMarketDesk })));
-const GlobalIndicesDesk = lazy(() => loadGlobalIndicesDesk().then((m) => ({ default: m.GlobalIndicesDesk })));
-const GoldSilverMarketDesk = lazy(() => loadGoldSilverMarketDesk().then((m) => ({ default: m.GoldSilverMarketDesk })));
 const SecurityModal = lazy(() => loadSecurityModal().then((m) => ({ default: m.SecurityModal })));
-const WatchlistAlertsHub = lazy(() => loadWatchlistAlertsHub().then((m) => ({ default: m.WatchlistAlertsHub })));
-const StockDeepRecordModal = lazy(() => loadStockDeepRecordModal().then((m) => ({ default: m.StockDeepRecordModal })));
-const StockDeepRecordSection = lazy(() => loadStockDeepRecordModal().then((m) => ({ default: m.StockDeepRecordSection })));
 
 export function App() {
   const { user, token } = useAuth();
@@ -77,29 +45,32 @@ export function App() {
   const workstationPrefs = useWorkstationPrefs(user?.id);
   const lastLandingAppliedUserRef = useRef(null);
 
-  const [activeTab, setActiveTab] = useState('all-markets'); // 'all-markets' | 'dashboard' | 'gold-silver' | 'watchlist' | 'alerts' | 'portfolio' | 'profile' | 'nse-india' | 'global-indices'
+  const [activeTab, setActiveTabState] = useState('all-markets'); // 'all-markets' | 'dashboard' | 'gold-silver' | 'watchlist' | 'alerts' | 'portfolio' | 'profile' | 'nse-india' | 'global-indices'
   const [visitedTabs, setVisitedTabs] = useState(() => new Set(['all-markets']));
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  // Track visited tabs so returning to any tab switches instantaneously with 0ms re-mount lag
-  useEffect(() => {
-    const normalized = (activeTab === 'watchlist' || activeTab === 'alerts') ? 'watchlist-alerts' : activeTab;
+  // Synchronously mark target tab visited on navigation so content renders on Frame 0 with zero empty flash
+  const setActiveTab = useCallback((nextTab) => {
+    const normalized = (nextTab === 'watchlist' || nextTab === 'alerts') ? 'watchlist-alerts' : nextTab;
     setVisitedTabs((prev) => {
       if (prev.has(normalized)) return prev;
       const next = new Set(prev);
       next.add(normalized);
       return next;
     });
-  }, [activeTab]);
+    setActiveTabState(nextTab);
+  }, []);
 
-  // Background idle prefetch of all secondary desk chunks right after first paint so clicks never wait
+  // Pre-warm lazy modal chunks cleanly on idle after initial paint
   useEffect(() => {
-    const warmAllDesks = () => {
-      ['dashboard', 'nse-india', 'global-indices', 'gold-silver', 'portfolio', 'watchlist-alerts', 'profile'].forEach(prefetchTopicChunks);
+    const warmModals = () => {
+      [loadAIAssistant, loadAlertModal, loadTradeModal, loadAuthModal, loadAutoPredictorModal, loadSecurityModal].forEach((fn) => {
+        try { fn().catch(() => {}); } catch (e) {}
+      });
     };
     const timer = typeof window !== 'undefined' && 'requestIdleCallback' in window
-      ? window.requestIdleCallback(warmAllDesks, { timeout: 600 })
-      : setTimeout(warmAllDesks, 200);
+      ? window.requestIdleCallback(warmModals, { timeout: 600 })
+      : setTimeout(warmModals, 250);
     return () => {
       if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timer === 'number') {
         window.cancelIdleCallback(timer);
@@ -675,9 +646,8 @@ export function App() {
 
           {/* Main Container */}
           <main className="main-content">
-            {/* Keep-alive visited desk containers for instant 0ms switching with isolated ErrorBoundaries */}
-            <Suspense fallback={null}>
-              {visitedTabs.has('dashboard') && (
+            {/* Keep-alive visited desk containers for instant 0ms synchronous switching with isolated ErrorBoundaries */}
+            {(activeTab === 'dashboard' || visitedTabs.has('dashboard')) && (
                 <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box', minWidth: 0 }}>
@@ -761,7 +731,7 @@ export function App() {
                 </div>
               )}
 
-              {visitedTabs.has('all-markets') && (
+              {(activeTab === 'all-markets' || visitedTabs.has('all-markets')) && (
                 <div style={{ display: activeTab === 'all-markets' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <AllCompaniesMarket
@@ -778,7 +748,7 @@ export function App() {
                 </div>
               )}
 
-              {visitedTabs.has('gold-silver') && (
+              {(activeTab === 'gold-silver' || visitedTabs.has('gold-silver')) && (
                 <div style={{ display: activeTab === 'gold-silver' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <GoldSilverMarketDesk
@@ -791,7 +761,7 @@ export function App() {
                 </div>
               )}
 
-              {token && visitedTabs.has('watchlist-alerts') && (
+              {token && (activeTab === 'watchlist-alerts' || activeTab === 'watchlist' || activeTab === 'alerts' || visitedTabs.has('watchlist-alerts')) && (
                 <div style={{ display: (activeTab === 'watchlist-alerts' || activeTab === 'watchlist' || activeTab === 'alerts') ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <WatchlistAlertsHub
@@ -818,7 +788,7 @@ export function App() {
                 </div>
               )}
 
-              {token && visitedTabs.has('portfolio') && (
+              {token && (activeTab === 'portfolio' || visitedTabs.has('portfolio')) && (
                 <div style={{ display: activeTab === 'portfolio' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <PortfolioView
@@ -832,7 +802,7 @@ export function App() {
                 </div>
               )}
 
-              {token && visitedTabs.has('profile') && (
+              {token && (activeTab === 'profile' || visitedTabs.has('profile')) && (
                 <div style={{ display: activeTab === 'profile' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <UserProfile
@@ -849,7 +819,7 @@ export function App() {
                 </div>
               )}
 
-              {visitedTabs.has('nse-india') && (
+              {(activeTab === 'nse-india' || visitedTabs.has('nse-india')) && (
                 <div style={{ display: activeTab === 'nse-india' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <NSEIndiaMarketDesk
@@ -860,7 +830,7 @@ export function App() {
                 </div>
               )}
 
-              {visitedTabs.has('global-indices') && (
+              {(activeTab === 'global-indices' || visitedTabs.has('global-indices')) && (
                 <div style={{ display: activeTab === 'global-indices' ? 'block' : 'none' }}>
                   <ErrorBoundary>
                     <GlobalIndicesDesk
@@ -870,7 +840,6 @@ export function App() {
                   </ErrorBoundary>
                 </div>
               )}
-            </Suspense>
           </main>
 
           {/* Global Institutional Footer & Copyright */}
