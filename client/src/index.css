@@ -2896,7 +2896,7 @@ select option:checked {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  contain: layout style;
+  contain: style;
 }
 .overview-stats-grid {
   display: grid;
@@ -6360,21 +6360,58 @@ select option:checked {
 .compare-chip-remove:hover {
   color: var(--bear-red);
 }
+.comparison-modal-card {
+  max-width: 1100px !important;
+  width: 95vw !important;
+  max-height: 90vh !important;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: clamp(0.9rem, 2.2vw, 1.5rem) !important;
+  box-sizing: border-box;
+}
+.comparison-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 0.9rem;
+  gap: 0.75rem;
+}
 .comparison-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 1rem;
-  margin-top: 1rem;
+  grid-template-columns: repeat(var(--compare-cols, 3), minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 0.75rem;
+  width: 100%;
+  box-sizing: border-box;
 }
 .comparison-column {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 1.25rem;
+  padding: 1.05rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.75rem;
   position: relative;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.comparison-column.is-leader {
+  border-color: rgba(16, 185, 129, 0.45);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.14);
+}
+@media (max-width: 920px) {
+  .comparison-grid {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important;
+  }
+}
+@media (max-width: 640px) {
+  .comparison-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 .comparison-metric-row {
   display: flex;

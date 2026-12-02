@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react';
+import { createPortal } from 'react-dom';
 
 import {
   TrendingUp,
@@ -153,77 +154,114 @@ const computeAssetQuantProfile = (c = {}) => {
 // SIDE-BY-SIDE MULTI-ASSET COMPARISON MODAL
 // ============================================================================
 function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, onSelectSymbol, onOpenTradeModal, onRemoveSymbol }) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !symbols || symbols.length === 0) return null;
   const comparedAssets = symbols.map((sym) => {
     const base = allCompanies.find(c => c.symbol === sym);
     if (!base) return null;
     const live = quotes?.[sym];
-    if (!live) return base;
-    return {
+    const mergedPrice = live && Number(live.price) > 0 ? Number(live.price) : Number(base.price) || 0;
+    const mergedChg = live && Number.isFinite(Number(live.change)) ? Number(live.change) : (Number(base.change) || 0);
+    const mergedChgPct = live && Number.isFinite(Number(live.changePercent)) ? Number(live.changePercent) : (Number(base.changePercent) || 0);
+    const forecastGain = typeof base.forecastGainPercent === 'number' ? base.forecastGainPercent : (Number(base.forecastGainPercent) || 7.5);
+    const mergedForecastPrice = parseFloat((mergedPrice * (1 + forecastGain / 100)).toFixed(2));
+    const merged = {
       ...base,
-      price: Number(live.price) || base.price,
-      change: Number.isFinite(Number(live.change)) ? Number(live.change) : base.change,
-      changePercent: Number.isFinite(Number(live.changePercent)) ? Number(live.changePercent) : base.changePercent
+      price: mergedPrice,
+      change: mergedChg,
+      changePercent: mergedChgPct,
+      lastTickDirection: live?.lastTickDirection || base.lastTickDirection || 'neutral',
+      forecastGainPercent: forecastGain,
+      forecastPrice30d: mergedForecastPrice
+    };
+    return {
+      ...merged,
+      quant: computeAssetQuantProfile(merged)
     };
   }).filter(Boolean);
 
-  return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: '1060px', width: '95vw', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem', boxSizing: 'border-box' }} onClick={e => e.stopPropagation()}>
+  if (comparedAssets.length === 0) return null;
+
+  const maxAuraScore = Math.max(...comparedAssets.map((a) => a.quant.auraScore));
+  const maxUpside = Math.max(...comparedAssets.map((a) => a.quant.upsideNum));
+  const peCandidates = comparedAssets.map((a) => a.quant.peNum).filter((v) => v && v > 0);
+  const minPe = peCandidates.length > 0 ? Math.min(...peCandidates) : null;
+  const maxDiv = Math.max(...comparedAssets.map((a) => a.quant.divNum));
+
+  const modalContent = (
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Institutional Multi-Asset Showdown" onClick={onClose}>
+      <div className="modal-card comparison-modal-card" onClick={e => e.stopPropagation()}>
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '1rem', borderBottom: '1px solid var(--border-subtle)', marginBottom: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <div style={{ width: '38px', height: '38px', borderRadius: '8px', background: 'rgba(37, 99, 235, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60a5fa' }}>
+        <div className="comparison-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+            <div style={{ width: '38px', height: '38px', borderRadius: '8px', background: 'rgba(37, 99, 235, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60a5fa', flexShrink: 0 }}>
               <Scale size={20} />
             </div>
-            <div>
-              <h2 style={{ fontFamily: 'var(--font-brand)', fontSize: '1.35rem', margin: 0, fontWeight: 800 }}>
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ fontFamily: 'var(--font-brand)', fontSize: 'clamp(1.05rem, 2.5vw, 1.32rem)', margin: 0, fontWeight: 800 }}>
                 Institutional Multi-Asset Showdown
               </h2>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Side-by-side valuation, quantitative 30-day forecasts, dividend yields, and risk analysis
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                Comparing {comparedAssets.length} assets • Valuation, RSI technicals, 4-pillar quant factors &amp; 30-day AI targets
               </div>
             </div>
           </div>
-          <button className="btn-icon" onClick={onClose} title="Close Comparison">
+          <button type="button" className="btn-icon" onClick={onClose} title="Close Comparison" style={{ flexShrink: 0 }}>
             <X size={18} />
           </button>
         </div>
 
         {/* Comparison Grid */}
-        <div className="comparison-grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, comparedAssets.length)}, minmax(240px, 1fr))` }}>
+        <div className="comparison-grid" style={{ '--compare-cols': Math.max(1, comparedAssets.length) }}>
           {comparedAssets.map(c => {
             const price = Number(c.price) || 0;
-            const change = Number(c.change) || 0;
             const changePercent = Number(c.changePercent) || 0;
-            const isPos = change >= 0;
+            const isPos = changePercent >= 0;
             const low52 = Number(c.low52) || (price ? parseFloat((price * 0.85).toFixed(2)) : 50);
             const high52 = Number(c.high52) || (price ? parseFloat((price * 1.15).toFixed(2)) : 150);
             const rangeDiff = high52 - low52 || 1;
             const posPercent = Math.min(100, Math.max(0, ((price - low52) / rangeDiff) * 100));
-            const forecastGain = typeof c.forecastGainPercent === 'number' ? c.forecastGainPercent : (Number(c.forecastGainPercent) || 7.5);
-            const forecastTarget = typeof c.forecastPrice30d === 'number' ? c.forecastPrice30d : parseFloat((price * (1 + forecastGain / 100)).toFixed(2));
+            const forecastGain = c.quant.upsideNum;
+            const forecastTarget = Number(c.forecastPrice30d) || parseFloat((price * (1 + forecastGain / 100)).toFixed(2));
             const currSym = getCurrencyPrefix(c.currency, c.symbol);
+            const isTopQuant = c.quant.auraScore === maxAuraScore;
+            const isTopUpside = forecastGain === maxUpside;
+            const isBestPe = minPe !== null && c.quant.peNum === minPe;
+            const isTopDiv = maxDiv > 0 && c.quant.divNum === maxDiv;
 
             return (
-              <div key={c.symbol} className="comparison-column">
+              <div key={c.symbol} className={`comparison-column ${isTopQuant ? 'is-leader' : ''}`}>
                 {/* Column header */}
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', paddingBottom: '0.65rem', borderBottom: '1px solid var(--border-subtle)' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.2rem' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', paddingBottom: '0.65rem', borderBottom: '1px solid var(--border-subtle)', gap: '0.4rem' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.2rem', flexWrap: 'wrap' }}>
                       <CountryFlag country={c.country} countryCode={c.countryCode} symbol={c.symbol} size="sm" showCode={true} />
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{c.exchange}</span>
+                      {isTopQuant && (
+                        <span className="badge-pill" style={{ fontSize: '0.6rem', background: 'var(--bull-green-bg)', color: 'var(--bull-green)', border: '1px solid var(--status-active-border)', fontWeight: 800 }}>
+                          TOP QUANT
+                        </span>
+                      )}
                     </div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 800, fontFamily: 'var(--font-brand)' }}>
+                    <div style={{ fontSize: '1.22rem', fontWeight: 800, fontFamily: 'var(--font-brand)' }}>
                       {c.symbol}
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '170px' }}>
+                    <div title={c.name} style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '185px' }}>
                       {c.name}
                     </div>
                   </div>
                   <button
+                    type="button"
                     className="btn-icon"
-                    style={{ width: '28px', height: '28px', color: 'var(--text-muted)' }}
+                    style={{ width: '28px', height: '28px', color: 'var(--text-muted)', flexShrink: 0 }}
                     onClick={() => onRemoveSymbol(c.symbol)}
                     title="Remove from comparison"
                   >
@@ -239,8 +277,8 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                       <Zap size={9} fill="currentColor" /> LIVE
                     </span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: '0.25rem' }}>
-                    <span className={`tick-text ${c.lastTickDirection || 'neutral'} font-mono`} style={{ fontSize: '1.35rem', fontWeight: 800 }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: '0.25rem', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <span className={`tick-text ${c.lastTickDirection || 'neutral'} font-mono`} style={{ fontSize: '1.3rem', fontWeight: 800 }}>
                       {currSym}{price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                     <span className={`quote-change-pill ${isPos ? 'bull' : 'bear'}`} style={{ fontSize: '0.75rem', padding: '0.15rem 0.45rem' }}>
@@ -252,31 +290,43 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                 {/* Metric comparisons */}
                 <div>
                   <div className="comparison-metric-row">
-                    <span className="comparison-metric-label">Market Capitalization</span>
+                    <span className="comparison-metric-label">Market Cap</span>
                     <span className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{c.marketCapFormatted}</span>
                   </div>
                   <div className="comparison-metric-row">
                     <span className="comparison-metric-label">P/E Ratio</span>
-                    <span className="font-mono">{c.peRatio > 0 ? `${c.peRatio}x` : 'N/A'}</span>
+                    <span className="font-mono" style={{ fontWeight: isBestPe ? 800 : 600, color: isBestPe ? 'var(--bull-green)' : 'var(--text-primary)' }}>
+                      {c.peRatio > 0 ? `${c.peRatio}x` : 'N/A'}{isBestPe ? ' ★' : ''}
+                    </span>
                   </div>
                   <div className="comparison-metric-row">
                     <span className="comparison-metric-label">Dividend Yield</span>
-                    <span className="font-mono" style={{ color: 'var(--text-bull)', fontWeight: 600 }}>{c.dividendYield || '0.0%'}</span>
+                    <span className="font-mono" style={{ color: isTopDiv ? 'var(--bull-green)' : 'var(--text-bull)', fontWeight: isTopDiv ? 800 : 600 }}>
+                      {c.dividendYield || '0.0%'}{isTopDiv ? ' ★' : ''}
+                    </span>
                   </div>
                   <div className="comparison-metric-row">
-                    <span className="comparison-metric-label">Sector</span>
-                    <span style={{ fontSize: '0.78rem' }}>{c.sector}</span>
+                    <span className="comparison-metric-label">RSI (14D) &amp; Signal</span>
+                    <span className="font-mono" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                      {c.quant.rsi14.toFixed(1)} • {c.quant.signalLabel}
+                    </span>
+                  </div>
+                  <div className="comparison-metric-row">
+                    <span className="comparison-metric-label">Quant Score (V·M·A·S)</span>
+                    <span className="font-mono" style={{ fontWeight: 800, color: isTopQuant ? 'var(--bull-green)' : 'var(--accent-cyan)' }}>
+                      {c.quant.auraScore}/99
+                    </span>
                   </div>
                   <div className="comparison-metric-row">
                     <span className="comparison-metric-label">Analyst Consensus</span>
-                    <span className="badge-pill" style={{ fontSize: '0.7rem', background: c.rating === 'STRONG BUY' ? 'var(--bull-green-bg)' : 'var(--accent-primary-bg)', color: c.rating === 'STRONG BUY' ? 'var(--text-bull)' : 'var(--text-cyan)', border: `1px solid ${c.rating === 'STRONG BUY' ? 'var(--status-active-border)' : 'rgba(59,130,246,0.3)'}` }}>
+                    <span className="badge-pill" style={{ fontSize: '0.7rem', background: c.rating === 'STRONG BUY' ? 'var(--bull-green-bg)' : c.rating === 'HOLD' ? 'rgba(245, 158, 11, 0.14)' : 'var(--accent-primary-bg)', color: c.rating === 'STRONG BUY' ? 'var(--text-bull)' : c.rating === 'HOLD' ? 'var(--warning-amber)' : 'var(--text-cyan)', border: `1px solid ${c.rating === 'STRONG BUY' ? 'var(--status-active-border)' : 'rgba(59,130,246,0.3)'}` }}>
                       {c.rating} ({c.ratingScore || 85})
                     </span>
                   </div>
                   <div className="comparison-metric-row">
-                    <span className="comparison-metric-label">30D AI Expected Target</span>
-                    <span className="font-mono" style={{ color: 'var(--text-bull)', fontWeight: 700 }}>
-                      {currSym}{forecastTarget.toFixed(2)} (+{forecastGain}%)
+                    <span className="comparison-metric-label">30D AI Target</span>
+                    <span className="font-mono" style={{ color: forecastGain >= 0 ? 'var(--text-bull)' : 'var(--bear-red)', fontWeight: 700 }}>
+                      {currSym}{forecastTarget.toFixed(2)} ({forecastGain >= 0 ? '+' : ''}{forecastGain.toFixed(1)}%){isTopUpside ? ' ★' : ''}
                     </span>
                   </div>
                   <div className="comparison-metric-row">
@@ -306,6 +356,7 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                 {/* Action buttons */}
                 <div style={{ display: 'flex', gap: '0.4rem', marginTop: 'auto', paddingTop: '0.65rem', borderTop: '1px solid var(--border-subtle)' }}>
                   <button
+                    type="button"
                     className="btn btn-secondary"
                     style={{ flex: 1, padding: '0.4rem', fontSize: '0.75rem', justifyContent: 'center' }}
                     onClick={() => {
@@ -316,6 +367,7 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                     Analyze Chart
                   </button>
                   <button
+                    type="button"
                     className="btn btn-primary"
                     style={{ flex: 1, padding: '0.4rem', fontSize: '0.75rem', justifyContent: 'center', background: '#2563eb', border: '1px solid #3b82f6', color: '#ffffff' }}
                     onClick={() => {
@@ -333,6 +385,8 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
 
 // ============================================================================
@@ -4142,43 +4196,48 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         />
       )}
 
-      {/* Floating Comparison Dock (Appears when 1 or more assets are checked) */}
-      {selectedCompareSymbols.length > 0 && (
-        <div className="compare-floating-dock">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Scale size={16} style={{ color: '#60a5fa' }} />
-            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>Compare:</span>
-          </div>
+      {/* Floating Comparison Dock (Portaled to body so viewport-fixed remains rock solid when scrolled) */}
+      {isActive && selectedCompareSymbols.length > 0 && !isCompareModalOpen && (
+        typeof document !== 'undefined' ? createPortal(
+          <div className="compare-floating-dock">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Scale size={16} style={{ color: '#60a5fa' }} />
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>Compare:</span>
+            </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            {selectedCompareSymbols.map(sym => (
-              <span key={sym} className="compare-chip">
-                {sym}
-                <span className="compare-chip-remove" onClick={() => handleToggleCompare(sym)} title="Remove">
-                  ✕
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+              {selectedCompareSymbols.map(sym => (
+                <span key={sym} className="compare-chip">
+                  {sym}
+                  <span className="compare-chip-remove" onClick={() => handleToggleCompare(sym)} title="Remove">
+                    ✕
+                  </span>
                 </span>
-              </span>
-            ))}
-          </div>
+              ))}
+            </div>
 
-          <button
-            className="btn btn-primary"
-            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
-            onClick={() => setIsCompareModalOpen(true)}
-            disabled={selectedCompareSymbols.length < 2}
-            title={selectedCompareSymbols.length < 2 ? 'Select at least 2 assets to compare' : 'Launch side-by-side comparison showdown'}
-          >
-            Compare ({selectedCompareSymbols.length}/4)
-          </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+              onClick={() => setIsCompareModalOpen(true)}
+              disabled={selectedCompareSymbols.length < 2}
+              title={selectedCompareSymbols.length < 2 ? 'Select at least 2 assets to compare' : 'Launch side-by-side comparison showdown'}
+            >
+              Compare ({selectedCompareSymbols.length}/4)
+            </button>
 
-          <button
-            className="btn btn-secondary"
-            style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}
-            onClick={handleClearCompare}
-          >
-            Clear
-          </button>
-        </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}
+              onClick={handleClearCompare}
+            >
+              Clear
+            </button>
+          </div>,
+          document.body
+        ) : null
       )}
 
       {/* Side-by-Side Multi-Asset Comparison Modal */}
