@@ -17,6 +17,8 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
   const [targetPrice, setTargetPrice] = useState(currentPrice ? (currentPrice * 1.02).toFixed(2) : '');
   const [condition, setCondition] = useState('ABOVE');
   const [cooldownMinutes, setCooldownMinutes] = useState('30');
+  const [notifyEmail, setNotifyEmail] = useState(true);
+  const [webhookUrl, setWebhookUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,7 +71,9 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
           symbol: symClean,
           targetPrice: parseFloat(targetPrice),
           condition,
-          cooldownMinutes: parseInt(cooldownMinutes, 10)
+          cooldownMinutes: parseInt(cooldownMinutes, 10),
+          notifyEmail,
+          webhookUrl: webhookUrl.trim()
         })
       });
 
@@ -206,6 +210,31 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
               <option value="1440">Once per day</option>
             </select>
           </div>
+
+          <div className="input-group">
+            <label className="input-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Webhook URL (Optional Discord / Slack / Custom Endpoint)</span>
+            </label>
+            <input
+              type="url"
+              id="alert-webhook-url-input"
+              name="webhookUrl"
+              className="input-field font-mono"
+              placeholder="https://hooks.example.com/auratrade-alert"
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+            />
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={notifyEmail}
+              onChange={(e) => setNotifyEmail(e.target.checked)}
+              style={{ accentColor: 'var(--accent-cyan)', width: '15px', height: '15px' }}
+            />
+            <span>Also send an email notice when triggered</span>
+          </label>
 
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
             <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose}>

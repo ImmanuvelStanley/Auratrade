@@ -80,12 +80,15 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
     }
 
     if (transferMode === 'withdraw' && numAmountUsd > Number(currentCashBalance || 0) + 0.001) {
-      setError(`Insufficient cash balance ($${Number(currentCashBalance || 0).toFixed(2)} USD available).`);
+      const convertedAvail = (Number(currentCashBalance || 0) * fxRate).toFixed(2);
+      setError(
+        `Insufficient cash balance (${currPrefix}${convertedAvail} ${currencyCode}${currencyCode !== 'USD' ? ` / $${Number(currentCashBalance || 0).toFixed(2)} USD` : ''} available).`
+      );
       return;
     }
 
     if (numAmountUsd > 50000000) {
-      setError('Maximum single transaction limit is $50,000,000 USD.');
+      setError(`Maximum single transaction limit is ${currPrefix}${(50000000 * fxRate).toLocaleString('en-US', { maximumFractionDigits: 0 })} ${currencyCode} ($50,000,000 USD).`);
       return;
     }
 
@@ -328,7 +331,12 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
               >
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Updated Available Balance</span>
                 <span className="font-mono" style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--bull-green)' }}>
-                  ${successData.cashBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  {currPrefix}{(successData.cashBalance * fxRate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {currencyCode !== 'USD' && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginLeft: '0.4rem' }}>
+                      (${successData.cashBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD)
+                    </span>
+                  )}
                 </span>
               </div>
 
@@ -358,13 +366,13 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>CURRENT BALANCE</div>
                   <div className="font-mono" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
-                    ${(Number(currentCashBalance) || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {currPrefix}{((Number(currentCashBalance) || 0) * fxRate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>PROJECTED BALANCE</div>
                   <div className="font-mono" style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--bull-green)', marginTop: '2px' }}>
-                    ${projectedBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {currPrefix}{(projectedBalance * fxRate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                 </div>
               </div>
@@ -401,7 +409,21 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
 
                 {/* Custom Amount Input */}
                 <div style={{ position: 'relative' }}>
-                  <DollarSign size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  <span
+                    className="font-mono"
+                    style={{
+                      position: 'absolute',
+                      left: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                      fontWeight: 700,
+                      fontSize: '0.92rem',
+                      pointerEvents: 'none'
+                    }}
+                  >
+                    {currPrefix}
+                  </span>
                   <input
                     type="number"
                     id="deposit-cash-amount-input"

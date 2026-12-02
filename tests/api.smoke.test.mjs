@@ -529,5 +529,53 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     const sess = await fetch(`${baseUrl}/api/auth/sessions`, { headers }).then(r => r.json());
     assert.equal(sess.success, true);
     assert.ok(Array.isArray(sess.sessions) && sess.sessions.length >= 1);
+
+    // Watchlist multi-list rename & delete endpoints
+    const createdWl = await fetch(`${baseUrl}/api/watchlist/lists`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Tech Radar' })
+    }).then(r => r.json());
+    assert.equal(createdWl.success, true);
+    assert.equal(createdWl.activeList, 'Tech Radar');
+
+    const renamedWl = await fetch(`${baseUrl}/api/watchlist/lists/rename`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ oldName: 'Tech Radar', newName: 'AI Leaders' })
+    }).then(r => r.json());
+    assert.equal(renamedWl.success, true);
+    assert.equal(renamedWl.activeList, 'AI Leaders');
+    assert.ok(renamedWl.lists['AI Leaders']);
+
+    const deletedWl = await fetch(`${baseUrl}/api/watchlist/lists/${encodeURIComponent('AI Leaders')}`, {
+      method: 'DELETE',
+      headers
+    }).then(r => r.json());
+    assert.equal(deletedWl.success, true);
+    assert.equal(deletedWl.lists['AI Leaders'], undefined);
+
+    // SMS OTP & security audit events endpoint
+    const smsRes = await fetch(`${baseUrl}/api/auth/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'sms', phone: '+15550123456', purpose: 'login' })
+    }).then(r => r.json());
+    assert.equal(smsRes.success, true);
+    assert.equal(smsRes.channel, 'sms');
+
+    const secEvts = await fetch(`${baseUrl}/api/auth/security-events`, { headers }).then(r => r.json());
+    assert.equal(secEvts.success, true);
+    assert.ok(Array.isArray(secEvts.events) && secEvts.events.some(e => e.eventType === '2FA_TOGGLED'));
+
+    // Alert with webhookUrl & notifyEmail persisted cleanly
+    const whAlert = await fetch(`${baseUrl}/api/alerts`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'NVDA', targetPrice: 500, condition: 'ABOVE', webhookUrl: 'https://hooks.example.com/test', notifyEmail: true })
+    }).then(r => r.json());
+    assert.equal(whAlert.success, true);
+    assert.equal(whAlert.alert.webhookUrl, 'https://hooks.example.com/test');
+    assert.equal(whAlert.alert.notifyEmail, true);
   });
 });

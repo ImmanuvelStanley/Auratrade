@@ -3,6 +3,7 @@ const axios = require('axios');
 const config = require('../config');
 const cacheService = require('./cacheService');
 const alertEngine = require('./alertEngine');
+const store = require('../models/store');
 
 const SUPPORTED_PROVIDERS = ['auto', 'webhook', 'finnhub', 'alphavantage', 'yahoo', 'simulator'];
 
@@ -53,13 +54,16 @@ class MarketFeedManager {
     this.io = null;
     this.http = axios.create({ timeout: 4500 });
     this.webhookTtlMs = 120 * 1000;
+    const savedCfg = store.getMarketFeedConfig ? store.getMarketFeedConfig() : null;
     this.configState = {
-      preferredProvider: SUPPORTED_PROVIDERS.includes(process.env.MARKET_FEED_PROVIDER)
-        ? process.env.MARKET_FEED_PROVIDER
-        : 'auto',
-      finnhubApiKey: (config.finnhubApiKey || '').trim(),
-      alphaVantageKey: (config.alphaVantageKey || '').trim(),
-      webhookSecret: (process.env.MARKET_WEBHOOK_SECRET || '').trim()
+      preferredProvider: SUPPORTED_PROVIDERS.includes(savedCfg?.preferredProvider)
+        ? savedCfg.preferredProvider
+        : SUPPORTED_PROVIDERS.includes(process.env.MARKET_FEED_PROVIDER)
+          ? process.env.MARKET_FEED_PROVIDER
+          : 'auto',
+      finnhubApiKey: (savedCfg?.finnhubApiKey || config.finnhubApiKey || '').trim(),
+      alphaVantageKey: (savedCfg?.alphaVantageKey || config.alphaVantageKey || '').trim(),
+      webhookSecret: (savedCfg?.webhookSecret || process.env.MARKET_WEBHOOK_SECRET || '').trim()
     };
     this.stats = {
       webhook: { eventsCount: 0, lastSuccessAt: null, lastError: null, recentTicks: [] },
@@ -118,6 +122,10 @@ class MarketFeedManager {
       this.configState.webhookSecret = '';
     } else if (typeof webhookSecret === 'string' && webhookSecret.trim()) {
       this.configState.webhookSecret = webhookSecret.trim();
+    }
+
+    if (store.saveMarketFeedConfig) {
+      store.saveMarketFeedConfig(this.configState);
     }
 
     return this.getPublicStatus();

@@ -28,10 +28,13 @@ import {
   Check,
   Zap,
   BarChart3,
-  Layers
+  Layers,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
+import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { soundFx } from '../utils/audio';
 import { generateLocalQuantResponse } from '../utils/aiQuantEngine';
 import { classifyQuestionLevel } from '../utils/aiQuestionRouter';
@@ -39,6 +42,8 @@ import { getClientQuote } from '../services/clientFallbackData';
 
 export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoPredictor }) {
   const { user } = useAuth();
+  const workstationPrefs = useWorkstationPrefs(user?.id);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
@@ -345,6 +350,23 @@ export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoP
     setIsConfigOpen(false);
   };
 
+  const speakText = (msgId, rawText) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !rawText) return;
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const clean = String(rawText).replace(/[*#`_~>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600);
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.rate = 1.03;
+    utter.onend = () => setSpeakingMsgId(null);
+    utter.onerror = () => setSpeakingMsgId(null);
+    window.speechSynthesis.cancel();
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utter);
+  };
+
   const handleCopyMessage = (msgId, text) => {
     if (!text) return;
     navigator.clipboard?.writeText(text);
@@ -392,6 +414,9 @@ export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoP
       setMessages((prev) => [...prev, aiMsg]);
       if (aiData.quickReplies && aiData.quickReplies.length > 0) {
         setQuickReplies(aiData.quickReplies);
+      }
+      if (workstationPrefs.enableAiAudioBriefing) {
+        speakText(msgId, aiData.reply);
       }
       soundFx.playAlertChime?.();
     };
@@ -1200,6 +1225,28 @@ export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoP
                                 minute: '2-digit'
                               })}
                             </span>
+                            {!isUser && typeof window !== 'undefined' && 'speechSynthesis' in window && (
+                              <button
+                                type="button"
+                                onClick={() => speakText(msg.id, msg.text)}
+                                title={speakingMsgId === msg.id ? 'Stop voice playback' : 'Read AI reply aloud'}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: speakingMsgId === msg.id ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '3px',
+                                  padding: '0 4px',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700
+                                }}
+                              >
+                                {speakingMsgId === msg.id ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                                {speakingMsgId === msg.id ? 'Stop' : 'Speak'}
+                              </button>
+                            )}
                           </span>
                         </div>
                       );

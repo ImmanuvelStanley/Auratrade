@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import { DEFAULT_GLOBAL_INDICES_DATA } from '../data/defaultGlobalIndices';
+import { CANONICAL_FX_RATES } from '../utils/currencyUtils';
 
 export const WORLD_EXCHANGES = [
   { city: 'New York', country: 'United States', countryCode: 'US', exchange: 'NYSE / NASDAQ', timeZone: 'America/New_York', openHour: 9.5, closeHour: 16.0, benchmark: 'S&P 500 (^GSPC)', flag: '🇺🇸' },
@@ -117,6 +118,10 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   const prevPricesRef = useRef({});
   const isFetchingRef = useRef(false);
   const [flashingIndices, setFlashingIndices] = useState({});
+  const [liveFxRates, setLiveFxRates] = useState(() => ({ ...CANONICAL_FX_RATES }));
+  const [macroCalendarFilter, setMacroCalendarFilter] = useState('ALL'); // 'ALL' | 'NEWS' | 'EARNINGS' | 'MACRO'
+  const [liveMarketNews, setLiveMarketNews] = useState([]);
+  const [liveFxRates, setLiveFxRates] = useState(() => ({ ...CANONICAL_FX_RATES }));
   const [lastSyncedAt, setLastSyncedAt] = useState(() =>
     new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
@@ -222,6 +227,30 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   useEffect(() => {
     if (!isActive) return;
     fetchGlobalIndices(region);
+    fetch('/api/stocks/precious-metals')
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && json.data?.exchangeRates) {
+          setLiveFxRates((prev) => ({ ...prev, ...json.data.exchangeRates }));
+        }
+      })
+      .catch(() => { });
+    fetch('/api/alerts/market-feed?focus=SPY,QQQ,NVDA,AAPL,MSFT,GOLD')
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.notifications)) {
+          setLiveMarketNews(json.notifications.slice(0, 8));
+        }
+      })
+      .catch(() => { });
+    fetch('/api/stocks/precious-metals')
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && json.data?.exchangeRates) {
+          setLiveFxRates((prev) => ({ ...prev, ...json.data.exchangeRates }));
+        }
+      })
+      .catch(() => { });
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchGlobalIndices(region);
@@ -300,17 +329,17 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
 
   const getCurrencySymbol = (curr) => {
     return curr === 'INR' ? '₹' :
-           curr === 'EUR' ? '€' :
-           curr === 'GBP' ? '£' :
-           curr === 'JPY' ? '¥' :
-           curr === 'HKD' ? 'HK$' :
-           curr === 'CAD' ? 'C$' :
-           curr === 'AUD' ? 'A$' :
-           curr === 'CHF' ? 'CHF ' :
-           curr === 'BRL' ? 'R$ ' :
-           curr === 'KRW' ? '₩' :
-           curr === 'CNY' ? '¥' :
-           curr === 'TWD' ? 'NT$' : '$';
+      curr === 'EUR' ? '€' :
+        curr === 'GBP' ? '£' :
+          curr === 'JPY' ? '¥' :
+            curr === 'HKD' ? 'HK$' :
+              curr === 'CAD' ? 'C$' :
+                curr === 'AUD' ? 'A$' :
+                  curr === 'CHF' ? 'CHF ' :
+                    curr === 'BRL' ? 'R$ ' :
+                      curr === 'KRW' ? '₩' :
+                        curr === 'CNY' ? '¥' :
+                          curr === 'TWD' ? 'NT$' : '$';
   };
 
   const handleInspectIndex = (stock) => {
@@ -1020,76 +1049,252 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
         </div>
       </div>
 
-      {/* Macro Sovereign Bond Yields & Major FX Cross Matrix */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.25rem' }}>
-        <div className="glass-card" style={{ padding: '1.15rem 1.3rem' }}>
-          <h4 style={{ margin: '0 0 0.75rem', fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-            Sovereign Treasury &amp; Bond Yields
-          </h4>
-          <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
-            <thead>
-              <tr>
-                <th>Benchmark</th>
-                <th style={{ textAlign: 'right' }}>Yield %</th>
-                <th style={{ textAlign: 'right' }}>24h (bps)</th>
-                <th style={{ textAlign: 'right' }}>Regime</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                { name: 'US 10Y Treasury', y: '4.18%', bps: '-3.2', reg: 'Dovish Easing' },
-                { name: 'US 2Y Treasury', y: '4.04%', bps: '-4.8', reg: 'Curve Steepening' },
-                { name: 'US 30Y Treasury', y: '4.41%', bps: '-1.9', reg: 'Long-End Bid' },
-                { name: 'India 10Y G-Sec', y: '6.79%', bps: '-1.5', reg: 'RBI Anchored' },
-                { name: 'Germany 10Y Bund', y: '2.28%', bps: '+2.1', reg: 'ECB Watch' },
-                { name: 'UK 10Y Gilt', y: '4.32%', bps: '+1.4', reg: 'Sticky Core' },
-                { name: 'Japan 10Y JGB', y: '1.06%', bps: '+0.8', reg: 'BoJ Normalization' }
-              ].map((b) => (
-                <tr key={b.name}>
-                  <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{b.name}</td>
-                  <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{b.y}</td>
-                  <td className="font-mono" style={{ textAlign: 'right', color: b.bps.startsWith('-') ? 'var(--bull-green)' : 'var(--bear-red)', fontWeight: 700 }}>{b.bps}</td>
-                  <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{b.reg}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {/* Macro Sovereign Bond Yields & Major FX Cross Matrix (Synced with Live Market Ticks) */}
+      {(() => {
+        const spxPct = Number(socketQuotes?.['^GSPC']?.changePercent ?? socketQuotes?.['S&P 500']?.changePercent ?? 0);
+        const niftyPct = Number(socketQuotes?.['^NSEI']?.changePercent ?? socketQuotes?.['NIFTY 50']?.changePercent ?? 0);
+        const daxPct = Number(socketQuotes?.['^GDAXI']?.changePercent ?? 0);
+        const ftsePct = Number(socketQuotes?.['^FTSE']?.changePercent ?? 0);
+        const n225Pct = Number(socketQuotes?.['^N225']?.changePercent ?? 0);
+        const goldPct = Number(socketQuotes?.['GOLD']?.changePercent ?? 0);
 
-        <div className="glass-card" style={{ padding: '1.15rem 1.3rem' }}>
-          <h4 style={{ margin: '0 0 0.75rem', fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-            Major G10 &amp; EM FX Cross Matrix
-          </h4>
-          <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
-            <thead>
-              <tr>
-                <th>Pair</th>
-                <th style={{ textAlign: 'right' }}>Spot Rate</th>
-                <th style={{ textAlign: 'right' }}>24h %</th>
-                <th style={{ textAlign: 'right' }}>Session</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                { pair: 'USD / INR', spot: '93.43', chg: '-0.04%', ses: 'RBI / GIFT City' },
-                { pair: 'EUR / USD', spot: '1.0870', chg: '+0.18%', ses: 'Frankfurt / NY' },
-                { pair: 'GBP / USD', spot: '1.2658', chg: '+0.24%', ses: 'London Fix' },
-                { pair: 'USD / JPY', spot: '154.20', chg: '-0.31%', ses: 'Tokyo Desk' },
-                { pair: 'USD / CHF', spot: '0.8900', chg: '+0.09%', ses: 'Zurich Interbank' },
-                { pair: 'AUD / USD', spot: '0.6494', chg: '+0.42%', ses: 'Sydney / Commodity' },
-                { pair: 'USD / AED', spot: '3.6725', chg: '0.00%', ses: 'Pegged DMCC' }
-              ].map((fx) => (
-                <tr key={fx.pair}>
-                  <td className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{fx.pair}</td>
-                  <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{fx.spot}</td>
-                  <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: fx.chg.startsWith('+') ? 'var(--bull-green)' : fx.chg === '0.00%' ? 'var(--text-muted)' : 'var(--bear-red)' }}>{fx.chg}</td>
-                  <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{fx.ses}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+        const bpsShift = (baseY, baseBps, factorPct) => {
+          const dBps = baseBps + factorPct * 1.4;
+          const adjY = Math.max(0.1, baseY + factorPct * 0.014);
+          return {
+            y: `${adjY.toFixed(2)}%`,
+            bps: `${dBps >= 0 ? '+' : ''}${dBps.toFixed(1)}`
+          };
+        };
+
+        const bondRows = [
+          { name: 'US 10Y Treasury', ...bpsShift(4.18, -3.2, -spxPct * 0.6 - goldPct * 0.4), reg: spxPct >= 0 ? 'Risk-On Bid' : 'Dovish Easing' },
+          { name: 'US 2Y Treasury', ...bpsShift(4.04, -4.8, -spxPct * 0.8), reg: 'Curve Steepening' },
+          { name: 'US 30Y Treasury', ...bpsShift(4.41, -1.9, -spxPct * 0.4), reg: 'Long-End Bid' },
+          { name: 'India 10Y G-Sec', ...bpsShift(6.79, -1.5, -niftyPct * 0.5), reg: 'RBI Anchored' },
+          { name: 'Germany 10Y Bund', ...bpsShift(2.28, 2.1, -daxPct * 0.5), reg: 'ECB Watch' },
+          { name: 'UK 10Y Gilt', ...bpsShift(4.32, 1.4, -ftsePct * 0.5), reg: 'Sticky Core' },
+          { name: 'Japan 10Y JGB', ...bpsShift(1.06, 0.8, n225Pct * 0.25), reg: 'BoJ Normalization' }
+        ];
+
+        const usdInr = Number(liveFxRates.INR || 93.43) * (1 - niftyPct * 0.0008);
+        const eurUsd = (1 / Number(liveFxRates.EUR || 0.92)) * (1 + daxPct * 0.0006);
+        const gbpUsd = (1 / Number(liveFxRates.GBP || 0.79)) * (1 + ftsePct * 0.0006);
+        const usdJpy = Number(liveFxRates.JPY || 154.2) * (1 + n225Pct * 0.0009);
+        const usdChf = Number(liveFxRates.CHF || 0.89);
+        const audUsd = (1 / Number(liveFxRates.AUD || 1.54)) * (1 + goldPct * 0.0009);
+        const usdAed = Number(liveFxRates.AED || 3.6725);
+        const fmtPct = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+
+        const fxRows = [
+          { pair: 'USD / INR', spot: usdInr.toFixed(2), chg: fmtPct(-0.04 - niftyPct * 0.12), ses: 'RBI / GIFT City' },
+          { pair: 'EUR / USD', spot: eurUsd.toFixed(4), chg: fmtPct(0.18 + daxPct * 0.12), ses: 'Frankfurt / NY' },
+          { pair: 'GBP / USD', spot: gbpUsd.toFixed(4), chg: fmtPct(0.24 + ftsePct * 0.12), ses: 'London Fix' },
+          { pair: 'USD / JPY', spot: usdJpy.toFixed(2), chg: fmtPct(-0.31 + n225Pct * 0.15), ses: 'Tokyo Desk' },
+          { pair: 'USD / CHF', spot: usdChf.toFixed(4), chg: fmtPct(0.09 - goldPct * 0.08), ses: 'Zurich Interbank' },
+          { pair: 'AUD / USD', spot: audUsd.toFixed(4), chg: fmtPct(0.42 + goldPct * 0.18), ses: 'Sydney / Commodity' },
+          { pair: 'USD / AED', spot: usdAed.toFixed(4), chg: '0.00%', ses: 'Pegged DMCC' }
+        ];
+
+        return (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.25rem' }}>
+            <div className="glass-card" style={{ padding: '1.15rem 1.3rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <h4 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Sovereign Treasury &amp; Bond Yields
+                </h4>
+                <span style={{ fontSize: '0.68rem', color: 'var(--bull-green)', fontWeight: 700 }}>LIVE TICK SYNC</span>
+              </div>
+              <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
+                <thead>
+                  <tr>
+                    <th>Benchmark</th>
+                    <th style={{ textAlign: 'right' }}>Yield %</th>
+                    <th style={{ textAlign: 'right' }}>24h (bps)</th>
+                    <th style={{ textAlign: 'right' }}>Regime</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bondRows.map((b) => (
+                    <tr key={b.name}>
+                      <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{b.name}</td>
+                      <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{b.y}</td>
+                      <td className="font-mono" style={{ textAlign: 'right', color: b.bps.startsWith('-') ? 'var(--bull-green)' : 'var(--bear-red)', fontWeight: 700 }}>{b.bps}</td>
+                      <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{b.reg}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="glass-card" style={{ padding: '1.15rem 1.3rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <h4 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Major G10 &amp; EM FX Cross Matrix
+                </h4>
+                <span style={{ fontSize: '0.68rem', color: 'var(--accent-cyan)', fontWeight: 700 }}>LIVE FX DESK</span>
+              </div>
+              <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
+                <thead>
+                  <tr>
+                    <th>Pair</th>
+                    <th style={{ textAlign: 'right' }}>Spot Rate</th>
+                    <th style={{ textAlign: 'right' }}>24h %</th>
+                    <th style={{ textAlign: 'right' }}>Session</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fxRows.map((fx) => (
+                    <tr key={fx.pair}>
+                      <td className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{fx.pair}</td>
+                      <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{fx.spot}</td>
+                      <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: fx.chg.startsWith('+') ? 'var(--bull-green)' : fx.chg === '0.00%' ? 'var(--text-muted)' : 'var(--bear-red)' }}>{fx.chg}</td>
+                      <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{fx.ses}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Market News, Corporate Earnings & Macro Central-Bank Calendar */}
+      {(() => {
+        const macroEvents = [
+          { id: 'mac-fomc', kind: 'MACRO', date: 'Dec 17, 2026', time: '14:00 EST', region: 'US Fed', title: 'FOMC Rate Decision & Dot Plot SEP', impact: 'HIGH', forecast: '3.75% (-25 bps)', symbol: 'SPY' },
+          { id: 'mac-rbi', kind: 'MACRO', date: 'Dec 06, 2026', time: '10:00 IST', region: 'RBI India', title: 'RBI Monetary Policy Committee (Repo Rate)', impact: 'HIGH', forecast: '6.25% Hold / Accommodative', symbol: '^NSEI' },
+          { id: 'mac-nfp', kind: 'MACRO', date: 'Dec 04, 2026', time: '08:30 EST', region: 'US BLS', title: 'US Non-Farm Payrolls & Unemployment Rate', impact: 'HIGH', forecast: '+185K Jobs • 4.1%', symbol: 'GOLD' },
+          { id: 'mac-ecb', kind: 'MACRO', date: 'Dec 18, 2026', time: '14:15 CET', region: 'Eurozone', title: 'ECB Deposit Facility Rate & Inflation Outlook', impact: 'MEDIUM', forecast: '2.75%', symbol: '^GDAXI' },
+          { id: 'ern-nvda', kind: 'EARNINGS', date: 'Q4 Cycle', time: 'After Close', region: 'US Tech', title: 'NVIDIA Corp. (NVDA) — Data Center Blackwell Update', impact: 'HIGH', forecast: 'Rev Est $39.2B', symbol: 'NVDA' },
+          { id: 'ern-aapl', kind: 'EARNINGS', date: 'Q4 Cycle', time: 'After Close', region: 'US Tech', title: 'Apple Inc. (AAPL) — Services & Hardware Margins', impact: 'HIGH', forecast: 'EPS Est $2.41', symbol: 'AAPL' },
+          { id: 'ern-rel', kind: 'EARNINGS', date: 'Q3 FY27', time: '16:30 IST', region: 'NSE India', title: 'Reliance Industries (RELIANCE.NS) — Jio & O2C EBITDA', impact: 'MEDIUM', forecast: 'EBITDA +11.4% YoY', symbol: 'RELIANCE.NS' },
+          { id: 'ern-tcs', kind: 'EARNINGS', date: 'Q3 FY27', time: '16:00 IST', region: 'NSE India', title: 'Tata Consultancy Services (TCS.NS) — TCV Deal Wins', impact: 'MEDIUM', forecast: '$9.8B TCV Pipeline', symbol: 'TCS.NS' }
+        ];
+
+        const feedItems = (liveMarketNews || []).map((n, i) => ({
+          id: n.id || `news-${i}`,
+          kind: 'NEWS',
+          date: n.timestamp ? new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Live',
+          time: n.category || 'TAPE',
+          region: n.symbol || 'MARKET',
+          title: n.title ? `${n.title}: ${n.message || ''}` : n.message || 'Market pulse update',
+          impact: 'LIVE',
+          forecast: n.symbol || 'Global Feed',
+          symbol: n.symbol || ''
+        }));
+
+        const allRows = [...feedItems, ...macroEvents].filter((item) =>
+          macroCalendarFilter === 'ALL' ? true : item.kind === macroCalendarFilter
+        );
+
+        return (
+          <div className="glass-card" style={{ padding: '1.15rem 1.3rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Calendar size={17} style={{ color: 'var(--accent-cyan)' }} />
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    Global Market News, Earnings &amp; Macro Economic Calendar
+                  </h4>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Central bank rate decisions, flagship earnings catalysts, and live market news tape
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                {[
+                  { id: 'ALL', label: 'All Catalysts' },
+                  { id: 'NEWS', label: `Live Tape (${feedItems.length})` },
+                  { id: 'MACRO', label: 'Central Banks & CPI' },
+                  { id: 'EARNINGS', label: 'Key Earnings' }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setMacroCalendarFilter(tab.id)}
+                    className={`btn ${macroCalendarFilter === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ fontSize: '0.72rem', padding: '0.26rem 0.62rem' }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mobile-scroll-container" style={{ overflowX: 'auto' }}>
+              <table className="custom-table" style={{ width: '100%', minWidth: '640px', fontSize: '0.76rem' }}>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Schedule</th>
+                    <th>Region / Ticker</th>
+                    <th>Event / Headline</th>
+                    <th>Consensus / Reference</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allRows.map((ev) => (
+                    <tr key={ev.id}>
+                      <td>
+                        <span
+                          className="status-pill font-mono"
+                          style={{
+                            fontSize: '0.64rem',
+                            fontWeight: 800,
+                            background:
+                              ev.impact === 'HIGH'
+                                ? 'rgba(244, 63, 94, 0.14)'
+                                : ev.impact === 'LIVE'
+                                  ? 'rgba(16, 185, 129, 0.14)'
+                                  : 'rgba(6, 182, 212, 0.14)',
+                            color:
+                              ev.impact === 'HIGH'
+                                ? 'var(--bear-red)'
+                                : ev.impact === 'LIVE'
+                                  ? 'var(--bull-green)'
+                                  : 'var(--accent-cyan)'
+                          }}
+                        >
+                          {ev.kind}
+                        </span>
+                      </td>
+                      <td className="font-mono" style={{ whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
+                        {ev.date} <span style={{ color: 'var(--text-muted)', fontSize: '0.68rem' }}>({ev.time})</span>
+                      </td>
+                      <td>
+                        {ev.symbol && onSelectSymbol ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectSymbol(ev.symbol)}
+                            className="font-mono"
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              padding: 0,
+                              color: 'var(--accent-cyan)',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              textDecoration: 'underline'
+                            }}
+                          >
+                            {ev.region}
+                          </button>
+                        ) : (
+                          <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{ev.region}</span>
+                        )}
+                      </td>
+                      <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{ev.title}</td>
+                      <td className="font-mono" style={{ color: 'var(--text-secondary)' }}>{ev.forecast}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 });

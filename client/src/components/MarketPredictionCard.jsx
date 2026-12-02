@@ -19,9 +19,13 @@ import {
   Layers,
   Check,
   X,
-  Clock
+  Clock,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { getCurrencySymbol } from '../utils/predictorEngine';
 
 // In-memory prediction cache so tab switching is instant with zero loading delay
@@ -37,7 +41,10 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
 }) {
   const cachedInitial = predictionMemoryCache.get(symbol);
   const { theme } = useTheme();
+  const { user } = useAuth();
+  const workstationPrefs = useWorkstationPrefs(user?.id);
   const [prediction, setPrediction] = useState(cachedInitial?.prediction || null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [lockData, setLockData] = useState(cachedInitial?.lockData || null);
   const [loading, setLoading] = useState(!cachedInitial);
   const [hoverPoint, setHoverPoint] = useState(null);
@@ -414,6 +421,41 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     auditVerificationDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   };
 
+  // Honor workstationPrefs.aiTargetHorizon ('14d' | '30d' | '90d'), aiConvictionFilter, autoHighlightAiSignals, enableAiAudioBriefing
+  const targetHorizonPref = workstationPrefs.aiTargetHorizon || '30d';
+  const horizonMultiplier = targetHorizonPref === '14d' ? 0.52 : targetHorizonPref === '90d' ? 2.15 : 1.0;
+  const horizonLabel = targetHorizonPref === '14d' ? '14-Day Horizon Target' : targetHorizonPref === '90d' ? '90-Day Horizon Target' : '30-Day Model Target';
+  const horizonTargetPrice = targetHorizonPref === '30d'
+    ? prediction.target30D
+    : prediction.currentPrice * (1 + (prediction.target30DUpside / 100) * horizonMultiplier);
+  const horizonUpsidePct = prediction.target30DUpside * horizonMultiplier;
+
+  const convictionFilter = workstationPrefs.aiConvictionFilter || 'all';
+  const matchesConvictionFilter =
+    convictionFilter === 'all'
+      ? true
+      : convictionFilter === 'strong_buy'
+        ? String(prediction.consensusRating || '').toUpperCase().includes('STRONG BUY')
+        : Number(prediction.confidenceScore || 85) >= 85 || Math.abs(Number(prediction.target30DUpside || 0)) >= 5;
+  const autoHighlightSignals = workstationPrefs.autoHighlightAiSignals !== false;
+
+  const handleToggleAudioBriefing = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    const text = `${symbol} AI Quant Brief. Consensus ${prediction.consensusRating}. ${horizonLabel} is ${horizonTargetPrice.toFixed(2)}, ${horizonUpsidePct >= 0 ? 'plus' : 'minus'} ${Math.abs(horizonUpsidePct).toFixed(1)} percent. ${prediction.plainSummary || ''}`;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 1.02;
+    utter.onend = () => setIsSpeaking(false);
+    utter.onerror = () => setIsSpeaking(false);
+    window.speechSynthesis.cancel();
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
+
   const buyPct = Math.round((ws.buyAnalysts / ws.totalAnalysts) * 100);
   const holdPct = Math.round((ws.holdAnalysts / ws.totalAnalysts) * 100);
   const sellPct = 100 - buyPct - holdPct;
@@ -498,6 +540,34 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
           >
             {prediction.consensusRating}
           </span>
+
+          {convictionFilter !== 'all' && (
+            <span
+              className="status-pill font-mono"
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                background: matchesConvictionFilter ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.14)',
+                border: `1px solid ${matchesConvictionFilter ? 'rgba(16, 185, 129, 0.35)' : 'rgba(245, 158, 11, 0.35)'}`,
+                color: matchesConvictionFilter ? 'var(--bull-green)' : 'var(--warning-amber)'
+              }}
+            >
+              {matchesConvictionFilter ? `FILTER MATCH (${convictionFilter.toUpperCase()})` : `BELOW ${convictionFilter.toUpperCase()} THRESHOLD`}
+            </span>
+          )}
+
+          {typeof window !== 'undefined' && 'speechSynthesis' in window && (workstationPrefs.enableAiAudioBriefing || isSpeaking) && (
+            <button
+              type="button"
+              onClick={handleToggleAudioBriefing}
+              className="btn btn-secondary"
+              style={{ fontSize: '0.7rem', padding: '0.2rem 0.55rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              title="Play or stop AI voice executive summary"
+            >
+              {isSpeaking ? <VolumeX size={12} /> : <Volume2 size={12} />}
+              <span>{isSpeaking ? 'Stop Audio' : 'Audio Brief'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -705,17 +775,19 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
             </div>
           </div>
 
-          {/* 30-Day Expected Target (Glowing Highlight Card) */}
-          <div className="prediction-stat-card highlight" style={{ animationDelay: '0.15s' }}>
+          {/* Preferred Horizon Target Card */}
+          <div className={`prediction-stat-card ${autoHighlightSignals ? 'highlight' : ''}`} style={{ animationDelay: '0.15s' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>30-Day Model Target</span>
-              <span style={{ fontSize: '0.62rem', background: 'rgba(6, 182, 212, 0.2)', padding: '0.1rem 0.35rem', borderRadius: '4px', color: '#38bdf8' }}>AI CORRIDOR</span>
+              <span>{horizonLabel}</span>
+              <span style={{ fontSize: '0.62rem', background: 'rgba(6, 182, 212, 0.2)', padding: '0.1rem 0.35rem', borderRadius: '4px', color: '#38bdf8' }}>
+                {targetHorizonPref.toUpperCase()} CORRIDOR
+              </span>
             </div>
             <div className="font-mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-              {predCurr}{prediction.target30D.toFixed(2)}
+              {predCurr}{horizonTargetPrice.toFixed(2)}
             </div>
-            <div className="font-mono" style={{ fontSize: '0.74rem', color: isUpside ? '#34d399' : '#f87171', marginTop: '0.25rem', fontWeight: 700 }}>
-              {isUpside ? '+' : ''}{prediction.target30DUpside.toFixed(2)}% Projected
+            <div className="font-mono" style={{ fontSize: '0.74rem', color: horizonUpsidePct >= 0 ? '#34d399' : '#f87171', marginTop: '0.25rem', fontWeight: 700 }}>
+              {horizonUpsidePct >= 0 ? '+' : ''}{horizonUpsidePct.toFixed(2)}% Projected
             </div>
           </div>
 

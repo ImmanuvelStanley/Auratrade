@@ -401,6 +401,48 @@ class NotificationService {
       notice: twilioNotice ? `Twilio: ${twilioNotice}` : (fast2smsNotice ? `Fast2SMS: ${fast2smsNotice}` : 'Carrier SMS gateway not configured.')
     };
   }
+
+  async sendAlertEmail(toEmail, symbol, title, message) {
+    if (!toEmail || !String(toEmail).includes('@')) {
+      return { delivered: false, reason: 'No valid recipient email' };
+    }
+    const transporter = this.getEmailTransporter();
+    const subject = `[AuraTrade Alert] ${title || symbol}`;
+    const html = `<div style="font-family:sans-serif;padding:16px;background:#0c1424;color:#e2e8f0;border-radius:10px;"><h2 style="color:#06b6d4;margin:0 0 8px;">${title || 'Price Alert Triggered'}</h2><p style="font-size:14px;line-height:1.5;">${message}</p><p style="font-size:11px;color:#94a3b8;">AuraTrade Real-Time Alert Engine</p></div>`;
+    if (transporter) {
+      try {
+        const fromAddress = process.env.SMTP_FROM || `"AuraTrade Alerts" <${(process.env.SMTP_USER || 'alerts@auratrade.io').trim()}>`;
+        await transporter.sendMail({ from: fromAddress, to: toEmail, subject, html });
+        return { delivered: true, method: 'smtp', destination: toEmail };
+      } catch (err) {
+        console.warn('[NotificationService] Alert email send failed:', err.message);
+      }
+    }
+    console.log(`🔔 [ALERT EMAIL DISPATCH] To: ${toEmail} | ${subject} -> ${message}`);
+    return { delivered: false, method: 'terminal-fallback', destination: toEmail };
+  }
+
+  async dispatchAlertWebhook(webhookUrl, payload) {
+    const raw = String(webhookUrl || '').trim();
+    if (!/^https?:\/\//i.test(raw)) {
+      return { delivered: false, reason: 'Invalid webhook protocol' };
+    }
+    try {
+      const parsed = new URL(raw);
+      const host = parsed.hostname.toLowerCase();
+      if (host === '169.254.169.254' || host.endsWith('.internal')) {
+        return { delivered: false, reason: 'Blocked restricted metadata host' };
+      }
+      await axios.post(parsed.toString(), payload, {
+        timeout: 3500,
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'AuraTrade-AlertWebhook/1.0' }
+      });
+      return { delivered: true, url: parsed.hostname };
+    } catch (err) {
+      console.warn('[NotificationService] Alert webhook dispatch failed:', err.message);
+      return { delivered: false, error: err.message };
+    }
+  }
 }
 
 module.exports = new NotificationService();

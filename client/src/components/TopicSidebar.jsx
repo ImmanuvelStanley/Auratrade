@@ -11,7 +11,7 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { GoldBarIcon } from './GoldSilverMarketDesk';
+import { GoldBarIcon } from './GoldBarIcon';
 import { BrandLogo } from './BrandLogo';
 
 export const WORKSPACE_TOPICS = [

@@ -15,7 +15,9 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   TrendingUp,
-  Sparkles
+  Sparkles,
+  Edit2,
+  Trash2
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { WatchlistTable } from './WatchlistTable';
@@ -33,6 +35,8 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
   onReorderWatchlist,
   onSwitchWatchlist,
   onCreateWatchlist,
+  onRenameWatchlist,
+  onDeleteWatchlist,
   onToggleAlert,
   onDeleteAlert,
   onUpdateAlert,
@@ -44,6 +48,8 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
   const [isChooserOpen, setIsChooserOpen] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [showNewListInput, setShowNewListInput] = useState(false);
+  const [renamingList, setRenamingList] = useState(null);
+  const [renameValue, setRenameValue] = useState('');
 
   React.useEffect(() => {
     setViewMode(initialViewMode);
@@ -337,16 +343,73 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
               {Object.keys(watchlistMeta.lists).map((listName) => {
                 const isSel = listName === watchlistMeta.activeList;
+                const listCount = Object.keys(watchlistMeta.lists).length;
+                if (renamingList === listName && onRenameWatchlist) {
+                  return (
+                    <form
+                      key={`rename-${listName}`}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!renameValue.trim()) return;
+                        await onRenameWatchlist(listName, renameValue.trim());
+                        setRenamingList(null);
+                        setRenameValue('');
+                      }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
+                    >
+                      <input
+                        type="text"
+                        className="input-field"
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        style={{ height: '26px', width: '105px', fontSize: '0.72rem', padding: '0.15rem 0.4rem' }}
+                        autoFocus
+                      />
+                      <button type="submit" className="btn btn-primary" style={{ height: '26px', fontSize: '0.68rem', padding: '0 0.4rem' }}>
+                        Save
+                      </button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setRenamingList(null)} style={{ height: '26px', fontSize: '0.68rem', padding: '0 0.35rem' }}>
+                        ×
+                      </button>
+                    </form>
+                  );
+                }
                 return (
-                  <button
-                    key={listName}
-                    type="button"
-                    onClick={() => onSwitchWatchlist && onSwitchWatchlist(listName)}
-                    className={`btn ${isSel ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ fontSize: '0.7rem', padding: '0.24rem 0.55rem' }}
-                  >
-                    {listName} ({watchlistMeta.lists[listName]?.length || 0})
-                  </button>
+                  <div key={listName} style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                    <button
+                      type="button"
+                      onClick={() => onSwitchWatchlist && onSwitchWatchlist(listName)}
+                      className={`btn ${isSel ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.7rem', padding: '0.24rem 0.55rem' }}
+                    >
+                      {listName} ({watchlistMeta.lists[listName]?.length || 0})
+                    </button>
+                    {isSel && onRenameWatchlist && (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        onClick={() => {
+                          setRenamingList(listName);
+                          setRenameValue(listName);
+                        }}
+                        title={`Rename "${listName}"`}
+                        style={{ padding: '0.2rem', borderRadius: '4px' }}
+                      >
+                        <Edit2 size={11} />
+                      </button>
+                    )}
+                    {isSel && listCount > 1 && onDeleteWatchlist && (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        onClick={() => onDeleteWatchlist(listName)}
+                        title={`Delete "${listName}"`}
+                        style={{ padding: '0.2rem', borderRadius: '4px', color: 'var(--bear-red)' }}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
               {onCreateWatchlist && (

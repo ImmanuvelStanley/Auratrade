@@ -19,9 +19,10 @@ import {
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
+import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { downloadOrderPdf, downloadStatementPdf } from '../utils/statementPdfGenerator';
 import { DepositCashModal } from './DepositCashModal';
-import { getFxRate } from '../utils/currencyUtils';
+import { getFxRate, getCurrencyPrefix } from '../utils/currencyUtils';
 
 const ALLOCATION_COLORS = [
   '#06b6d4',
@@ -47,6 +48,7 @@ export const PortfolioView = React.memo(function PortfolioView({
 }) {
   const { quotes } = useSocket();
   const { user } = useAuth();
+  const workstationPrefs = useWorkstationPrefs(user?.id);
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
@@ -56,6 +58,7 @@ export const PortfolioView = React.memo(function PortfolioView({
   const [orderTab, setOrderTab] = useState('PENDING'); // 'PENDING' | 'ALL'
   const [txFilter, setTxFilter] = useState('ALL'); // 'ALL' | 'BUY' | 'SELL' | 'DEPOSIT'
   const [showAllTx, setShowAllTx] = useState(false);
+  const [showSpyBenchmark, setShowSpyBenchmark] = useState(true);
 
   const traderProfile = (() => {
     try {
@@ -69,6 +72,18 @@ export const PortfolioView = React.memo(function PortfolioView({
   })();
   const activeCurrency = traderProfile.currency || 'USD';
   const activeFxRate = getFxRate(activeCurrency);
+  const currPrefix = getCurrencyPrefix(activeCurrency);
+  const fmtMoney = (usdVal, decimals = 2) => {
+    const val = Number(usdVal || 0) * activeFxRate;
+    const abs = Math.abs(val);
+    const str = abs.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    return `${val < 0 ? '-' : ''}${currPrefix}${str}`;
+  };
+  const fmtSignedMoney = (usdVal, decimals = 2) => {
+    const val = Number(usdVal || 0) * activeFxRate;
+    const str = Math.abs(val).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    return `${val >= 0 ? '+' : '-'}${currPrefix}${str}`;
+  };
 
   // Instant guaranteed safe fallback ($1,000 baseline) so user never sees an infinite loading block
   const safePortfolio = portfolio || {
@@ -252,6 +267,44 @@ export const PortfolioView = React.memo(function PortfolioView({
     document.body.removeChild(link);
   };
 
+  const handleExportDoc = () => {
+    const htmlRows = (allTransactions || [])
+      .map((t) => {
+        const qty = Number(t.shares) || 0;
+        const px = Number(t.price) || 0;
+        const val = (qty || 1) * px;
+        return `<tr><td>${t.timestamp ? new Date(t.timestamp).toLocaleString() : ''}</td><td>${t.type}</td><td>${t.symbol}</td><td>${qty}</td><td>${fmtMoney(px)}</td><td>${fmtMoney(val)}</td></tr>`;
+      })
+      .join('');
+    const html = `<html><head><meta charset="utf-8"><title>AuraTrade Statement</title></head><body><h2>AuraTrade Statement (${activeCurrency})</h2><p>Account Holder: ${user?.name || 'Trader'} | Total NAV: ${fmtMoney(totalValue)}</p><table border="1" cellspacing="0" cellpadding="6"><thead><tr><th>Timestamp</th><th>Type</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Total</th></tr></thead><tbody>${htmlRows}</tbody></table></body></html>`;
+    const blob = new Blob([html], { type: 'application/msword;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `auratrade_statement_${Date.now()}.doc`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const preferredExportFmt = (workstationPrefs.defaultExportFormat || 'pdf').toLowerCase();
+  const handlePreferredExport = () => {
+    if (preferredExportFmt === 'csv') {
+      handleExportCsv();
+      return;
+    }
+    if (preferredExportFmt === 'doc') {
+      handleExportDoc();
+      return;
+    }
+    downloadStatementPdf(allTransactions, {
+      user,
+      traderProfile,
+      portfolio: safePortfolio,
+      currency: activeCurrency,
+      fxRate: activeFxRate
+    });
+  };
+
   // Track cumulative funded capital (Baseline $1,000 + net deposits - withdrawals) for accurate NAV & Net Growth %
   const { netFundedCapital, navPoints } = useMemo(() => {
     const baseline = 1000.0;
@@ -337,11 +390,11 @@ export const PortfolioView = React.memo(function PortfolioView({
             <Briefcase size={16} style={{ color: 'var(--accent-cyan)' }} />
           </div>
           <div className="font-mono" style={{ fontSize: '1.65rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.4rem' }}>
-            ${totalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {fmtMoney(totalValue)}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
             <span className={`font-mono ${isOverallBull ? 'text-bull' : 'text-bear'}`} style={{ fontWeight: 600 }}>
-              {totalPnL >= 0 ? '+' : '-'}${Math.abs(totalPnL).toFixed(2)} ({totalPnLPercent.toFixed(2)}%)
+              {fmtSignedMoney(totalPnL)} ({totalPnLPercent.toFixed(2)}%)
             </span>
             <span style={{ color: 'var(--text-muted)' }}>Unrealized</span>
           </div>
@@ -354,12 +407,12 @@ export const PortfolioView = React.memo(function PortfolioView({
             <DollarSign size={16} style={{ color: 'var(--bull-green)' }} />
           </div>
           <div className="font-mono" style={{ fontSize: '1.65rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.4rem' }}>
-            ${Number(safePortfolio.cashBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {fmtMoney(safePortfolio.cashBalance || 0)}
           </div>
           <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.35rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.25rem' }}>
-            <span>Safe Reserve: <strong style={{ color: 'var(--warning-amber)' }}>${effectiveMinBalance.toLocaleString()}</strong></span>
+            <span>Safe Reserve: <strong style={{ color: 'var(--warning-amber)' }}>{fmtMoney(effectiveMinBalance, 0)}</strong></span>
             <span style={{ color: (Number(safePortfolio.cashBalance || 0) - effectiveMinBalance) >= 0 ? 'var(--bull-green)' : 'var(--bear-red)', fontWeight: 600 }}>
-              ${safeBuffer.toLocaleString()} Buffer
+              {fmtMoney(safeBuffer, 0)} Buffer
             </span>
           </div>
           <button
@@ -394,7 +447,7 @@ export const PortfolioView = React.memo(function PortfolioView({
             <PieChart size={16} style={{ color: 'var(--accent-indigo)' }} />
           </div>
           <div className="font-mono" style={{ fontSize: '1.65rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.4rem' }}>
-            ${currentHoldingsValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {fmtMoney(currentHoldingsValue)}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem', display: 'flex', justifyContent: 'space-between', gap: '0.3rem', flexWrap: 'wrap' }}>
             <span>Across {dynamicHoldings.length} {dynamicHoldings.length === 1 ? 'security' : 'securities'}</span>
@@ -414,7 +467,7 @@ export const PortfolioView = React.memo(function PortfolioView({
             className={`font-mono ${isRealizedBull ? 'text-bull' : 'text-bear'}`}
             style={{ fontSize: '1.65rem', fontWeight: 800, marginTop: '0.4rem' }}
           >
-            {realizedPnL >= 0 ? '+' : '-'}${Math.abs(realizedPnL).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {fmtSignedMoney(realizedPnL)}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.3rem' }}>
             <span>Win Rate: <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>{winRate.toFixed(1)}%</strong></span>
@@ -447,12 +500,29 @@ export const PortfolioView = React.memo(function PortfolioView({
                 Portfolio Equity Growth &amp; NAV Trajectory
               </h4>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '1px' }}>
-                Account performance trajectory anchored to $1,000.00 baseline
+                Account performance trajectory anchored to {fmtMoney(1000)} baseline
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', fontSize: '0.74rem' }}>
+            <button
+              type="button"
+              onClick={() => setShowSpyBenchmark((v) => !v)}
+              style={{
+                padding: '0.26rem 0.6rem',
+                borderRadius: '8px',
+                background: showSpyBenchmark ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-subtle)',
+                border: `1px solid ${showSpyBenchmark ? 'rgba(99, 102, 241, 0.45)' : 'var(--border-subtle)'}`,
+                color: showSpyBenchmark ? '#a5b4fc' : 'var(--text-muted)',
+                fontWeight: 700,
+                fontSize: '0.72rem',
+                cursor: 'pointer'
+              }}
+              title="Toggle S&P 500 (SPY) benchmark return curve"
+            >
+              {showSpyBenchmark ? '✓ vs SPY Benchmark' : '+ vs SPY Benchmark'}
+            </button>
             <div
               style={{
                 padding: '0.28rem 0.65rem',
@@ -465,7 +535,7 @@ export const PortfolioView = React.memo(function PortfolioView({
               }}
             >
               <span style={{ color: 'var(--text-muted)' }}>High-Water Mark:</span>
-              <strong className="font-mono text-bull">${Math.max(1000, totalValue).toFixed(2)}</strong>
+              <strong className="font-mono text-bull">{fmtMoney(Math.max(1000, totalValue))}</strong>
             </div>
             <div
               style={{
@@ -554,11 +624,11 @@ export const PortfolioView = React.memo(function PortfolioView({
                     userSelect: 'none'
                   }}
                 >
-                  <span>${maxVal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
+                  <span>{fmtMoney(maxVal, 0)}</span>
                   <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>
-                    ${midVal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    {fmtMoney(midVal, 0)}
                   </span>
-                  <span>${minVal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
+                  <span>{fmtMoney(minVal, 0)}</span>
                 </div>
 
                 {/* Plot Viewport (explicit height overrides global svg { height: auto }) */}
@@ -601,7 +671,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                         zIndex: 2
                       }}
                     >
-                      $1,000 Baseline
+                      {fmtMoney(1000, 0)} Baseline
                     </div>
                   )}
 
@@ -624,6 +694,28 @@ export const PortfolioView = React.memo(function PortfolioView({
                       </linearGradient>
                     </defs>
                     <path d={areaD} fill="url(#nav-grad)" />
+                    {showSpyBenchmark && coords.length >= 2 && (() => {
+                      const spyChgPct = Number(quotes?.SPY?.changePercent ?? 1.45);
+                      const spyEndVal = 1000 * (1 + spyChgPct / 100);
+                      const spyPath = coords
+                        .map((c, idx) => {
+                          const frac = idx / Math.max(1, coords.length - 1);
+                          const valAtPt = 1000 + (spyEndVal - 1000) * frac;
+                          const yPx = Math.max(padY, Math.min(height - padY, height - padY - ((valAtPt - minVal) / range) * plotH));
+                          return `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${yPx.toFixed(1)}`;
+                        })
+                        .join(' ');
+                      return (
+                        <path
+                          d={spyPath}
+                          fill="none"
+                          stroke="#818cf8"
+                          strokeWidth="1.8"
+                          strokeDasharray="5 4"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      );
+                    })()}
                     <path
                       d={pathD}
                       fill="none"
@@ -641,7 +733,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                     return (
                       <div
                         key={i}
-                        title={`${c.label}: $${c.val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                        title={`${c.label}: ${fmtMoney(c.val)}`}
                         style={{
                           position: 'absolute',
                           left: `${c.xPct}%`,
@@ -711,7 +803,7 @@ export const PortfolioView = React.memo(function PortfolioView({
             {allocationSlices.map((slice) => (
               <div
                 key={slice.label}
-                title={`${slice.label}: $${slice.value.toFixed(2)} (${slice.pct.toFixed(1)}%)`}
+                title={`${slice.label}: ${fmtMoney(slice.value)} (${slice.pct.toFixed(1)}%)`}
                 style={{ width: `${Math.max(1.5, slice.pct)}%`, background: slice.color, height: '100%' }}
               />
             ))}
@@ -745,6 +837,14 @@ export const PortfolioView = React.memo(function PortfolioView({
         const estVol = parseFloat((Math.max(1.2, equityShare * 0.19)).toFixed(1));
         const annRet = netGrowthPercent * 1.5;
         const estSharpe = estVol > 0 ? parseFloat(((annRet - 4.0) / estVol).toFixed(2)) : 0;
+        const thresholdStr = String(workstationPrefs.riskWarningThreshold || '15%');
+        const thresholdPct = thresholdStr === 'strict' ? 5 : parseFloat(thresholdStr) || 15;
+        const maxPosPct = dynamicHoldings.reduce((maxP, h) => {
+          const w = totalValue > 0 ? (h.currentVal / totalValue) * 100 : 0;
+          return Math.max(maxP, w);
+        }, 0);
+        const isConcentrationWarning = maxPosPct > thresholdPct;
+        const isDrawdownWarning = Math.abs(maxDdPct) > thresholdPct;
 
         return (
           <div className="glass-card" style={{ padding: '0.95rem 1.2rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -752,8 +852,39 @@ export const PortfolioView = React.memo(function PortfolioView({
               <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Institutional Risk Telemetry &amp; Geographic Split
               </span>
-              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Live Weighted Exposure Metrics</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                Risk Guard Threshold: <strong className="font-mono">{thresholdPct}%</strong>
+              </span>
             </div>
+
+            {workstationPrefs.volatilityAlertBanners !== false && (isConcentrationWarning || isDrawdownWarning) && (
+              <div
+                style={{
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: '8px',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.38)',
+                  color: 'var(--warning-amber)',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.4rem'
+                }}
+              >
+                <span>
+                  Risk Threshold Alert ({thresholdPct}% limit):{' '}
+                  {isConcentrationWarning
+                    ? `Largest single holding weight is ${maxPosPct.toFixed(1)}% of portfolio.`
+                    : `Drawdown reached ${maxDdPct.toFixed(2)}%.`}
+                </span>
+                <span className="font-mono" style={{ fontSize: '0.68rem', opacity: 0.9 }}>
+                  SAFE ZONE MONITOR
+                </span>
+              </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
               <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
@@ -784,6 +915,152 @@ export const PortfolioView = React.memo(function PortfolioView({
                 );
               })}
             </div>
+          </div>
+        );
+      })()}
+
+      {/* FIFO Tax-Lot Realized/Unrealized Schedule (STCG vs LTCG) & Projected Dividend Tracker */}
+      {(() => {
+        const DIVIDEND_YIELD_DEFAULTS = {
+          AAPL: 0.45, MSFT: 0.72, NVDA: 0.03, GOOGL: 0.48, META: 0.35, AMZN: 0,
+          SPY: 1.24, QQQ: 0.58, JPM: 2.25, V: 0.76, JNJ: 3.12, KO: 2.95, PG: 2.41,
+          'RELIANCE.NS': 0.38, 'TCS.NS': 1.48, 'HDFCBANK.NS': 1.15, 'INFY.NS': 2.25, 'ITC.NS': 3.35
+        };
+
+        // Reconstruct open & realized FIFO lots chronologically from transactions
+        const nowMs = Date.now();
+        const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+        const fifoQueues = new Map();
+        const fifoMatches = [];
+        let stcgRealized = 0;
+        let ltcgRealized = 0;
+
+        [...(allTransactions || [])].reverse().forEach((tx) => {
+          const sym = String(tx.symbol || '').toUpperCase();
+          const qty = Number(tx.shares || 0);
+          const px = Number(tx.price || 0);
+          const tsMs = tx.timestamp ? new Date(tx.timestamp).getTime() : nowMs;
+          if (!sym || qty <= 0) return;
+
+          if (tx.type === 'BUY') {
+            if (!fifoQueues.has(sym)) fifoQueues.set(sym, []);
+            fifoQueues.get(sym).push({ remaining: qty, buyPrice: px, buyTs: tsMs });
+          } else if (tx.type === 'SELL') {
+            let toMatch = qty;
+            const queue = fifoQueues.get(sym) || [];
+            while (toMatch > 1e-6 && queue.length > 0) {
+              const lot = queue[0];
+              const used = Math.min(lot.remaining, toMatch);
+              const gain = used * (px - lot.buyPrice);
+              const holdDays = Math.max(0, Math.round((tsMs - lot.buyTs) / (24 * 60 * 60 * 1000)));
+              const term = tsMs - lot.buyTs >= ONE_YEAR_MS ? 'LTCG' : 'STCG';
+              if (term === 'LTCG') ltcgRealized += gain;
+              else stcgRealized += gain;
+              fifoMatches.push({ id: `${tx.id}-${fifoMatches.length}`, symbol: sym, shares: used, buyPrice: lot.buyPrice, sellPrice: px, gain, term, holdDays });
+              lot.remaining -= used;
+              toMatch -= used;
+              if (lot.remaining <= 1e-6) queue.shift();
+            }
+          }
+        });
+
+        let annualDividendUsd = 0;
+        const holdingDividendRows = dynamicHoldings.map((h) => {
+          const liveQ = quotes[h.symbol];
+          const rawDiv = liveQ?.dividendYield ?? DIVIDEND_YIELD_DEFAULTS[String(h.symbol || '').toUpperCase()] ?? 0.6;
+          const divYieldPct = parseFloat(String(rawDiv).replace(/[^0-9.-]/g, '')) || 0;
+          const annualIncome = (h.currentVal * divYieldPct) / 100;
+          annualDividendUsd += annualIncome;
+          const openLots = fifoQueues.get(String(h.symbol || '').toUpperCase()) || [];
+          const earliestBuyTs = openLots[0]?.buyTs || nowMs;
+          const holdDays = Math.max(0, Math.round((nowMs - earliestBuyTs) / (24 * 60 * 60 * 1000)));
+          const taxClass = nowMs - earliestBuyTs >= ONE_YEAR_MS ? 'LTCG' : 'STCG';
+          return { symbol: h.symbol, divYieldPct, annualIncome, holdDays, taxClass, unrealized: h.pnl };
+        });
+
+        const avgYieldPct = currentHoldingsValue > 0 ? (annualDividendUsd / currentHoldingsValue) * 100 : 0;
+
+        return (
+          <div className="glass-card" style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  FIFO Tax-Lot Ledger (STCG / LTCG) &amp; Dividend Income Tracker
+                </h4>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  First-In First-Out holding period tax split (&lt;365d Short-Term vs ≥365d Long-Term) &amp; projected annual dividend cashflow
+                </span>
+              </div>
+              <span className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', fontWeight: 700 }}>
+                Yield: {avgYieldPct.toFixed(2)}% • {fmtMoney(annualDividendUsd)}/yr
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.65rem' }}>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Realized STCG (&lt;365d)</div>
+                <div className={`font-mono ${stcgRealized >= 0 ? 'text-bull' : 'text-bear'}`} style={{ fontSize: '1.05rem', fontWeight: 800, marginTop: '2px' }}>
+                  {fmtSignedMoney(stcgRealized)}
+                </div>
+              </div>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Realized LTCG (≥365d)</div>
+                <div className={`font-mono ${ltcgRealized >= 0 ? 'text-bull' : 'text-bear'}`} style={{ fontSize: '1.05rem', fontWeight: 800, marginTop: '2px' }}>
+                  {fmtSignedMoney(ltcgRealized)}
+                </div>
+              </div>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Est. Annual Dividends</div>
+                <div className="font-mono text-bull" style={{ fontSize: '1.05rem', fontWeight: 800, marginTop: '2px' }}>
+                  {fmtMoney(annualDividendUsd)}
+                </div>
+              </div>
+              <div style={{ padding: '0.6rem 0.75rem', background: 'var(--bg-input)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Closed FIFO Tax Lots</div>
+                <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
+                  {fifoMatches.length} lots
+                </div>
+              </div>
+            </div>
+
+            {holdingDividendRows.length > 0 && (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="custom-table" style={{ fontSize: '0.75rem' }}>
+                  <thead>
+                    <tr>
+                      <th>Open Lot Symbol</th>
+                      <th>Tax Term</th>
+                      <th>Hold Age</th>
+                      <th style={{ textAlign: 'right' }}>Div Yield</th>
+                      <th style={{ textAlign: 'right' }}>Projected Annual Div</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {holdingDividendRows.map((row) => (
+                      <tr key={row.symbol}>
+                        <td className="font-mono" style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>{row.symbol}</td>
+                        <td>
+                          <span
+                            className="status-pill font-mono"
+                            style={{
+                              fontSize: '0.64rem',
+                              fontWeight: 700,
+                              background: row.taxClass === 'LTCG' ? 'var(--bull-green-bg)' : 'rgba(245, 158, 11, 0.14)',
+                              color: row.taxClass === 'LTCG' ? 'var(--bull-green)' : 'var(--warning-amber)'
+                            }}
+                          >
+                            {row.taxClass}
+                          </span>
+                        </td>
+                        <td className="font-mono" style={{ color: 'var(--text-secondary)' }}>{row.holdDays}d</td>
+                        <td className="font-mono" style={{ textAlign: 'right' }}>{row.divYieldPct.toFixed(2)}%</td>
+                        <td className="font-mono text-bull" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtMoney(row.annualIncome)}/yr</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         );
       })()}
@@ -881,7 +1158,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                         </td>
                         <td>
                           <span className="font-mono" style={{ fontWeight: 700, color: 'var(--warning-amber)' }}>
-                            ${Number(ord.targetPrice).toFixed(2)}
+                            {fmtMoney(ord.targetPrice)}
                           </span>
                           {gapPct !== null && (
                             <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: '0.4rem' }}>
@@ -891,7 +1168,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                         </td>
                         <td>
                           <span className="font-mono">
-                            {livePx ? `$${Number(livePx).toFixed(2)}` : '—'}
+                            {livePx ? fmtMoney(livePx) : '—'}
                           </span>
                         </td>
                         <td>
@@ -967,7 +1244,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                     borderColor: 'rgba(244, 63, 94, 0.9)'
                   }}
                 >
-                  {resetLoading ? 'Resetting...' : 'Confirm Reset $1,000'}
+                  {resetLoading ? 'Resetting...' : `Confirm Reset ${fmtMoney(1000, 0)}`}
                 </button>
                 <button
                   type="button"
@@ -985,10 +1262,10 @@ export const PortfolioView = React.memo(function PortfolioView({
                 className="btn btn-secondary"
                 onClick={() => setConfirmReset(true)}
                 style={{ fontSize: '0.78rem', padding: '0.38rem 0.72rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                title="Reset holdings, pending orders, and cash back to $1,000.00"
+                title={`Reset holdings, pending orders, and cash back to ${fmtMoney(1000)}`}
               >
                 <RotateCcw size={13} style={{ color: 'var(--warning-amber)' }} />
-                <span>Reset ($1,000)</span>
+                <span>Reset ({fmtMoney(1000, 0)})</span>
               </button>
             )}
 
@@ -1015,7 +1292,7 @@ export const PortfolioView = React.memo(function PortfolioView({
               {dynamicHoldings.length === 0 ? (
                 <tr>
                   <td colSpan="7" style={{ textAlign: 'center', padding: '2.25rem', color: 'var(--text-muted)' }}>
-                    No stock holdings yet. Use <strong>+ Execute Trade</strong> to buy whole or fractional shares ($ or share amount) with your $1,000 starting paper balance.
+                    No stock holdings yet. Use <strong>+ Execute Trade</strong> to buy whole or fractional shares ({currPrefix} or share amount) with your {fmtMoney(1000, 0)} starting paper balance.
                   </td>
                 </tr>
               ) : (
@@ -1048,16 +1325,16 @@ export const PortfolioView = React.memo(function PortfolioView({
                         <span className="font-mono">{formatSharesQty(h.shares)}</span>
                       </td>
                       <td>
-                        <span className="font-mono">${Number(h.averagePrice).toFixed(2)}</span>
+                        <span className="font-mono">{fmtMoney(h.averagePrice)}</span>
                       </td>
                       <td>
                         <span className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                          ${Number(h.livePrice).toFixed(2)}
+                          {fmtMoney(h.livePrice)}
                         </span>
                       </td>
                       <td>
                         <span className="font-mono" style={{ fontWeight: 600 }}>
-                          ${h.currentVal.toFixed(2)}
+                          {fmtMoney(h.currentVal)}
                         </span>
                       </td>
                       <td>
@@ -1066,7 +1343,7 @@ export const PortfolioView = React.memo(function PortfolioView({
                           style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontWeight: 600 }}
                         >
                           {isBull ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                          {h.pnl >= 0 ? '+' : '-'}${Math.abs(h.pnl).toFixed(2)} ({h.pnlPercent.toFixed(2)}%)
+                          {fmtSignedMoney(h.pnl)} ({h.pnlPercent.toFixed(2)}%)
                         </span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
@@ -1155,26 +1432,39 @@ export const PortfolioView = React.memo(function PortfolioView({
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.35rem',
-                  background: 'rgba(6, 182, 212, 0.12)',
-                  border: '1px solid rgba(6, 182, 212, 0.35)',
-                  color: 'var(--accent-cyan)'
+                  background: preferredExportFmt === 'csv' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(6, 182, 212, 0.12)',
+                  border: preferredExportFmt === 'csv' ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(6, 182, 212, 0.35)',
+                  color: preferredExportFmt === 'csv' ? 'var(--bull-green)' : 'var(--accent-cyan)'
                 }}
                 title="Download Account Ledger as CSV spreadsheet"
               >
-                <FileSpreadsheet size={13} /> Export CSV
+                <FileSpreadsheet size={13} /> Export CSV{preferredExportFmt === 'csv' ? ' (Default)' : ''}
               </button>
+
+              {preferredExportFmt === 'doc' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleExportDoc}
+                  style={{
+                    fontSize: '0.75rem',
+                    padding: '0.32rem 0.7rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                    color: 'var(--bull-green)'
+                  }}
+                  title="Download Account Statement as Word (.doc) document"
+                >
+                  <FileDown size={13} /> Export DOC (Default)
+                </button>
+              )}
 
               <button
                 className="btn btn-secondary"
-                onClick={() => {
-                  downloadStatementPdf(allTransactions, {
-                    user,
-                    traderProfile,
-                    portfolio: safePortfolio,
-                    currency: activeCurrency,
-                    fxRate: activeFxRate
-                  });
-                }}
+                onClick={handlePreferredExport}
                 style={{
                   fontSize: '0.75rem',
                   padding: '0.32rem 0.7rem',
@@ -1185,9 +1475,9 @@ export const PortfolioView = React.memo(function PortfolioView({
                   border: '1px solid rgba(16, 185, 129, 0.35)',
                   color: 'var(--bull-green)'
                 }}
-                title="Download Full Institutional Account Statement (PDF)"
+                title={`Download Institutional Account Statement (Preferred: ${preferredExportFmt.toUpperCase()})`}
               >
-                <FileDown size={13} /> Export Statement (PDF)
+                <FileDown size={13} /> Export Statement ({preferredExportFmt.toUpperCase()})
               </button>
             </div>
           </div>
@@ -1257,17 +1547,17 @@ export const PortfolioView = React.memo(function PortfolioView({
                         <span className="font-mono">{isDeposit ? '—' : formatSharesQty(tx.shares)}</span>
                       </td>
                       <td>
-                        <span className="font-mono">${Number(tx.price).toFixed(2)}</span>
+                        <span className="font-mono">{fmtMoney(tx.price)}</span>
                       </td>
                       <td>
                         <span className="font-mono" style={{ fontWeight: 600 }}>
-                          ${((Number(tx.shares) || 1) * Number(tx.price)).toFixed(2)}
+                          {fmtMoney((Number(tx.shares) || 1) * Number(tx.price))}
                         </span>
                       </td>
                       <td>
                         {hasRealized ? (
                           <span className={`font-mono ${Number(tx.realizedPnL) >= 0 ? 'text-bull' : 'text-bear'}`} style={{ fontWeight: 700, fontSize: '0.8rem' }}>
-                            {Number(tx.realizedPnL) >= 0 ? '+' : '-'}${Math.abs(Number(tx.realizedPnL)).toFixed(2)}
+                            {fmtSignedMoney(tx.realizedPnL)}
                           </span>
                         ) : (
                           <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>—</span>

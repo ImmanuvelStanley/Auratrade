@@ -14,9 +14,12 @@ import {
   RotateCcw,
   Sparkles,
   History,
-  X
+  X,
+  Zap
 } from 'lucide-react';
 import { useSocketQuote } from '../context/SocketContext';
+import { useAuth } from '../context/AuthContext';
+import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { CountryFlag } from './CountryFlag';
 import { ModernDatePicker } from './ModernDatePicker';
 import { defaultAllCompanies } from '../data/defaultAllCompanies';
@@ -79,6 +82,8 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
   onOpenTradeModal,
   onOpenDeepRecord
 }) {
+  const { user } = useAuth();
+  const workstationPrefs = useWorkstationPrefs(user?.id);
   const socketQuote = useSocketQuote(symbol);
   const [fallbackQuote, setFallbackQuote] = useState(null);
   const [pulseClass, setPulseClass] = useState('');
@@ -114,7 +119,11 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
     if (!quote?.price) return;
     if (prevPriceRef.current !== undefined && prevPriceRef.current !== quote.price) {
       const isUp = quote.price > prevPriceRef.current;
-      setPulseClass(isUp ? 'tick-pulse-up' : 'tick-pulse-down');
+      if (workstationPrefs.priceFlashes !== false) {
+        setPulseClass(isUp ? 'tick-pulse-up' : 'tick-pulse-down');
+      } else {
+        setPulseClass('');
+      }
       setTickDirection(isUp ? 'up' : 'down');
       setLastTickTime(Date.now());
 
@@ -125,7 +134,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
       return () => clearTimeout(timer);
     }
     prevPriceRef.current = quote.price;
-  }, [quote?.price]);
+  }, [quote?.price, workstationPrefs.priceFlashes]);
 
   // Close calendar drawer on Escape key
   useEffect(() => {
@@ -375,6 +384,21 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                 {isBull ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
                 {activeChange >= 0 ? '+' : ''}{activeChange.toFixed(2)} ({activeChangePct >= 0 ? '+' : ''}{activeChangePct.toFixed(2)}%)
               </span>
+              {workstationPrefs.volatilityAlertBanners !== false && Math.abs(activeChangePct) >= 3.0 && (
+                <span
+                  className="status-pill font-mono"
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    background: 'rgba(245, 158, 11, 0.16)',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    color: 'var(--warning-amber)'
+                  }}
+                  title="High intraday session price volatility detected (>= 3.0% move)"
+                >
+                  <Zap size={10} style={{ display: 'inline', marginRight: '3px', verticalAlign: '-1px' }} />HIGH VOLATILITY
+                </span>
+              )}
             </div>
 
             {/* Session Meta & Calendar Trigger */}

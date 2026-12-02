@@ -197,6 +197,16 @@ export function TradeModal({
   const isSafeZoneBreach = orderType === 'BUY' && totalCost > safeTradingPower && totalCost <= userCash;
   const [allowReserveBreach, setAllowReserveBreach] = useState(false);
   const [showDepositModal, setShowDepositModal] = useState(false);
+  const [confirmOrdersGuard, setConfirmOrdersGuard] = useState(() => initPrefs.confirmOrders !== false);
+  useEffect(() => {
+    const onPrefs = (e) => {
+      if (e.detail?.confirmOrders !== undefined) {
+        setConfirmOrdersGuard(e.detail.confirmOrders !== false);
+      }
+    };
+    window.addEventListener('workstation_prefs_changed', onPrefs);
+    return () => window.removeEventListener('workstation_prefs_changed', onPrefs);
+  }, []);
   const isPos = liveQuote?.change !== undefined ? liveQuote.change >= 0 : true;
 
   const handleStepShares = (delta) => {
@@ -245,12 +255,12 @@ export function TradeModal({
     }
 
     if (orderType === 'BUY' && totalCost > userCash) {
-      setError(`Insufficient cash. Required: $${totalCost.toFixed(2)}, Available: $${userCash.toFixed(2)}`);
+      setError(`Insufficient cash. Required: ${currSym}${totalCost.toFixed(2)}, Available: $${userCash.toFixed(2)} USD`);
       return;
     }
 
     if (orderType === 'BUY' && totalCost > safeTradingPower && !allowReserveBreach) {
-      setError(`Safe Zone Protection: This order leaves $${(userCash - totalCost).toFixed(2)}, which breaches your required safe reserve of $${minBalance.toFixed(2)}. Max safe purchase: $${safeTradingPower.toFixed(2)}. Check 'Authorize Safe Zone Breach' below to proceed.`);
+      setError(`Safe Zone Protection: This order (${currSym}${totalCost.toFixed(2)}) leaves $${(userCash - totalCost).toFixed(2)} USD, which breaches your required safe reserve of $${minBalance.toFixed(2)} USD. Max safe purchase: $${safeTradingPower.toFixed(2)} USD. Check 'Authorize Safe Zone Breach' below to proceed.`);
       return;
     }
 
@@ -1643,7 +1653,7 @@ export function TradeModal({
                     color: orderType === 'BUY' ? 'var(--bull-green)' : 'var(--accent-cyan)'
                   }}
                 >
-                  ${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {currSym}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -1667,7 +1677,7 @@ export function TradeModal({
                   <ShieldCheck size={16} /> Safe Zone Protection Active
                 </div>
                 <div style={{ lineHeight: 1.5 }}>
-                  This trade of <strong>${totalCost.toFixed(2)}</strong> leaves <strong>${(userCash - totalCost).toFixed(2)}</strong>, which drops below your configured minimum safe reserve of <strong>${minBalance.toFixed(2)}</strong>.
+                  This trade of <strong>{currSym}{totalCost.toFixed(2)}</strong> leaves <strong>${(userCash - totalCost).toFixed(2)} USD</strong>, which drops below your configured minimum safe reserve of <strong>${minBalance.toFixed(2)} USD</strong>.
                 </div>
                 <label
                   style={{
@@ -1732,7 +1742,11 @@ export function TradeModal({
               ) : (
                 <>
                   <span>
-                    {orderKind !== 'MARKET' ? `Queue ${orderType} ${orderKind.replace('_', ' ')}` : `Confirm ${orderType}`} {formatSharesQty(numShares)} {symbol} • {currSym}{(totalCost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {orderKind !== 'MARKET'
+                      ? `Queue ${orderType} ${orderKind.replace('_', ' ')}`
+                      : confirmOrdersGuard
+                        ? `Confirm ${orderType}`
+                        : `Instant ${orderType}`} {formatSharesQty(numShares)} {symbol} • {currSym}{(totalCost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                   <ArrowRight size={18} />
                 </>

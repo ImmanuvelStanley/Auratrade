@@ -2024,6 +2024,16 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [savedPresetExists, setSavedPresetExists] = useState(() => {
     try { return Boolean(localStorage.getItem('auratrade_screener_saved_preset')); } catch (e) { return false; }
   });
+  const [namedPresets, setNamedPresets] = useState(() => {
+    try {
+      const raw = localStorage.getItem('auratrade_screener_named_presets');
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [showPresetNameInput, setShowPresetNameInput] = useState(false);
+  const [presetNameDraft, setPresetNameDraft] = useState('');
   const [screenerToast, setScreenerToast] = useState('');
 
   // Compare Mode State
@@ -2342,6 +2352,46 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       setScreenerToast('Saved screener preset loaded.');
       setTimeout(() => setScreenerToast(''), 2500);
     } catch (e) {}
+  }, []);
+
+  const handleSaveNamedPreset = useCallback((customName) => {
+    const clean = String(customName || '').trim().slice(0, 28);
+    if (!clean) return;
+    const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice };
+    setNamedPresets((prev) => {
+      const next = [payload, ...prev.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
+    setPresetNameDraft('');
+    setShowPresetNameInput(false);
+    setScreenerToast(`Saved preset "${clean}".`);
+    setTimeout(() => setScreenerToast(''), 2500);
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice]);
+
+  const handleApplyNamedPreset = useCallback((p) => {
+    if (!p) return;
+    if (p.selectedRegion) setSelectedRegion(p.selectedRegion);
+    if (p.selectedTier) setSelectedTier(p.selectedTier);
+    if (p.selectedSector) setSelectedSector(p.selectedSector);
+    if (p.activePreset) setActivePreset(p.activePreset);
+    if (p.sortBy) setSortBy(p.sortBy);
+    if (p.sortOrder) setSortOrder(p.sortOrder);
+    setMaxPe(p.maxPe ?? '');
+    setMinDiv(p.minDiv ?? '');
+    setMinPrice(p.minPrice ?? '');
+    setMaxPrice(p.maxPrice ?? '');
+    if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice) setShowNumericFilters(true);
+    setScreenerToast(`Applied "${p.name}".`);
+    setTimeout(() => setScreenerToast(''), 2200);
+  }, []);
+
+  const handleDeleteNamedPreset = useCallback((presetId) => {
+    setNamedPresets((prev) => {
+      const next = prev.filter((p) => p.id !== presetId);
+      try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
   }, []);
 
   const handleExportScreenerCsv = useCallback(() => {
@@ -2902,6 +2952,58 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 Load Saved Preset
               </button>
             )}
+            {showPresetNameInput ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSaveNamedPreset(presetNameDraft);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+              >
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="Preset name..."
+                  value={presetNameDraft}
+                  onChange={(e) => setPresetNameDraft(e.target.value)}
+                  style={{ height: '26px', width: '115px', fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}
+                  autoFocus
+                />
+                <button type="submit" className="btn btn-primary" style={{ fontSize: '0.7rem', padding: '0.22rem 0.5rem' }}>Add</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowPresetNameInput(false)} style={{ fontSize: '0.7rem', padding: '0.22rem 0.4rem' }}>×</button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem' }}
+                onClick={() => setShowPresetNameInput(true)}
+                title="Create a named multi-preset screen"
+              >
+                + New Screen
+              </button>
+            )}
+            {namedPresets.map((np) => (
+              <div key={np.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.71rem', padding: '0.25rem 0.52rem', color: 'var(--accent-cyan)' }}
+                  onClick={() => handleApplyNamedPreset(np)}
+                >
+                  {np.name}
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  style={{ padding: '0.15rem', fontSize: '0.68rem', color: 'var(--bear-red)' }}
+                  onClick={() => handleDeleteNamedPreset(np.id)}
+                  title={`Remove "${np.name}"`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
             {screenerToast && (
               <span style={{ fontSize: '0.72rem', color: 'var(--bull-green)', fontWeight: 600 }}>{screenerToast}</span>
             )}

@@ -53,10 +53,12 @@ const PortfolioSchema = new mongoose.Schema({
   }]
 }, { timestamps: true });
 
-// Watchlist Schema
+// Watchlist Schema (supports both flat symbols list and named groups)
 const WatchlistSchema = new mongoose.Schema({
   userId: { type: String, required: true, unique: true, index: true },
-  symbols: [{ type: String }]
+  symbols: [{ type: String }],
+  activeList: { type: String, default: 'Core Watchlist' },
+  lists: { type: mongoose.Schema.Types.Mixed, default: {} }
 }, { timestamps: true });
 
 // Alert Schema
@@ -68,6 +70,9 @@ const AlertSchema = new mongoose.Schema({
   condition: { type: String, default: 'ABOVE' }, // ABOVE | BELOW | PCT_CHANGE
   status: { type: String, default: 'ACTIVE' }, // ACTIVE | TRIGGERED | DISABLED
   cooldownMinutes: { type: Number, default: 30 },
+  webhookUrl: { type: String, default: '' },
+  notifyEmail: { type: Boolean, default: false },
+  userEmail: { type: String, default: '' },
   lastTriggeredAt: { type: String, default: null },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { timestamps: true });
@@ -86,17 +91,38 @@ const NotificationSchema = new mongoose.Schema({
   }]
 }, { timestamps: true });
 
+// Security Audit Event Schema
+const SecurityEventSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true, index: true },
+  userId: { type: String, required: true, index: true },
+  eventType: { type: String, required: true },
+  summary: { type: String, default: '' },
+  ip: { type: String, default: '' },
+  userAgent: { type: String, default: '' },
+  createdAt: { type: String, default: () => new Date().toISOString() }
+}, { timestamps: true });
+
+// App Config Schema (for MarketFeedConfig and runtime settings)
+const AppConfigSchema = new mongoose.Schema({
+  key: { type: String, required: true, unique: true, index: true },
+  value: { type: mongoose.Schema.Types.Mixed, default: {} }
+}, { timestamps: true });
+
 // Register models safely
 const User = mongoose.models.User || mongoose.model('User', UserSchema);
 const Portfolio = mongoose.models.Portfolio || mongoose.model('Portfolio', PortfolioSchema);
 const Watchlist = mongoose.models.Watchlist || mongoose.model('Watchlist', WatchlistSchema);
 const Alert = mongoose.models.Alert || mongoose.model('Alert', AlertSchema);
 const Notification = mongoose.models.Notification || mongoose.model('Notification', NotificationSchema);
+const SecurityEvent = mongoose.models.SecurityEvent || mongoose.model('SecurityEvent', SecurityEventSchema);
+const AppConfig = mongoose.models.AppConfig || mongoose.model('AppConfig', AppConfigSchema);
 
 module.exports = {
   User,
   Portfolio,
   Watchlist,
   Alert,
-  Notification
+  Notification,
+  SecurityEvent,
+  AppConfig
 };

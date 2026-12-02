@@ -579,7 +579,7 @@ export function WatchlistCompanyChooserModal({
                       {/* Price & Change Pill */}
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', flexShrink: 0 }}>
                         <span className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                          {getCurrencyPrefix(quote?.currency || comp.currency, comp.symbol)}{price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {getCurrencyPrefix(live?.currency || c.currency, c.symbol)}{price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                         <span
                           className={`quote-change-pill ${isBull ? 'bull' : 'bear'}`}

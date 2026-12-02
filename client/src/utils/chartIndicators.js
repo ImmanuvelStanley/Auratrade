@@ -81,3 +81,87 @@ export function computeMACD(candles = [], fast = 12, slow = 26, signalPeriod = 9
     };
   });
 }
+
+export function computeVWAP(candles = []) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  let cumPV = 0;
+  let cumVol = 0;
+  return candles.map((c) => {
+    const high = Number(c?.high || c?.close || 0);
+    const low = Number(c?.low || c?.close || 0);
+    const close = Number(c?.close || 0);
+    const vol = Math.max(1, Number(c?.volume || 10000));
+    const typical = (high + low + close) / 3;
+    cumPV += typical * vol;
+    cumVol += vol;
+    return cumVol > 0 ? cumPV / cumVol : close;
+  });
+}
+
+export function computeATR(candles = [], period = 14) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const trs = candles.map((c, idx) => {
+    const high = Number(c?.high || c?.close || 0);
+    const low = Number(c?.low || c?.close || 0);
+    if (idx === 0) return Math.max(0.0001, high - low);
+    const prevClose = Number(candles[idx - 1]?.close || c?.open || low);
+    return Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
+  });
+
+  const atr = new Array(candles.length).fill(trs[0] || 0);
+  let sum = 0;
+  for (let i = 0; i < trs.length; i++) {
+    if (i < period) {
+      sum += trs[i];
+      atr[i] = sum / (i + 1);
+    } else {
+      atr[i] = (atr[i - 1] * (period - 1) + trs[i]) / period;
+    }
+  }
+  return atr;
+}
+
+export function computeSupertrend(candles = [], period = 10, mult = 3) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const atr = computeATR(candles, period);
+  const out = [];
+  let prevFinalUpper = 0;
+  let prevFinalLower = 0;
+  let prevTrend = 1; // 1 = bullish, -1 = bearish
+
+  candles.forEach((c, idx) => {
+    const high = Number(c?.high || c?.close || 0);
+    const low = Number(c?.low || c?.close || 0);
+    const close = Number(c?.close || 0);
+    const hl2 = (high + low) / 2;
+    const band = mult * (atr[idx] || 0);
+    const basicUpper = hl2 + band;
+    const basicLower = Math.max(0.01, hl2 - band);
+
+    if (idx === 0) {
+      prevFinalUpper = basicUpper;
+      prevFinalLower = basicLower;
+      prevTrend = 1;
+      out.push({ value: basicLower, trend: 1 });
+      return;
+    }
+
+    const prevClose = Number(candles[idx - 1]?.close || close);
+    const finalUpper = basicUpper < prevFinalUpper || prevClose > prevFinalUpper ? basicUpper : prevFinalUpper;
+    const finalLower = basicLower > prevFinalLower || prevClose < prevFinalLower ? basicLower : prevFinalLower;
+
+    let trend = prevTrend;
+    if (trend === 1 && close < finalLower) trend = -1;
+    else if (trend === -1 && close > finalUpper) trend = 1;
+
+    prevFinalUpper = finalUpper;
+    prevFinalLower = finalLower;
+    prevTrend = trend;
+    out.push({
+      value: trend === 1 ? finalLower : finalUpper,
+      trend
+    });
+  });
+
+  return out;
+}

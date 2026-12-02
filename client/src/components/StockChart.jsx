@@ -23,13 +23,19 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  Download
+  Download,
+  Maximize2,
+  Minimize2,
+  Pencil
 } from 'lucide-react';
 import {
   computeEMA,
   computeBollingerBands,
   computeRSI,
-  computeMACD
+  computeMACD,
+  computeVWAP,
+  computeATR,
+  computeSupertrend
 } from '../utils/chartIndicators';
 import { MultiYearPatternAnalysisCard } from './MultiYearPatternAnalysisCard';
 import { CountryFlag } from './CountryFlag';
@@ -431,6 +437,7 @@ export const StockChart = React.memo(function StockChart({
 
   const [range, setRange] = useState(() => readWorkstationPrefs()?.defaultChartInterval || '1D');
   const [chartType, setChartType] = useState(() => mapChartTypePref(readWorkstationPrefs()?.defaultChartType)); // 'area' | 'candle'
+  const [showWatermark, setShowWatermark] = useState(() => readWorkstationPrefs()?.showChartWatermarks !== false);
   const liveQuoteRef = useRef(liveQuote);
   liveQuoteRef.current = liveQuote;
 
@@ -496,6 +503,9 @@ export const StockChart = React.memo(function StockChart({
       if (e.detail?.defaultChartType) {
         setChartType(mapChartTypePref(e.detail.defaultChartType));
       }
+      if (e.detail?.showChartWatermarks !== undefined) {
+        setShowWatermark(e.detail.showChartWatermarks !== false);
+      }
       if (e.detail?.defaultTechnicalIndicator) {
         const ind = e.detail.defaultTechnicalIndicator;
         setIndicators((prev) => ({
@@ -518,20 +528,40 @@ export const StockChart = React.memo(function StockChart({
     return analyzeHistoricalPattern(candles, range, symbol);
   }, [candles, range, symbol]);
 
-  // Technical Overlays & Oscillators + Benchmark Compare State
+  // Technical Overlays & Oscillators + Pro Tools State
   const [indicators, setIndicators] = useState(() => {
     const def = readWorkstationPrefs()?.defaultTechnicalIndicator || 'rsi';
     return {
       ema20: def === 'ema',
       ema50: def === 'ema',
       bb: def === 'bollinger',
+      vwap: false,
+      supertrend: false,
       volume: true,
       rsi: def === 'rsi',
-      macd: def === 'macd'
+      macd: def === 'macd',
+      atr: false
     };
   });
+  const [isLogScale, setIsLogScale] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isDrawingTrendline, setIsDrawingTrendline] = useState(false);
+  const [pendingTrendPoint, setPendingTrendPoint] = useState(null);
+  const [trendlines, setTrendlines] = useState([]);
   const [compareSymbol, setCompareSymbol] = useState('');
   const [compareSeries, setCompareSeries] = useState(null);
+
+  useEffect(() => {
+    setTrendlines([]);
+    setPendingTrendPoint(null);
+  }, [symbol, range]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onEsc = (e) => { if (e.key === 'Escape') setIsFullscreen(false); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [isFullscreen]);
 
   useEffect(() => {
     if (!compareSymbol) {
@@ -839,10 +869,18 @@ export const StockChart = React.memo(function StockChart({
 
     // Add 4% breathing buffer
     const rangeSpan = maxPrice - minPrice || 1;
-    minPrice -= rangeSpan * 0.04;
+    minPrice = Math.max(0.0001, minPrice - rangeSpan * 0.04);
     maxPrice += rangeSpan * 0.04;
 
-    const getY = (val) => padding.top + chartH - ((val - minPrice) / (maxPrice - minPrice)) * chartH;
+    const useLog = isLogScale && minPrice > 0 && maxPrice > minPrice;
+    const logMin = useLog ? Math.log(minPrice) : 0;
+    const logMax = useLog ? Math.log(maxPrice) : 1;
+    const getY = (val) => {
+      if (useLog && val > 0) {
+        return padding.top + chartH - ((Math.log(val) - logMin) / (logMax - logMin || 1)) * chartH;
+      }
+      return padding.top + chartH - ((val - minPrice) / (maxPrice - minPrice)) * chartH;
+    };
     const getX = (idx) => padding.left + plotInsetX + (idx / Math.max(1, visibleCandles.length - 1)) * plotW;
 
     // Save bounds ref for pixel-perfect zero-lag crosshair calculations
@@ -882,6 +920,21 @@ export const StockChart = React.memo(function StockChart({
       ctx.restore();
     }
 
+    // Draw optional subtle chart watermark behind grid & candles
+    if (showWatermark) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const wmSize = Math.max(22, Math.min(54, Math.floor(chartW * 0.085)));
+      ctx.font = `800 ${wmSize}px "IBM Plex Mono", sans-serif`;
+      ctx.fillStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.045)' : 'rgba(255, 255, 255, 0.04)';
+      ctx.fillText(String(symbol || '').toUpperCase(), padding.left + chartW / 2, padding.top + chartH * 0.44);
+      ctx.font = '700 11px "IBM Plex Mono", sans-serif';
+      ctx.fillStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.fillText(`AURATRADE • ${range} DESK`, padding.left + chartW / 2, padding.top + chartH * 0.44 + wmSize * 0.65);
+      ctx.restore();
+    }
+
     // Draw Grid Lines & Price Axis
     ctx.strokeStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.06)';
     ctx.lineWidth = 1;
@@ -892,7 +945,10 @@ export const StockChart = React.memo(function StockChart({
     ctx.textAlign = 'left';
 
     for (let i = 0; i <= gridSteps; i++) {
-      const p = minPrice + (i / gridSteps) * (maxPrice - minPrice);
+      const frac = i / gridSteps;
+      const p = useLog
+        ? Math.exp(logMin + frac * (logMax - logMin))
+        : minPrice + frac * (maxPrice - minPrice);
       const y = getY(p);
 
       ctx.beginPath();
@@ -1105,6 +1161,78 @@ export const StockChart = React.memo(function StockChart({
       }
     }
 
+    // VWAP & Supertrend Pro Overlays
+    if ((indicators.vwap || indicators.supertrend) && candles.length >= 2) {
+      const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
+      if (indicators.vwap) {
+        const vwapSlice = computeVWAP(candles).slice(startIdx, startIdx + visibleCandles.length);
+        ctx.save();
+        ctx.setLineDash([5, 3]);
+        ctx.strokeStyle = '#eab308';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        vwapSlice.forEach((val, i) => {
+          const x = getX(i);
+          const y = getY(val);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (indicators.supertrend) {
+        const stSlice = computeSupertrend(candles, 10, 3).slice(startIdx, startIdx + visibleCandles.length);
+        ctx.save();
+        ctx.lineWidth = 2;
+        for (let i = 1; i < stSlice.length; i++) {
+          const prevSt = stSlice[i - 1];
+          const currSt = stSlice[i];
+          if (!prevSt || !currSt) continue;
+          ctx.strokeStyle = currSt.trend === 1 ? '#10b981' : '#f43f5e';
+          ctx.beginPath();
+          ctx.moveTo(getX(i - 1), getY(prevSt.value));
+          ctx.lineTo(getX(i), getY(currSt.value));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Interactive User-Drawn Trendlines
+    if ((trendlines.length > 0 || pendingTrendPoint) && visibleCandles.length >= 2) {
+      const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
+      const toVisibleX = (globalBarIdx) => getX(globalBarIdx - startIdx);
+      ctx.save();
+      trendlines.forEach((line) => {
+        const x1 = toVisibleX(line.i1);
+        const y1 = getY(line.p1);
+        const x2 = toVisibleX(line.i2);
+        const y2 = getY(line.p2);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        [{ x: x1, y: y1 }, { x: x2, y: y2 }].forEach((pt) => {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      });
+      if (pendingTrendPoint) {
+        const ax = toVisibleX(pendingTrendPoint.i);
+        const ay = getY(pendingTrendPoint.p);
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     if (compareSeries && compareSeries.length >= 2 && visibleCandles.length >= 2) {
       const sliceLen = Math.min(compareSeries.length, visibleCandles.length);
       const cmpSlice = compareSeries.slice(-sliceLen);
@@ -1280,7 +1408,7 @@ export const StockChart = React.memo(function StockChart({
 
       ctx.restore();
     }
-  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles]);
+  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, trendlines, pendingTrendPoint, isFullscreen]);
 
   // Imperative overlay crosshair renderer: runs in <0.05ms directly inside pointer rAF with zero React delay
   const drawOverlayCrosshair = useCallback((point) => {
@@ -1355,9 +1483,31 @@ export const StockChart = React.memo(function StockChart({
     drawOverlayCrosshair(lastHoverPointRef.current);
   }, [drawOverlayCrosshair, visibleCandles.length, canvasDimensions.width, canvasDimensions.height]);
 
-  // Mouse Down for Drag-to-Pan
+  // Mouse Down for Drag-to-Pan OR 2-Point Trendline Anchoring
   const handleMouseDown = (e) => {
     if (e.button !== 0) return; // Left mouse button only
+    if (isDrawingTrendline && containerRef.current && boundsRef.current && visibleCandlesRef.current.length > 0) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const b = boundsRef.current;
+      const relX = e.clientX - rect.left - (b.padding.left + b.plotInsetX);
+      const relY = e.clientY - rect.top;
+      const fracX = Math.max(0, Math.min(1, relX / Math.max(1, b.plotW)));
+      const visIdx = Math.round(fracX * Math.max(0, visibleCandlesRef.current.length - 1));
+      const globalIdx = startIndexRef.current + visIdx;
+      const fracY = Math.max(0, Math.min(1, (b.padding.top + b.chartH - relY) / Math.max(1, b.chartH)));
+      const priceVal = isLogScale && b.minPrice > 0 && b.maxPrice > b.minPrice
+        ? Math.exp(Math.log(b.minPrice) + fracY * (Math.log(b.maxPrice) - Math.log(b.minPrice)))
+        : b.minPrice + fracY * (b.maxPrice - b.minPrice);
+
+      if (!pendingTrendPoint) {
+        setPendingTrendPoint({ i: globalIdx, p: priceVal });
+      } else {
+        setTrendlines((prev) => [...prev, { i1: pendingTrendPoint.i, p1: pendingTrendPoint.p, i2: globalIdx, p2: priceVal }]);
+        setPendingTrendPoint(null);
+        setIsDrawingTrendline(false);
+      }
+      return;
+    }
     dragStartXRef.current = e.clientX;
     dragStartPanRef.current = panOffsetRef.current;
     hasDraggedRef.current = false;
@@ -1719,18 +1869,21 @@ export const StockChart = React.memo(function StockChart({
   const latestCandle = candles.length > 0 ? candles[candles.length - 1] : null;
 
   const subPaneData = useMemo(() => {
-    if ((!indicators.rsi && !indicators.macd) || candles.length < 2) return null;
+    if ((!indicators.rsi && !indicators.macd && !indicators.atr) || candles.length < 2) return null;
     const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
     const len = visibleCandles.length || 1;
     const rsiSlice = indicators.rsi ? computeRSI(candles, 14).slice(startIdx, startIdx + len) : [];
     const macdSlice = indicators.macd ? computeMACD(candles, 12, 26, 9).slice(startIdx, startIdx + len) : [];
+    const atrSlice = indicators.atr ? computeATR(candles, 14).slice(startIdx, startIdx + len) : [];
     return {
       rsi: rsiSlice,
       macd: macdSlice,
+      atr: atrSlice,
       latestRsi: rsiSlice.length ? rsiSlice[rsiSlice.length - 1] : null,
-      latestMacd: macdSlice.length ? macdSlice[macdSlice.length - 1] : null
+      latestMacd: macdSlice.length ? macdSlice[macdSlice.length - 1] : null,
+      latestAtr: atrSlice.length ? atrSlice[atrSlice.length - 1] : null
     };
-  }, [indicators.rsi, indicators.macd, candles, visibleCandles.length, clampedPan]);
+  }, [indicators.rsi, indicators.macd, indicators.atr, candles, visibleCandles.length, clampedPan]);
 
   const handleExportPng = () => {
     if (!baseCanvasRef.current) return;
@@ -1763,7 +1916,32 @@ export const StockChart = React.memo(function StockChart({
   };
 
   return (
-    <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', minWidth: 0, maxWidth: '100%', width: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
+    <div
+      className="glass-card"
+      style={
+        isFullscreen
+          ? {
+              position: 'fixed',
+              inset: '14px',
+              zIndex: 9999,
+              display: 'flex',
+              flexDirection: 'column',
+              minWidth: 0,
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+              boxShadow: '0 24px 80px rgba(0, 0, 0, 0.72)'
+            }
+          : {
+              display: 'flex',
+              flexDirection: 'column',
+              minWidth: 0,
+              maxWidth: '100%',
+              width: '100%',
+              boxSizing: 'border-box',
+              overflow: 'hidden'
+            }
+      }
+    >
       {/* Chart Control Bar (Fixed Single Line on Desktop, Responsive Wrap on Mobile) */}
       <div className="glass-card-header chart-header-row" style={{ gap: '0.65rem', minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
         <div className="chart-header-left" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0, flexWrap: 'wrap' }}>
@@ -2179,12 +2357,12 @@ export const StockChart = React.memo(function StockChart({
         style={{
           position: 'relative',
           width: '100%',
-          height: '380px',
-          minHeight: '380px',
-          maxHeight: '380px',
+          height: isFullscreen ? 'calc(100vh - 230px)' : '380px',
+          minHeight: isFullscreen ? '380px' : '380px',
+          maxHeight: isFullscreen ? 'none' : '380px',
           userSelect: 'none',
           overflow: 'hidden',
-          cursor: isDragging ? 'grabbing' : 'crosshair'
+          cursor: isDrawingTrendline ? 'cell' : isDragging ? 'grabbing' : 'crosshair'
         }}
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
@@ -2363,9 +2541,12 @@ export const StockChart = React.memo(function StockChart({
             { key: 'ema20', label: 'EMA 20', color: '#06b6d4' },
             { key: 'ema50', label: 'EMA 50', color: '#f59e0b' },
             { key: 'bb', label: 'BB (20)', color: '#818cf8' },
+            { key: 'vwap', label: 'VWAP', color: '#eab308' },
+            { key: 'supertrend', label: 'Supertrend', color: '#10b981' },
             { key: 'volume', label: 'VOL', color: '#10b981' },
             { key: 'rsi', label: 'RSI (14)', color: '#38bdf8' },
-            { key: 'macd', label: 'MACD', color: '#c084fc' }
+            { key: 'macd', label: 'MACD', color: '#c084fc' },
+            { key: 'atr', label: 'ATR (14)', color: '#f97316' }
           ].map((ind) => {
             const on = Boolean(indicators[ind.key]);
             return (
@@ -2451,6 +2632,57 @@ export const StockChart = React.memo(function StockChart({
           <button
             type="button"
             className="btn-icon"
+            style={{
+              padding: '0.2rem 0.42rem',
+              borderRadius: '4px',
+              border: `1px solid ${isLogScale ? 'var(--accent-cyan)' : 'var(--border-subtle)'}`,
+              background: isLogScale ? 'rgba(6, 182, 212, 0.16)' : 'var(--bg-input)',
+              color: isLogScale ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+              fontSize: '0.65rem',
+              fontWeight: 700
+            }}
+            onClick={() => setIsLogScale((v) => !v)}
+            title="Toggle Logarithmic Y-Axis Scale"
+          >
+            LOG
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{
+              padding: '0.2rem 0.42rem',
+              borderRadius: '4px',
+              border: `1px solid ${isDrawingTrendline ? '#f59e0b' : 'var(--border-subtle)'}`,
+              background: isDrawingTrendline ? 'rgba(245, 158, 11, 0.16)' : 'var(--bg-input)',
+              color: isDrawingTrendline ? '#f59e0b' : 'var(--text-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '3px',
+              fontSize: '0.65rem',
+              fontWeight: 700
+            }}
+            onClick={() => {
+              setIsDrawingTrendline((d) => !d);
+              setPendingTrendPoint(null);
+            }}
+            title={isDrawingTrendline ? 'Click two points on the chart to draw trendline' : 'Draw 2-point trendline'}
+          >
+            <Pencil size={10} /> {pendingTrendPoint ? 'Point 2...' : isDrawingTrendline ? 'Point 1...' : 'Trendline'}
+          </button>
+          {trendlines.length > 0 && (
+            <button
+              type="button"
+              className="btn-icon"
+              style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--bear-red)', fontSize: '0.64rem', fontWeight: 700 }}
+              onClick={() => setTrendlines([])}
+              title="Clear drawn trendlines"
+            >
+              Clear Lines
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-icon"
             style={{ padding: '0.2rem 0.42rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.65rem', fontWeight: 700 }}
             onClick={handleExportPng}
             title="Download chart PNG snapshot"
@@ -2465,6 +2697,16 @@ export const StockChart = React.memo(function StockChart({
             title="Export OHLCV CSV"
           >
             <Download size={11} /> CSV
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
+            onClick={() => setIsFullscreen((f) => !f)}
+            title={isFullscreen ? 'Exit fullscreen chart (Esc)' : 'Expand chart to fullscreen'}
+            aria-label={isFullscreen ? 'Exit fullscreen chart' : 'Fullscreen chart'}
+          >
+            {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
           </button>
         </div>
       </div>
@@ -2494,6 +2736,11 @@ export const StockChart = React.memo(function StockChart({
               {indicators.macd && subPaneData.latestMacd && (
                 <span style={{ color: '#c084fc', fontWeight: 700 }}>
                   MACD (12,26,9): {subPaneData.latestMacd.macd.toFixed(2)} | Sig: {subPaneData.latestMacd.signal.toFixed(2)}
+                </span>
+              )}
+              {indicators.atr && subPaneData.latestAtr !== null && (
+                <span style={{ color: '#f97316', fontWeight: 700 }}>
+                  ATR (14): {chartCurr}{subPaneData.latestAtr.toFixed(2)}
                 </span>
               )}
             </div>
@@ -2565,6 +2812,25 @@ export const StockChart = React.memo(function StockChart({
                     strokeWidth="1.2"
                   />
                 </>
+              );
+            })()}
+            {indicators.atr && subPaneData.atr.length >= 2 && (() => {
+              const minAtr = Math.min(...subPaneData.atr);
+              const maxAtr = Math.max(...subPaneData.atr);
+              const spanAtr = Math.max(0.0001, maxAtr - minAtr);
+              return (
+                <path
+                  d={subPaneData.atr
+                    .map((val, i) => {
+                      const x = (i / Math.max(1, subPaneData.atr.length - 1)) * 600;
+                      const y = 62 - ((val - minAtr) / spanAtr) * 54;
+                      return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+                    })
+                    .join(' ')}
+                  fill="none"
+                  stroke="#f97316"
+                  strokeWidth="1.6"
+                />
               );
             })()}
           </svg>

@@ -11,6 +11,7 @@ import {
   Send
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 export function MarketFeedIntegrationCard() {
   const { token } = useAuth();
@@ -114,9 +115,10 @@ export function MarketFeedIntegrationCard() {
       const json = await res.json();
       if (json.success && json.data?.quote) {
         const q = json.data.quote;
+        const prefix = getCurrencyPrefix(q.currency, q.symbol);
         setFeedback({
           ok: true,
-          text: `${providerName.toUpperCase()} live quote OK in ${json.data.latencyMs}ms: ${q.symbol} = $${Number(q.price).toFixed(2)} (${q.source})`
+          text: `${providerName.toUpperCase()} live quote OK in ${json.data.latencyMs}ms: ${q.symbol} = ${prefix}${Number(q.price).toFixed(2)} (${q.source})`
         });
       } else {
         setFeedback({
@@ -354,15 +356,20 @@ export function MarketFeedIntegrationCard() {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => handleSaveConfig()}
-          disabled={saving || (!finnhubKeyInput.trim() && !alphaVantageKeyInput.trim() && !webhookSecretInput.trim())}
-          className="btn btn-primary"
-          style={{ fontSize: '0.8rem', padding: '0.48rem 1rem' }}
-        >
-          {saving ? 'Saving...' : 'Save Feed Credentials'}
-        </button>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.2rem' }}>
+          <button
+            type="button"
+            onClick={() => handleSaveConfig()}
+            disabled={saving || (!finnhubKeyInput.trim() && !alphaVantageKeyInput.trim() && !webhookSecretInput.trim())}
+            className="btn btn-primary"
+            style={{ fontSize: '0.8rem', padding: '0.48rem 1rem' }}
+          >
+            {saving ? 'Saving...' : 'Save Feed Credentials'}
+          </button>
+          <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+            Priority buttons auto-save immediately • Enter any key/secret to enable save
+          </span>
+        </div>
       </div>
 
       {feedback && (

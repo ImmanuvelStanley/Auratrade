@@ -2468,7 +2468,8 @@ export function UserProfile({
                   </span>
                 </div>
                 <span className="badge-pill font-mono" style={{ background: 'rgba(6, 182, 212, 0.15)', color: 'var(--accent-cyan)', fontWeight: 800 }}>
-                  Current Reserve: ${Number(profileForm.minBalance !== undefined ? profileForm.minBalance : 2500).toLocaleString()}
+                  Current Reserve: ${Number(profileForm.minBalance !== undefined ? profileForm.minBalance : 2500).toLocaleString()} USD
+                  {activeCurrency !== 'USD' ? ` (≈ ${formatDualCurrency(Number(profileForm.minBalance !== undefined ? profileForm.minBalance : 2500), 0).regional})` : ''}
                 </span>
               </div>
 
@@ -3643,7 +3644,7 @@ export function UserProfile({
                   Deployment Based on Your Mandate ({traderProfile.targetGoldAlloc || 40}% Gold / {traderProfile.targetSilverAlloc || 25}% Silver / {traderProfile.targetCashAlloc || 35}% Cash)
                 </h4>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0.2rem 0 0' }}>
-                  Projected physical holdings if your full ${cashBalance.toLocaleString()} cash liquidity were allocated per your targets.
+                  Projected physical holdings if your full {formatDualCurrency(cashBalance, 0).regional} cash liquidity were allocated per your targets.
                 </p>
               </div>
 
@@ -3664,7 +3665,7 @@ export function UserProfile({
                   Gold Allocation ({traderProfile.targetGoldAlloc || 40}%)
                 </div>
                 <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                  ${(cashBalance * ((traderProfile.targetGoldAlloc || 40) / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatDualCurrency(cashBalance * ((traderProfile.targetGoldAlloc || 40) / 100)).regional}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--warning-amber)', fontWeight: 700, marginTop: '0.3rem' }}>
                   ≈ {(((cashBalance * ((traderProfile.targetGoldAlloc || 40) / 100)) / goldSpotUsd) * 31.1035).toFixed(1)} Grams ({((cashBalance * ((traderProfile.targetGoldAlloc || 40) / 100)) / goldSpotUsd).toFixed(2)} oz)
@@ -3677,7 +3678,7 @@ export function UserProfile({
                   Silver Allocation ({traderProfile.targetSilverAlloc || 25}%)
                 </div>
                 <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                  ${(cashBalance * ((traderProfile.targetSilverAlloc || 25) / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatDualCurrency(cashBalance * ((traderProfile.targetSilverAlloc || 25) / 100)).regional}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-cyan)', fontWeight: 700, marginTop: '0.3rem' }}>
                   ≈ {((((cashBalance * ((traderProfile.targetSilverAlloc || 25) / 100)) / silverSpotUsd) * 31.1035) / 1000).toFixed(2)} Kilograms ({((cashBalance * ((traderProfile.targetSilverAlloc || 25) / 100)) / silverSpotUsd).toFixed(1)} oz)
@@ -3690,10 +3691,10 @@ export function UserProfile({
                   Liquid Reserve ({traderProfile.targetCashAlloc || 35}%)
                 </div>
                 <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                  ${(cashBalance * ((traderProfile.targetCashAlloc || 35) / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatDualCurrency(cashBalance * ((traderProfile.targetCashAlloc || 35) / 100)).regional}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: '#34d399', fontWeight: 700, marginTop: '0.3rem' }}>
-                  {formatDualCurrency(cashBalance * ((traderProfile.targetCashAlloc || 35) / 100)).regional} {currentCurrency.code}
+                  {formatDualCurrency(cashBalance * ((traderProfile.targetCashAlloc || 35) / 100)).usd} USD Base
                 </div>
               </div>
             </div>
@@ -3721,6 +3722,35 @@ export function UserProfile({
               <button
                 className="btn btn-secondary"
                 onClick={() => {
+                  const fmt = (workstationPrefs.defaultExportFormat || 'pdf').toLowerCase();
+                  if (fmt === 'csv') {
+                    const headers = ['Order ID', 'Type', 'Asset', 'Shares', 'Price', 'Total Value', 'Timestamp'];
+                    const rows = (transactions || []).map((tx) => {
+                      const shares = Number(tx.shares) || 0;
+                      const px = Number(tx.price) || 0;
+                      return [tx.id || 'tx', tx.type, tx.symbol, shares, px.toFixed(2), (shares * px).toFixed(2), tx.timestamp || ''];
+                    });
+                    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `AuraTrade_Statement_${new Date().toISOString().slice(0, 10)}.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    return;
+                  }
+                  if (fmt === 'doc') {
+                    const rows = (transactions || []).map((tx) => `<tr><td>${tx.id || 'tx'}</td><td>${tx.type}</td><td>${tx.symbol}</td><td>${tx.shares}</td><td>${formatDualCurrency(tx.price).regional}</td></tr>`).join('');
+                    const blob = new Blob([`<html><body><h2>AuraTrade Statement</h2><table border="1">${rows}</table></body></html>`], { type: 'application/msword;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `AuraTrade_Statement_${new Date().toISOString().slice(0, 10)}.doc`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    return;
+                  }
                   downloadStatementPdf(transactions, {
                     user,
                     traderProfile,
@@ -3730,9 +3760,9 @@ export function UserProfile({
                   });
                 }}
                 style={{ padding: '0.45rem 0.95rem', fontSize: '0.8rem', gap: '0.4rem', display: 'flex', alignItems: 'center', border: '1px solid rgba(6, 182, 212, 0.35)', color: 'var(--accent-cyan)', background: 'rgba(6, 182, 212, 0.08)' }}
-                title="Download full account statement with all transactions as official PDF"
+                title={`Download full account statement as ${(workstationPrefs.defaultExportFormat || 'pdf').toUpperCase()}`}
               >
-                <FileDown size={14} /> Export Statement (PDF)
+                <FileDown size={14} /> Export Statement ({(workstationPrefs.defaultExportFormat || 'pdf').toUpperCase()})
               </button>
 
               <button
@@ -3807,10 +3837,10 @@ export function UserProfile({
                           {tx.shares}
                         </td>
                         <td style={{ textAlign: 'right' }} className="font-mono">
-                          ${Number(tx.price).toFixed(2)}
+                          {formatDualCurrency(tx.price).regional}
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--text-primary)' }} className="font-mono">
-                          ${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formatDualCurrency(orderValue).regional}
                         </td>
                         <td style={{ textAlign: 'right', color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
                           <div>{formattedDateStr}</div>
@@ -3936,17 +3966,17 @@ export function UserProfile({
                           {h.shares}
                         </td>
                         <td style={{ textAlign: 'right' }} className="font-mono">
-                          ${Number(h.averagePrice).toFixed(2)}
+                          {formatDualCurrency(h.averagePrice).regional}
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 700 }} className="font-mono">
-                          ${Number(h.currentPrice).toFixed(2)}
+                          {formatDualCurrency(h.currentPrice).regional}
                         </td>
                         <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--text-primary)' }} className="font-mono">
-                          ${Number(h.currentValue).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formatDualCurrency(h.currentValue).regional}
                         </td>
                         <td style={{ textAlign: 'right' }} className="font-mono">
                           <span style={{ color: isUp ? '#34d399' : '#f87171', fontWeight: 700 }}>
-                            {holdingPnL >= 0 ? '+' : '-'}${Math.abs(holdingPnL).toFixed(2)} ({holdingPnLPercent >= 0 ? '+' : ''}{holdingPnLPercent.toFixed(2)}%)
+                            {holdingPnL >= 0 ? '+' : ''}{formatDualCurrency(holdingPnL).regional} ({holdingPnLPercent >= 0 ? '+' : ''}{holdingPnLPercent.toFixed(2)}%)
                           </span>
                         </td>
                         <td style={{ textAlign: 'center' }}>

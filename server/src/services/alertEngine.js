@@ -1,6 +1,7 @@
 const store = require('../models/store');
 const cacheService = require('./cacheService');
 const marketNotificationService = require('./marketNotificationService');
+const notificationService = require('./notificationService');
 
 function getAlertCurrencySymbol(quote = {}) {
   const curr = String(quote.currency || '').toUpperCase();
@@ -118,6 +119,30 @@ class AlertEngine {
           userId: alert.userId,
           notification
         });
+
+        // Dispatch optional outbound email and/or webhook delivery without blocking tick loop
+        if (alert.notifyEmail) {
+          const recipientEmail = alert.userEmail || (await store.findUserById(alert.userId))?.email;
+          if (recipientEmail) {
+            notificationService
+              .sendAlertEmail(recipientEmail, symbol, notification.title, reason)
+              .catch(() => {});
+          }
+        }
+        if (alert.webhookUrl) {
+          notificationService
+            .dispatchAlertWebhook(alert.webhookUrl, {
+              event: 'auratrade.alert.triggered',
+              alertId: alert.id,
+              symbol,
+              condition: alert.condition,
+              targetPrice: alert.targetPrice,
+              currentPrice: price,
+              message: reason,
+              triggeredAt: new Date().toISOString()
+            })
+            .catch(() => {});
+        }
       }
     }
   }

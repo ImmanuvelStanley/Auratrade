@@ -23,17 +23,30 @@ router.get('/', optionalAuth, async (req, res) => {
 router.post('/', requireAuth, async (req, res) => {
   try {
     const userId = req.user.id;
-    const { symbol, targetPrice, condition, cooldownMinutes } = req.body;
+    const { symbol, targetPrice, condition, cooldownMinutes, webhookUrl, notifyEmail } = req.body;
     if (!symbol || targetPrice === undefined) {
       return res.status(400).json({ success: false, error: 'Symbol and target price are required.' });
     }
 
+    let safeWebhookUrl = '';
+    if (webhookUrl && String(webhookUrl).trim()) {
+      const candidate = String(webhookUrl).trim();
+      if (!/^https?:\/\//i.test(candidate)) {
+        return res.status(400).json({ success: false, error: 'Webhook URL must begin with http:// or https://' });
+      }
+      safeWebhookUrl = candidate;
+    }
+
+    const userRecord = await store.findUserById(userId);
     const sym = symbol.toUpperCase().trim();
     const alert = await store.createAlert(userId, {
       symbol: sym,
       targetPrice: parseFloat(targetPrice),
       condition: condition || 'ABOVE',
-      cooldownMinutes: cooldownMinutes || 30
+      cooldownMinutes: cooldownMinutes || 30,
+      webhookUrl: safeWebhookUrl,
+      notifyEmail: Boolean(notifyEmail),
+      userEmail: userRecord?.email || req.user.email || ''
     });
 
     // Make sure poller watches this symbol

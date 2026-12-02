@@ -3,7 +3,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const config = require('../config');
-const { User, Portfolio, Watchlist, Alert, Notification } = require('./schemas');
+const { User, Portfolio, Watchlist, Alert, Notification, SecurityEvent, AppConfig } = require('./schemas');
 
 /**
  * Enterprise-Grade Dual-Engine DataStore
@@ -28,6 +28,8 @@ class DataStore {
     this.alerts = new Map(); // alertId -> alertObj
     this.portfolios = new Map(); // userId -> portfolioObj
     this.notifications = new Map(); // userId -> array of notifications
+    this.securityEvents = []; // bounded security audit trail
+    this.appConfig = new Map(); // key -> runtime config object (e.g. marketFeedConfig)
     this.otps = new Map(); // identifierKey -> OTP record
 
     this.saveTimeout = null;
@@ -128,10 +130,23 @@ class DataStore {
           await Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true });
         }
         for (const [userId, set] of this.watchlists.entries()) {
-          await Watchlist.findOneAndUpdate({ userId }, { userId, symbols: Array.from(set) }, { upsert: true });
+          const grp = this.watchlistGroups.get(userId);
+          await Watchlist.findOneAndUpdate(
+            { userId },
+            {
+              userId,
+              symbols: Array.from(set),
+              activeList: grp?.activeList || 'Core Watchlist',
+              lists: grp?.lists || { 'Core Watchlist': Array.from(set) }
+            },
+            { upsert: true }
+          );
         }
         for (const alert of this.alerts.values()) {
           await Alert.findOneAndUpdate({ id: alert.id }, alert, { upsert: true });
+        }
+        for (const [key, value] of this.appConfig.entries()) {
+          await AppConfig.findOneAndUpdate({ key }, { key, value }, { upsert: true });
         }
         console.log('✅ [DataStore] Migration to MongoDB Atlas complete.');
       } else if (userCount > 0) {
@@ -144,13 +159,29 @@ class DataStore {
         portfolios.forEach(p => this.portfolios.set(p.userId, p));
 
         const watchlists = await Watchlist.find().lean();
-        watchlists.forEach(w => this.watchlists.set(w.userId, new Set(w.symbols || [])));
+        watchlists.forEach(w => {
+          this.watchlists.set(w.userId, new Set(w.symbols || []));
+          if (w.lists && typeof w.lists === 'object' && Object.keys(w.lists).length > 0) {
+            this.watchlistGroups.set(w.userId, {
+              activeList: w.activeList || Object.keys(w.lists)[0],
+              lists: w.lists
+            });
+          }
+        });
 
         const alerts = await Alert.find().lean();
         alerts.forEach(a => this.alerts.set(a.id, a));
 
         const notifications = await Notification.find().lean();
         notifications.forEach(n => this.notifications.set(n.userId, n.items || []));
+
+        const secEvents = await SecurityEvent.find().sort({ createdAt: -1 }).limit(250).lean();
+        if (secEvents.length > 0) {
+          this.securityEvents = secEvents;
+        }
+
+        const appCfgs = await AppConfig.find().lean();
+        appCfgs.forEach(cfg => this.appConfig.set(cfg.key, cfg.value));
         console.log(`✅ [DataStore] Hydration complete: ${this.users.size} users, ${this.portfolios.size} portfolios loaded.`);
       }
     } catch (err) {
@@ -192,7 +223,7 @@ class DataStore {
         raw = fs.readFileSync(this.primarySeedFile, 'utf8');
         loadedFrom = 'repository seed data.json';
         console.log('🌱 [DataStore] Bootstrapped serverless memory store from repository seed.');
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (raw) {
@@ -210,6 +241,10 @@ class DataStore {
         if (data.alerts && Array.isArray(data.alerts)) data.alerts.forEach(a => this.alerts.set(a.id, a));
         if (data.portfolios) Object.entries(data.portfolios).forEach(([k, v]) => this.portfolios.set(k, v));
         if (data.notifications) Object.entries(data.notifications).forEach(([k, v]) => this.notifications.set(k, v));
+        if (Array.isArray(data.securityEvents)) this.securityEvents = data.securityEvents.slice(0, 500);
+        if (data.appConfig && typeof data.appConfig === 'object') {
+          Object.entries(data.appConfig).forEach(([k, v]) => this.appConfig.set(k, v));
+        }
 
         console.log(`✅ [DataStore] Loaded ${this.users.size} user(s), ${this.portfolios.size} portfolio(s) from ${loadedFrom}`);
       } catch (err) {
@@ -266,6 +301,8 @@ class DataStore {
         alerts: Array.from(this.alerts.values()),
         portfolios: Object.fromEntries(this.portfolios.entries()),
         notifications: Object.fromEntries(this.notifications.entries()),
+        securityEvents: (this.securityEvents || []).slice(0, 500),
+        appConfig: Object.fromEntries(this.appConfig.entries()),
         lastSaved: new Date().toISOString()
       };
 
@@ -343,7 +380,7 @@ class DataStore {
           this.users.set(doc.id, doc);
           return doc;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Check disk storage in case written by a concurrent instance
@@ -359,7 +396,7 @@ class DataStore {
           }
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     return null;
   }
@@ -378,7 +415,7 @@ class DataStore {
           this.users.set(doc.id, doc);
           return doc;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Check disk storage
@@ -394,7 +431,7 @@ class DataStore {
           }
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     return null;
   }
@@ -428,7 +465,7 @@ class DataStore {
           this.users.set(doc.id, doc);
           return doc;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Check disk storage
@@ -448,7 +485,7 @@ class DataStore {
           }
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     return null;
   }
@@ -486,7 +523,7 @@ class DataStore {
             userList.push(doc);
           }
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     userList = userList.filter(u => {
@@ -685,7 +722,7 @@ class DataStore {
       if (changed) {
         this.save(true);
         if (this.isMongoConnected) {
-          User.updateOne({ id: user.id }, { $set: user }).catch(() => {});
+          User.updateOne({ id: user.id }, { $set: user }).catch(() => { });
         }
       }
       return { user, isNewUser: false };
@@ -895,6 +932,17 @@ class DataStore {
     };
   }
 
+  _syncWatchlistToMongo(userId) {
+    if (!this.isMongoConnected) return;
+    const group = this._ensureWatchlistGroup(userId);
+    const symbols = Array.from(this.watchlists.get(userId) || []);
+    Watchlist.findOneAndUpdate(
+      { userId },
+      { userId, symbols, activeList: group.activeList, lists: group.lists },
+      { upsert: true }
+    ).catch(e => console.error('[DataStore] Mongo syncWatchlist error:', e.message));
+  }
+
   async createWatchlistGroup(userId, name) {
     const cleanName = String(name || '').trim().slice(0, 32);
     if (!cleanName) throw new Error('Watchlist name is required.');
@@ -905,6 +953,7 @@ class DataStore {
     group.activeList = cleanName;
     this.watchlists.set(userId, new Set(group.lists[cleanName]));
     this.save();
+    this._syncWatchlistToMongo(userId);
     return { activeList: group.activeList, lists: group.lists, symbols: group.lists[cleanName] };
   }
 
@@ -914,7 +963,46 @@ class DataStore {
     group.activeList = name;
     this.watchlists.set(userId, new Set(group.lists[name]));
     this.save();
+    this._syncWatchlistToMongo(userId);
     return { activeList: group.activeList, lists: group.lists, symbols: group.lists[name] };
+  }
+
+  async renameWatchlistGroup(userId, oldName, newName) {
+    const group = this._ensureWatchlistGroup(userId);
+    const oldClean = String(oldName || '').trim();
+    const newClean = String(newName || '').trim().slice(0, 32);
+    if (!oldClean || !group.lists[oldClean]) throw new Error('Watchlist not found.');
+    if (!newClean) throw new Error('New watchlist name is required.');
+    if (oldClean !== newClean && group.lists[newClean]) throw new Error('A watchlist with that name already exists.');
+    if (oldClean !== newClean) {
+      group.lists[newClean] = [...(group.lists[oldClean] || [])];
+      delete group.lists[oldClean];
+      if (group.activeList === oldClean) {
+        group.activeList = newClean;
+      }
+      this.save();
+      this._syncWatchlistToMongo(userId);
+    }
+    return { activeList: group.activeList, lists: group.lists, symbols: group.lists[group.activeList] || [] };
+  }
+
+  async deleteWatchlistGroup(userId, name) {
+    const group = this._ensureWatchlistGroup(userId);
+    const cleanName = String(name || '').trim();
+    if (!cleanName || !group.lists[cleanName]) throw new Error('Watchlist not found.');
+    const keys = Object.keys(group.lists);
+    if (keys.length <= 1) {
+      throw new Error('Cannot delete the only remaining watchlist.');
+    }
+    delete group.lists[cleanName];
+    if (group.activeList === cleanName) {
+      group.activeList = Object.keys(group.lists)[0];
+    }
+    const activeSymbols = group.lists[group.activeList] || [];
+    this.watchlists.set(userId, new Set(activeSymbols));
+    this.save();
+    this._syncWatchlistToMongo(userId);
+    return { activeList: group.activeList, lists: group.lists, symbols: activeSymbols };
   }
 
   async reorderWatchlist(userId, symbolsOrder = []) {
@@ -923,9 +1011,7 @@ class DataStore {
     group.lists[group.activeList] = cleaned;
     this.watchlists.set(userId, new Set(cleaned));
     this.save();
-    if (this.isMongoConnected) {
-      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: cleaned }, { upsert: true }).catch(e => console.error('[DataStore] Mongo reorderWatchlist error:', e.message));
-    }
+    this._syncWatchlistToMongo(userId);
     return cleaned;
   }
 
@@ -938,10 +1024,7 @@ class DataStore {
     group.lists[group.activeList] = arr;
     this.watchlists.set(userId, set);
     this.save();
-
-    if (this.isMongoConnected) {
-      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: arr }, { upsert: true }).catch(e => console.error('[DataStore] Mongo addToWatchlist error:', e.message));
-    }
+    this._syncWatchlistToMongo(userId);
     return arr;
   }
 
@@ -954,10 +1037,7 @@ class DataStore {
     group.lists[group.activeList] = arr;
     this.watchlists.set(userId, set);
     this.save();
-
-    if (this.isMongoConnected) {
-      Watchlist.findOneAndUpdate({ userId }, { userId, symbols: arr }, { upsert: true }).catch(e => console.error('[DataStore] Mongo removeFromWatchlist error:', e.message));
-    }
+    this._syncWatchlistToMongo(userId);
     return arr;
   }
 
@@ -970,7 +1050,7 @@ class DataStore {
     return Array.from(this.alerts.values()).filter(a => a.status === 'ACTIVE');
   }
 
-  async createAlert(userId, { symbol, targetPrice, condition, cooldownMinutes }) {
+  async createAlert(userId, { symbol, targetPrice, condition, cooldownMinutes, webhookUrl = '', notifyEmail = false, userEmail = '' }) {
     const id = 'alt_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
     const alert = {
       id,
@@ -980,6 +1060,9 @@ class DataStore {
       condition: condition || 'ABOVE',
       status: 'ACTIVE',
       cooldownMinutes: cooldownMinutes ? parseInt(cooldownMinutes, 10) : 30,
+      webhookUrl: typeof webhookUrl === 'string' ? webhookUrl.trim() : '',
+      notifyEmail: Boolean(notifyEmail),
+      userEmail: typeof userEmail === 'string' ? userEmail.trim() : '',
       lastTriggeredAt: null,
       createdAt: new Date().toISOString()
     };
@@ -1475,6 +1558,52 @@ class DataStore {
     }
 
     return true;
+  }
+
+  // --- Security Audit & AppConfig Operations ---
+  recordSecurityEvent({ userId, eventType, summary = '', ip = '', userAgent = '' }) {
+    if (!userId || !eventType) return null;
+    const evt = {
+      id: 'sec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      userId,
+      eventType,
+      summary,
+      ip: String(ip || '').slice(0, 64),
+      userAgent: String(userAgent || '').slice(0, 120),
+      createdAt: new Date().toISOString()
+    };
+    this.securityEvents.unshift(evt);
+    if (this.securityEvents.length > 500) {
+      this.securityEvents.length = 500;
+    }
+    this.save();
+    if (this.isMongoConnected) {
+      SecurityEvent.create(evt).catch(e => console.error('[DataStore] Mongo recordSecurityEvent error:', e.message));
+    }
+    return evt;
+  }
+
+  getSecurityEvents(userId, limit = 30) {
+    return (this.securityEvents || [])
+      .filter((e) => e.userId === userId)
+      .slice(0, limit);
+  }
+
+  getMarketFeedConfig() {
+    return this.appConfig.get('marketFeedConfig') || null;
+  }
+
+  saveMarketFeedConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    this.appConfig.set('marketFeedConfig', { ...cfg });
+    this.save();
+    if (this.isMongoConnected) {
+      AppConfig.findOneAndUpdate(
+        { key: 'marketFeedConfig' },
+        { key: 'marketFeedConfig', value: { ...cfg } },
+        { upsert: true }
+      ).catch(e => console.error('[DataStore] Mongo saveMarketFeedConfig error:', e.message));
+    }
   }
 
   // Graceful shutdown: flush in-flight writes and disconnect database

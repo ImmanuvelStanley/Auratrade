@@ -16420,3 +16420,15 @@ canvas {
 [data-theme="light"] .bullion-floating-meta-chip .meta-val {
   color: #0f172a;
 }
+
+/* Honor workstation priceFlashes: false preference globally */
+body.no-price-flashes .tick-pulse-up,
+body.no-price-flashes .tick-pulse-down,
+body.no-price-flashes .tick-flash-up,
+body.no-price-flashes .tick-flash-down,
+body.no-price-flashes .tick-flash-bull,
+body.no-price-flashes .tick-flash-bear,
+body.no-price-flashes .tick-text {
+  animation: none !important;
+  transition: none !important;
+}

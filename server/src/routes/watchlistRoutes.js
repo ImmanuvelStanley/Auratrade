@@ -52,6 +52,26 @@ router.post('/switch', requireAuth, async (req, res) => {
   }
 });
 
+// Rename a named watchlist
+router.patch('/lists/rename', requireAuth, async (req, res) => {
+  try {
+    const result = await store.renameWatchlistGroup(req.user.id, req.body.oldName, req.body.newName);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Delete a named watchlist
+router.delete('/lists/:name', requireAuth, async (req, res) => {
+  try {
+    const result = await store.deleteWatchlistGroup(req.user.id, decodeURIComponent(req.params.name));
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 // Persist custom symbol order in active watchlist
 router.put('/reorder', requireAuth, async (req, res) => {
   try {

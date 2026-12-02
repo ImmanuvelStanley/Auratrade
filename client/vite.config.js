@@ -4,7 +4,17 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   build: {
-    chunkSizeWarningLimit: 2000
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-pdf': ['jspdf'],
+          'vendor-icons': ['lucide-react'],
+          'vendor-socket': ['socket.io-client']
+        }
+      }
+    }
   },
   server: {
     host: true,

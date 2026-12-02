@@ -30,6 +30,16 @@ router.post('/send-otp', async (req, res) => {
         phone: rawDest,
         password: password || ''
       });
+      const smsDelivery = await notificationService.sendSmsOtp(rawDest, otpData.code, purpose);
+      if (existingByPhone) {
+        store.recordSecurityEvent({
+          userId: existingByPhone.id,
+          eventType: 'OTP_SENT',
+          summary: `SMS OTP requested (${otpData.maskedDestination})`,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'] || ''
+        });
+      }
       const otpToken = jwt.sign({
         identifier: rawDest,
         code: otpData.code,
@@ -46,7 +56,7 @@ router.post('/send-otp', async (req, res) => {
         message: `SMS verification code dispatched to ${otpData.maskedDestination}`,
         channel: 'sms',
         maskedDestination: otpData.maskedDestination,
-        deliveryStatus: { delivered: true, method: 'sms_gateway', destination: otpData.maskedDestination },
+        deliveryStatus: smsDelivery || { delivered: false, method: 'terminal-fallback', destination: otpData.maskedDestination },
         otpToken,
         ...(exposeDebugOtp ? { debugCode: otpData.code } : {}),
         expiresIn: otpData.expiresIn,
@@ -151,7 +161,7 @@ router.post('/verify-otp', async (req, res) => {
       try {
         const dec = jwt.decode(otpToken);
         if (dec && dec.provider) oauthProvider = dec.provider;
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (oauthProvider) {
@@ -392,7 +402,7 @@ router.post('/login', async (req, res) => {
             user = await store.restoreUserFromVault(decodedVault);
           }
         }
-      } catch (vaultErr) {}
+      } catch (vaultErr) { }
     }
 
     if (!user) {
@@ -444,7 +454,7 @@ router.post('/login', async (req, res) => {
             isMatch = true;
           }
         }
-      } catch (vaultErr) {}
+      } catch (vaultErr) { }
     }
 
     if (!isMatch) {
@@ -1338,12 +1348,28 @@ router.post('/2fa/toggle', requireAuth, async (req, res) => {
       user.twoFactorSecret = 'AURA-' + Math.random().toString(36).substring(2, 6).toUpperCase() + '-' + Math.random().toString(36).substring(2, 6).toUpperCase();
     }
     store.save();
+    store.recordSecurityEvent({
+      userId: user.id,
+      eventType: '2FA_TOGGLED',
+      summary: user.twoFactorEnabled ? 'Two-Factor Authentication enabled' : 'Two-Factor Authentication disabled',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
     res.json({
       success: true,
       twoFactorEnabled: Boolean(user.twoFactorEnabled),
       setupKey: user.twoFactorEnabled ? user.twoFactorSecret : null,
       message: user.twoFactorEnabled ? 'Two-Factor Authentication enabled.' : 'Two-Factor Authentication disabled.'
     });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/security-events', requireAuth, async (req, res) => {
+  try {
+    const events = store.getSecurityEvents ? store.getSecurityEvents(req.user.id, 30) : [];
+    res.json({ success: true, events });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

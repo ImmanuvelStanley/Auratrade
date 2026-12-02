@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import { ShoppingBag, ArrowUpRight, ArrowDownRight, Zap, DollarSign } from 'lucide-react';
 import { useSocketQuote } from '../context/SocketContext';
+import { useAuth } from '../context/AuthContext';
+import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { getCurrencyPrefix } from '../utils/currencyUtils';
 
 export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeComplete }) {
+  const { user } = useAuth();
+  const workstationPrefs = useWorkstationPrefs(user?.id);
   const liveQuote = useSocketQuote(symbol);
   const [loading, setLoading] = useState(false);
   const [quickStatus, setQuickStatus] = useState('');
+  const [pendingConfirm, setPendingConfirm] = useState(null); // { side: 'BUY' | 'SELL', shares: number }
 
   const price = liveQuote?.price || 150.0;
   const currSym = getCurrencyPrefix(liveQuote?.currency, symbol);
@@ -18,13 +23,14 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
   const pnlPct = sharesOwned > 0 && avgPrice > 0 ? (pnl / (sharesOwned * avgPrice)) * 100 : 0;
   const isBull = pnl >= 0;
 
-  const handleInstantBuy = async (sharesCount) => {
+  const executeQuickBuy = async (sharesCount) => {
     const token = localStorage.getItem('auratrade_token');
     if (!token) {
       if (onOpenTradeModal) onOpenTradeModal(symbol);
       return;
     }
 
+    setPendingConfirm(null);
     setLoading(true);
     setQuickStatus('');
 
@@ -34,7 +40,9 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
     const orderCost = sharesCount * price;
 
     if (orderCost > safeTradingPower) {
-      setQuickStatus(`ALERT: Safe Zone Warning — Order of $${orderCost.toFixed(2)} leaves $${(userCash - orderCost).toFixed(2)}, breaching your safe reserve ($${minBalance.toFixed(2)}).`);
+      setQuickStatus(
+        `ALERT: Safe Zone Warning — Order of ${currSym}${orderCost.toFixed(2)} leaves $${(userCash - orderCost).toFixed(2)} USD, breaching your safe reserve ($${minBalance.toFixed(2)} USD).`
+      );
       setLoading(false);
       return;
     }
@@ -63,18 +71,26 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
     }
   };
 
-  const handleInstantSell = async (sharesCount) => {
+  const handleInstantBuy = (sharesCount) => {
     const token = localStorage.getItem('auratrade_token');
     if (!token) {
       if (onOpenTradeModal) onOpenTradeModal(symbol);
       return;
     }
-    const qtyToSell = Math.min(sharesOwned, sharesCount);
-    if (qtyToSell <= 0) {
-      setQuickStatus(`Error: No ${symbol} shares available to sell.`);
+    if (workstationPrefs.confirmOrders !== false) {
+      setPendingConfirm({ side: 'BUY', shares: sharesCount });
       return;
     }
+    executeQuickBuy(sharesCount);
+  };
 
+  const executeQuickSell = async (qtyToSell) => {
+    const token = localStorage.getItem('auratrade_token');
+    if (!token) {
+      if (onOpenTradeModal) onOpenTradeModal(symbol);
+      return;
+    }
+    setPendingConfirm(null);
     setLoading(true);
     setQuickStatus('');
     try {
@@ -98,6 +114,24 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleInstantSell = (sharesCount) => {
+    const token = localStorage.getItem('auratrade_token');
+    if (!token) {
+      if (onOpenTradeModal) onOpenTradeModal(symbol);
+      return;
+    }
+    const qtyToSell = Math.min(sharesOwned, sharesCount);
+    if (qtyToSell <= 0) {
+      setQuickStatus(`Error: No ${symbol} shares available to sell.`);
+      return;
+    }
+    if (workstationPrefs.confirmOrders !== false) {
+      setPendingConfirm({ side: 'SELL', shares: qtyToSell });
+      return;
+    }
+    executeQuickSell(qtyToSell);
   };
 
   return (
@@ -142,6 +176,46 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
             </div>
           </div>
         </div>
+
+        {pendingConfirm && (
+          <div
+            style={{
+              padding: '0.55rem 0.65rem',
+              borderRadius: 'var(--radius-sm)',
+              background: pendingConfirm.side === 'BUY' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.12)',
+              border: `1px solid ${pendingConfirm.side === 'BUY' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(244, 63, 94, 0.4)'}`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.45rem',
+              flexWrap: 'wrap',
+              fontSize: '0.73rem'
+            }}
+          >
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+              Confirm {pendingConfirm.side} {pendingConfirm.shares} {symbol} ({currSym}{(pendingConfirm.shares * price).toFixed(2)})?
+            </span>
+            <div style={{ display: 'flex', gap: '0.3rem' }}>
+              <button
+                type="button"
+                className={pendingConfirm.side === 'BUY' ? 'btn btn-bull' : 'btn btn-bear'}
+                style={{ fontSize: '0.7rem', padding: '0.22rem 0.55rem' }}
+                disabled={loading}
+                onClick={() => (pendingConfirm.side === 'BUY' ? executeQuickBuy(pendingConfirm.shares) : executeQuickSell(pendingConfirm.shares))}
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.7rem', padding: '0.22rem 0.5rem' }}
+                onClick={() => setPendingConfirm(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {quickStatus && (
           <div

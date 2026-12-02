@@ -1,40 +1,69 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useLiveTickerActions } from './context/SocketContext';
+import { useWorkstationPrefs, readWorkstationPrefs } from './utils/workstationPrefs';
 import { Header } from './components/Header';
 import { MarketRibbon } from './components/MarketRibbon';
-import { LiveQuoteCard } from './components/LiveQuoteCard';
-import { StockChart } from './components/StockChart';
-import { WatchlistTable } from './components/WatchlistTable';
-import { AlertManager } from './components/AlertManager';
-import { PortfolioView } from './components/PortfolioView';
-import { MarketPredictionCard } from './components/MarketPredictionCard';
-import { QuickTradeWidget } from './components/QuickTradeWidget';
-import { AIAssistant } from './components/AIAssistant';
-import { AlertModal } from './components/AlertModal';
-import { TradeModal } from './components/TradeModal';
-import { AuthModal } from './components/AuthModal';
 import { AllCompaniesMarket } from './components/AllCompaniesMarket';
-import { UserProfile } from './components/UserProfile';
-import { AutoPredictorModal } from './components/AutoPredictorModal';
-import { NSEIndiaMarketDesk } from './components/NSEIndiaMarketDesk';
-import { GlobalIndicesDesk } from './components/GlobalIndicesDesk';
-import { GoldSilverMarketDesk } from './components/GoldSilverMarketDesk';
-import { SecurityModal } from './components/SecurityModal';
-import { WatchlistAlertsHub } from './components/WatchlistAlertsHub';
-import { StockDeepRecordModal, StockDeepRecordSection } from './components/StockDeepRecordModal';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopicSidebar } from './components/TopicSidebar';
 import { OpeningReveal } from './components/OpeningReveal';
 
+const LiveQuoteCard = lazy(() => import('./components/LiveQuoteCard').then((m) => ({ default: m.LiveQuoteCard })));
+const StockChart = lazy(() => import('./components/StockChart').then((m) => ({ default: m.StockChart })));
+const WatchlistTable = lazy(() => import('./components/WatchlistTable').then((m) => ({ default: m.WatchlistTable })));
+const PortfolioView = lazy(() => import('./components/PortfolioView').then((m) => ({ default: m.PortfolioView })));
+const MarketPredictionCard = lazy(() => import('./components/MarketPredictionCard').then((m) => ({ default: m.MarketPredictionCard })));
+const QuickTradeWidget = lazy(() => import('./components/QuickTradeWidget').then((m) => ({ default: m.QuickTradeWidget })));
+const OrderBookDepthWidget = lazy(() => import('./components/OrderBookDepthWidget').then((m) => ({ default: m.OrderBookDepthWidget })));
+const AIAssistant = lazy(() => import('./components/AIAssistant').then((m) => ({ default: m.AIAssistant })));
+const AlertModal = lazy(() => import('./components/AlertModal').then((m) => ({ default: m.AlertModal })));
+const TradeModal = lazy(() => import('./components/TradeModal').then((m) => ({ default: m.TradeModal })));
+const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const UserProfile = lazy(() => import('./components/UserProfile').then((m) => ({ default: m.UserProfile })));
+const AutoPredictorModal = lazy(() => import('./components/AutoPredictorModal').then((m) => ({ default: m.AutoPredictorModal })));
+const NSEIndiaMarketDesk = lazy(() => import('./components/NSEIndiaMarketDesk').then((m) => ({ default: m.NSEIndiaMarketDesk })));
+const GlobalIndicesDesk = lazy(() => import('./components/GlobalIndicesDesk').then((m) => ({ default: m.GlobalIndicesDesk })));
+const GoldSilverMarketDesk = lazy(() => import('./components/GoldSilverMarketDesk').then((m) => ({ default: m.GoldSilverMarketDesk })));
+const SecurityModal = lazy(() => import('./components/SecurityModal').then((m) => ({ default: m.SecurityModal })));
+const WatchlistAlertsHub = lazy(() => import('./components/WatchlistAlertsHub').then((m) => ({ default: m.WatchlistAlertsHub })));
+const StockDeepRecordModal = lazy(() => import('./components/StockDeepRecordModal').then((m) => ({ default: m.StockDeepRecordModal })));
+const StockDeepRecordSection = lazy(() => import('./components/StockDeepRecordModal').then((m) => ({ default: m.StockDeepRecordSection })));
+
 export function App() {
   const { user, token } = useAuth();
   const { subscribe, unsubscribe, subscribeBatch } = useLiveTickerActions();
-
+  const workstationPrefs = useWorkstationPrefs(user?.id);
+  const lastLandingAppliedUserRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('all-markets'); // 'all-markets' | 'dashboard' | 'gold-silver' | 'watchlist' | 'alerts' | 'portfolio' | 'profile' | 'nse-india' | 'global-indices'
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  // Sync global priceFlashes preference class on document.body
+  useEffect(() => {
+    document.body.classList.toggle('no-price-flashes', workstationPrefs.priceFlashes === false);
+  }, [workstationPrefs.priceFlashes]);
+
+  // Honor saved defaultLandingTab when a returning signed-in user authenticates
+  useEffect(() => {
+    if (!user?.id) {
+      lastLandingAppliedUserRef.current = null;
+      return;
+    }
+    if (lastLandingAppliedUserRef.current === user.id) return;
+    lastLandingAppliedUserRef.current = user.id;
+    try {
+      const savedRaw = localStorage.getItem(`trader_workstation_prefs_${user.id}`);
+      if (savedRaw) {
+        const saved = readWorkstationPrefs(user.id);
+        const validTabs = ['all-markets', 'dashboard', 'gold-silver', 'nse-india', 'global-indices', 'portfolio', 'watchlist', 'alerts'];
+        if (saved.defaultLandingTab && validTabs.includes(saved.defaultLandingTab) && saved.defaultLandingTab !== 'all-markets') {
+          setActiveTab(saved.defaultLandingTab);
+        }
+      }
+    } catch (e) {}
+  }, [user?.id]);
 
   // When switching tabs, immediately realign scroll to top without delay
   useEffect(() => {
@@ -410,6 +439,37 @@ export function App() {
     } catch (e) { }
   }, [token]);
 
+  const handleRenameWatchlist = useCallback(async (oldName, newName) => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/watchlist/lists/rename', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ oldName, newName })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setWatchlistSymbols(json.symbols || []);
+        setWatchlistMeta({ activeList: json.activeList, lists: json.lists || {} });
+      }
+    } catch (e) { }
+  }, [token]);
+
+  const handleDeleteWatchlist = useCallback(async (name) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/watchlist/lists/${encodeURIComponent(name)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (json.success) {
+        setWatchlistSymbols(json.symbols || []);
+        setWatchlistMeta({ activeList: json.activeList, lists: json.lists || {} });
+      }
+    } catch (e) { }
+  }, [token]);
+
   const handleToggleWatchlist = useCallback((sym) => {
     const target = typeof sym === 'string' && sym ? sym : activeSymbol;
     if (watchlistSymbols.includes(target)) {
@@ -545,8 +605,15 @@ export function App() {
 
           {/* Main Container */}
           <main className="main-content">
-            {/* Conditional Tab Rendering - Protected with Tab-Level Error Boundary */}
+            {/* Conditional Tab Rendering - Protected with Tab-Level Error Boundary & Suspense */}
             <ErrorBoundary key={activeTab}>
+              <Suspense
+                fallback={
+                  <div className="glass-card" style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Loading institutional desk module...
+                  </div>
+                }
+              >
               {activeTab === 'dashboard' && (
                 <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box', minWidth: 0 }}>
                   {/* Upper Workstation Row: Charting Mainstage (Left) + Trading Desk Sidebar (Right) */}
@@ -579,6 +646,11 @@ export function App() {
                         portfolio={portfolio}
                         onOpenTradeModal={handleOpenTrade}
                         onTradeComplete={loadPortfolio}
+                      />
+
+                      <OrderBookDepthWidget
+                        symbol={activeSymbol}
+                        onOpenTradeModal={handleOpenTrade}
                       />
 
                       <WatchlistTable
@@ -654,6 +726,8 @@ export function App() {
                   onReorderWatchlist={handleReorderWatchlist}
                   onSwitchWatchlist={handleSwitchWatchlist}
                   onCreateWatchlist={handleCreateWatchlist}
+                  onRenameWatchlist={handleRenameWatchlist}
+                  onDeleteWatchlist={handleDeleteWatchlist}
                   onToggleAlert={handleToggleAlert}
                   onDeleteAlert={handleDeleteAlert}
                   onUpdateAlert={handleUpdateAlert}
@@ -699,6 +773,7 @@ export function App() {
                   onSelectSymbol={handleSelectSymbolAndGoDashboard}
                 />
               )}
+              </Suspense>
             </ErrorBoundary>
           </main>
 
@@ -722,90 +797,95 @@ export function App() {
         </div>
       </div>
 
-      {/* Modals */}
-      {isAlertModalOpen && (
-        <AlertModal
-          symbol={activeSymbol}
-          watchlistSymbols={watchlistSymbols}
-          onClose={handleCloseAlertModal}
-          onAlertCreated={(newAlert) => {
-            setAlerts((prev) => [newAlert, ...prev]);
+      {/* Lazy-Loaded Modals */}
+      <Suspense fallback={null}>
+        {isAlertModalOpen && (
+          <AlertModal
+            symbol={activeSymbol}
+            watchlistSymbols={watchlistSymbols}
+            onClose={handleCloseAlertModal}
+            onAlertCreated={(newAlert) => {
+              setAlerts((prev) => [newAlert, ...prev]);
+            }}
+          />
+        )}
+
+        {isTradeModalOpen && (
+          <TradeModal
+            defaultSymbol={tradeTargetSymbol}
+            portfolio={portfolio}
+            user={user}
+            onClose={handleCloseTradeModal}
+            onTradeComplete={loadPortfolio}
+            lockedAsset={lockedAsset}
+          />
+        )}
+
+        {isAutoPredictorOpen && (
+          <AutoPredictorModal
+            isOpen={isAutoPredictorOpen}
+            onClose={handleCloseAutoPredictor}
+            onLockAsset={handleLockAsset}
+            activeLockedAsset={lockedAsset}
+            onSelectSymbol={handleSelectSymbolAndGoDashboard}
+            onOpenTradeModal={handleOpenTrade}
+          />
+        )}
+
+        {isAuthModalOpen && (
+          <AuthModal
+            onClose={handleCloseAuthModal}
+            initialResetData={resetTokenData}
+          />
+        )}
+
+        {isSecurityModalOpen && (
+          <SecurityModal
+            isOpen={isSecurityModalOpen}
+            onClose={() => setIsSecurityModalOpen(false)}
+          />
+        )}
+
+        {deepRecordModal.isOpen && (
+          <StockDeepRecordModal
+            isOpen={deepRecordModal.isOpen}
+            symbol={deepRecordModal.symbol}
+            initialItem={deepRecordModal.item}
+            isInWatchlist={watchlistSymbols.includes(deepRecordModal.symbol || activeSymbol)}
+            onToggleWatchlist={(sym) => handleToggleWatchlist(sym || activeSymbol)}
+            onOpenAlertModal={(sym) => {
+              handleCloseDeepRecord();
+              handleOpenAlertModal(sym || activeSymbol);
+            }}
+            onOpenTradeModal={(sym) => {
+              handleCloseDeepRecord();
+              handleOpenTrade(sym || activeSymbol);
+            }}
+            onOpenWorkstationChart={(sym) => {
+              handleCloseDeepRecord();
+              if (sym) setActiveSymbol(sym);
+              setActiveTab('dashboard');
+            }}
+            onClose={handleCloseDeepRecord}
+          />
+        )}
+
+        {/* Floating AI Trading Advisor */}
+        <AIAssistant
+          activeSymbol={activeSymbol}
+          onNavigate={(tab) => {
+            const gated = ['watchlist-alerts', 'watchlist', 'alerts', 'portfolio', 'profile'].includes(tab);
+            if (gated && !token) {
+              setIsAuthModalOpen(true);
+              return;
+            }
+            setActiveTab(tab);
+            window.scrollTo({ top: 0, behavior: 'instant' });
           }}
+          onOpenTrade={(sym) => handleOpenTrade(sym)}
+          onOpenAutoPredictor={() => setIsAutoPredictorOpen(true)}
         />
-      )}
-
-      {isTradeModalOpen && (
-        <TradeModal
-          defaultSymbol={tradeTargetSymbol}
-          portfolio={portfolio}
-          user={user}
-          onClose={handleCloseTradeModal}
-          onTradeComplete={loadPortfolio}
-          lockedAsset={lockedAsset}
-        />
-      )}
-
-      {/* AI Goal-Fit Predictor & Strategy Blueprint Modal */}
-      <AutoPredictorModal
-        isOpen={isAutoPredictorOpen}
-        onClose={handleCloseAutoPredictor}
-        onLockAsset={handleLockAsset}
-        activeLockedAsset={lockedAsset}
-        onSelectSymbol={handleSelectSymbolAndGoDashboard}
-        onOpenTradeModal={handleOpenTrade}
-      />
-
-      {isAuthModalOpen && (
-        <AuthModal
-          onClose={handleCloseAuthModal}
-          initialResetData={resetTokenData}
-        />
-      )}
-
-      {/* Autonomous Cyber Security Defense Center Modal */}
-      <SecurityModal
-        isOpen={isSecurityModalOpen}
-        onClose={() => setIsSecurityModalOpen(false)}
-      />
-
-      {/* Complete Historical Stock Record & Valuation Modal (Triggered from Market Pulse & Anywhere) */}
-      <StockDeepRecordModal
-        isOpen={deepRecordModal.isOpen}
-        symbol={deepRecordModal.symbol}
-        initialItem={deepRecordModal.item}
-        isInWatchlist={watchlistSymbols.includes(deepRecordModal.symbol || activeSymbol)}
-        onToggleWatchlist={(sym) => handleToggleWatchlist(sym || activeSymbol)}
-        onOpenAlertModal={(sym) => {
-          handleCloseDeepRecord();
-          handleOpenAlertModal(sym || activeSymbol);
-        }}
-        onOpenTradeModal={(sym) => {
-          handleCloseDeepRecord();
-          handleOpenTrade(sym || activeSymbol);
-        }}
-        onOpenWorkstationChart={(sym) => {
-          handleCloseDeepRecord();
-          if (sym) setActiveSymbol(sym);
-          setActiveTab('dashboard');
-        }}
-        onClose={handleCloseDeepRecord}
-      />
-
-      {/* Floating AI Trading Advisor */}
-      <AIAssistant
-        activeSymbol={activeSymbol}
-        onNavigate={(tab) => {
-          const gated = ['watchlist-alerts', 'watchlist', 'alerts', 'portfolio', 'profile'].includes(tab);
-          if (gated && !token) {
-            setIsAuthModalOpen(true);
-            return;
-          }
-          setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'instant' });
-        }}
-        onOpenTrade={(sym) => handleOpenTrade(sym)}
-        onOpenAutoPredictor={() => setIsAutoPredictorOpen(true)}
-      />
+      </Suspense>
     </div>
   );
 }

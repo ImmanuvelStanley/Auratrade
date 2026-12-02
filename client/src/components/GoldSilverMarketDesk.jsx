@@ -51,6 +51,7 @@ import {
 import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { downloadBullionInvoicePdf, downloadBullionMarketPdf } from '../utils/statementPdfGenerator';
 
 // 57 Major Indian Bullion Hubs across All States & Territories
@@ -914,6 +915,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
   isActive = true
 }) {
   const { user } = useAuth();
+  const workstationPrefs = useWorkstationPrefs(user?.id);
   const { theme } = useTheme();
   const isLight = theme === 'light';
   // Always initialize with instant data so the screen NEVER blocks with a spinner
@@ -937,9 +939,22 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
 
   // Jewellery Calculator States (Supports all precious metal categories: 24K, 22K, 18K, 14K Gold & 999, 925 Silver)
   const [calcPurity, setCalcPurity] = useState('22k'); // '24k' | '22k' | '18k' | '14k' | 'silver' | 'silver925'
-  const [calcWeight, setCalcWeight] = useState(10);
+  const [calcUnit, setCalcUnit] = useState(() => workstationPrefs.defaultBullionUnit || 'g'); // 'g' | 'oz' | 'kg' | 'tola'
+  const [calcWeight, setCalcWeight] = useState(() => {
+    const u = workstationPrefs.defaultBullionUnit || 'g';
+    if (u === 'oz') return 1;
+    if (u === 'kg') return 0.1;
+    if (u === 'tola') return 1;
+    return 10;
+  });
   const [calcMakingPercent, setCalcMakingPercent] = useState(10);
   const [expandedHallmarkKey, setExpandedHallmarkKey] = useState(null);
+
+  useEffect(() => {
+    if (workstationPrefs.defaultBullionUnit) {
+      setCalcUnit(workstationPrefs.defaultBullionUnit);
+    }
+  }, [workstationPrefs.defaultBullionUnit]);
 
   // Advanced Bullion Workstation States
   // 1. Technical Charts
@@ -1033,6 +1048,31 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
     };
   });
   const [showInvoiceClientModal, setShowInvoiceClientModal] = useState(false);
+  // Honor workstationPrefs.preferredBullionHub and workstationPrefs.autoFillInvoiceProfile
+  useEffect(() => {
+    const hubStr = String(workstationPrefs.preferredBullionHub || '').toLowerCase();
+    if (!selectedCityForCalc && hubStr && Array.isArray(data?.cityWiseRates)) {
+      const matched = data.cityWiseRates.find((c) => hubStr.includes(String(c.city || '').toLowerCase()));
+      if (matched) setSelectedCityForCalc(matched.city);
+    }
+  }, [workstationPrefs.preferredBullionHub, data?.cityWiseRates, selectedCityForCalc]);
+
+  useEffect(() => {
+    if (workstationPrefs.autoFillInvoiceProfile !== false && user && !invoiceClientDetails.address) {
+      setInvoiceClientDetails((prev) => ({
+        name: prev.name || traderProfile?.legalName || traderProfile?.name || user?.name || '',
+        phone: prev.phone || user?.phone || traderProfile?.phone || '',
+        email: prev.email || user?.email || traderProfile?.email || '',
+        address:
+          prev.address ||
+          (traderProfile?.streetAddress
+            ? `${traderProfile.streetAddress}, ${traderProfile.city || ''} ${traderProfile.postalCode || ''}`.trim()
+            : traderProfile?.address || ''),
+        pan: prev.pan || traderProfile?.pan || traderProfile?.taxId || ''
+      }));
+    }
+  }, [workstationPrefs.autoFillInvoiceProfile, user, traderProfile]);
+
   const [invoiceModalPreview, setInvoiceModalPreview] = useState(false);
 
   // Auto-switch profile and bullion invoice details whenever active authenticated user changes or logs out
@@ -1375,7 +1415,15 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
     return () => window.removeEventListener('workstation_prefs_changed', onPrefs);
   }, []);
 
-  const validWeight = Math.max(0, parseFloat(calcWeight) || 0);
+  const BULLION_UNIT_META = {
+    g: { label: 'Grams', short: 'g', gramsPerUnit: 1, step: '0.1' },
+    oz: { label: 'Troy Oz', short: 'oz', gramsPerUnit: 31.1035, step: '0.05' },
+    kg: { label: 'Kilograms', short: 'kg', gramsPerUnit: 1000, step: '0.01' },
+    tola: { label: 'Tola', short: 'tola', gramsPerUnit: 11.6638, step: '0.1' }
+  };
+  const activeUnitMeta = BULLION_UNIT_META[calcUnit] || BULLION_UNIT_META.g;
+  const rawUnitWeight = Math.max(0, parseFloat(calcWeight) || 0);
+  const validWeight = parseFloat((rawUnitWeight * activeUnitMeta.gramsPerUnit).toFixed(3));
   const validMakingPct = Math.max(0, parseFloat(calcMakingPercent) || 0);
   const baseMetalCost = Math.round(ratePerGram * validWeight);
   const makingChargesCost = Math.round(baseMetalCost * (validMakingPct / 100));
@@ -4193,20 +4241,41 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                 </div>
               </div>
 
-              {/* 2. Weight in Grams */}
+              {/* 2. Weight & Unit Selector (synced with defaultBullionUnit preference) */}
               <div style={{ marginBottom: '1.25rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
                   <label style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>
-                    2. Weight in Grams
+                    2. Weight ({activeUnitMeta.label})
                   </label>
-                  <span className="font-mono text-bull" style={{ fontWeight: 800, fontSize: '0.85rem' }}>
-                    {validWeight} Grams
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                    {['g', 'oz', 'kg', 'tola'].map((uKey) => (
+                      <button
+                        key={uKey}
+                        type="button"
+                        onClick={() => setCalcUnit(uKey)}
+                        style={{
+                          padding: '0.14rem 0.42rem',
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          borderRadius: '4px',
+                          border: calcUnit === uKey ? '1px solid var(--warning-amber)' : '1px solid var(--border-subtle)',
+                          background: calcUnit === uKey ? 'rgba(245, 158, 11, 0.2)' : 'transparent',
+                          color: calcUnit === uKey ? 'var(--warning-amber)' : 'var(--text-muted)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {uKey.toUpperCase()}
+                      </button>
+                    ))}
+                    <span className="font-mono text-bull" style={{ fontWeight: 800, fontSize: '0.82rem', marginLeft: '0.25rem' }}>
+                      {validWeight}g
+                    </span>
+                  </div>
                 </div>
                 <input
                   type="number"
-                  step="0.1"
-                  min="0.1"
+                  step={activeUnitMeta.step}
+                  min="0.01"
                   value={calcWeight}
                   onChange={(e) => setCalcWeight(e.target.value)}
                   style={{
@@ -4243,25 +4312,29 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                       { label: '50g (Bridal Set)', val: 50 },
                       { label: '100g (Gold Bar)', val: 100 }
                     ]
-                  ).map((chip) => (
+                  ).map((chip) => {
+                    const convertedVal = calcUnit === 'g' ? chip.val : Number((chip.val / activeUnitMeta.gramsPerUnit).toFixed(3));
+                    const isChipActive = Math.abs(validWeight - chip.val) < 0.05;
+                    return (
                     <button
                       key={chip.label}
                       type="button"
-                      onClick={() => setCalcWeight(chip.val)}
+                      onClick={() => setCalcWeight(convertedVal)}
                       style={{
                         padding: '0.25rem 0.5rem',
                         fontSize: '0.72rem',
                         borderRadius: '4px',
                         border: '1px solid var(--border-subtle)',
-                        background: calcWeight == chip.val ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.04)',
-                        color: calcWeight == chip.val ? 'var(--warning-amber)' : 'var(--text-secondary)',
+                        background: isChipActive ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.04)',
+                        color: isChipActive ? 'var(--warning-amber)' : 'var(--text-secondary)',
                         cursor: 'pointer',
                         fontWeight: 700
                       }}
                     >
                       {chip.label}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -5084,9 +5157,28 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                     <ShieldCheck size={22} />
                   </div>
                   <div>
-                    <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                      Interactive BIS HUID Hallmark Authenticity Verifier
-                    </h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                        Interactive BIS HUID Hallmark Authenticity Verifier
+                      </h4>
+                      <span
+                        className="status-pill font-mono"
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          background: 'rgba(245, 158, 11, 0.14)',
+                          border: '1px solid rgba(245, 158, 11, 0.35)',
+                          color: 'var(--warning-amber)'
+                        }}
+                      >
+                        Assay Standard:{' '}
+                        {workstationPrefs.hallmarkStandard === 'lbma'
+                          ? 'LBMA Good Delivery (999.9)'
+                          : workstationPrefs.hallmarkStandard === 'comex'
+                            ? 'COMEX Vault Assay (999)'
+                            : 'BIS HUID (IS 1417)'}
+                      </span>
+                    </div>
                     <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                       Test & validate 6-digit laser-engraved Hallmark Unique Identification (IS 1417:2024 compliance)
                     </span>
