@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Search,
@@ -15,9 +16,12 @@ import {
 import { useSocket } from '../context/SocketContext';
 import { CountryFlag } from './CountryFlag';
 import { getCurrencyPrefix } from '../utils/currencyUtils';
+import { defaultAllCompanies } from '../data/defaultAllCompanies';
 
-// Cache market companies in module memory so subsequent modal opens are instantaneous (0ms)
-let cachedMarketCompanies = null;
+// Pre-seeded market catalog so Watchlist Chooser opens with 0ms populated assets
+let cachedMarketCompanies = Array.isArray(defaultAllCompanies?.companies) && defaultAllCompanies.companies.length > 0
+  ? defaultAllCompanies.companies
+  : null;
 
 const MARKET_REGIONS = [
   { id: 'all', label: 'All Markets', flag: 'ALL', count: '300+' },
@@ -100,6 +104,15 @@ export function WatchlistCompanyChooserModal({
     };
   }, [isOpen]);
 
+  // Build dynamic sector list covering all loaded market sectors (including Precious Metals, Financials, Digital Asset)
+  const sectorOptions = useMemo(() => {
+    const set = new Set(SECTORS.filter((s) => s !== 'All Sectors'));
+    (companies || []).forEach((c) => {
+      if (c?.sector) set.add(c.sector);
+    });
+    return ['All Sectors', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [companies]);
+
   // Filter companies based on client needs
   const filteredCompanies = useMemo(() => {
     let list = companies;
@@ -135,25 +148,14 @@ export function WatchlistCompanyChooserModal({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="modal-overlay" onClick={onClose}>
+  const modalContent = (
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Watchlist Asset Chooser" onClick={onClose}>
       <div
         className="watchlist-chooser-modal-card"
         onClick={(e) => e.stopPropagation()}
       >
         {/* MODAL HEADER */}
-        <div
-          style={{
-            padding: '1rem clamp(0.75rem, 2.5vw, 1.5rem)',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'var(--bg-card)',
-            gap: '0.75rem',
-            flexShrink: 0
-          }}
-        >
+        <div className="watchlist-chooser-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
             <div
               style={{
@@ -177,7 +179,7 @@ export function WatchlistCompanyChooserModal({
                 <h2
                   style={{
                     fontFamily: 'var(--font-brand)',
-                    fontSize: 'clamp(1.1rem, 2.5vw, 1.3rem)',
+                    fontSize: 'clamp(1.05rem, 2.5vw, 1.28rem)',
                     fontWeight: 800,
                     margin: 0,
                     color: 'var(--text-primary)',
@@ -201,8 +203,8 @@ export function WatchlistCompanyChooserModal({
                   {watchlistSymbols.length} Monitored
                 </span>
               </div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px', lineHeight: 1.3 }}>
-                Choose companies across global markets & regional exchanges to customize your live streaming desk
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px', lineHeight: 1.3 }}>
+                Choose companies across global markets &amp; regional exchanges to customize your live streaming desk
               </div>
             </div>
           </div>
@@ -219,27 +221,14 @@ export function WatchlistCompanyChooserModal({
         </div>
 
         {/* REGIONAL MARKET SELECTOR TABS */}
-        <div
-          style={{
-            padding: '0.65rem clamp(0.75rem, 2.5vw, 1.5rem)',
-            borderBottom: '1px solid var(--border-subtle)',
-            background: 'var(--bg-input)',
-            overflowX: 'auto',
-            WebkitOverflowScrolling: 'touch',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            flexShrink: 0
-          }}
-        >
+        <div className="watchlist-chooser-regions">
           <span
             style={{
-              fontSize: '0.72rem',
+              fontSize: '0.71rem',
               fontWeight: 700,
               color: 'var(--text-muted)',
               textTransform: 'uppercase',
               letterSpacing: '0.04em',
-              marginRight: '0.2rem',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.3rem',
@@ -258,26 +247,7 @@ export function WatchlistCompanyChooserModal({
                 key={reg.id}
                 type="button"
                 onClick={() => setSelectedRegion(reg.id)}
-                style={{
-                  background: isActive
-                    ? 'linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(99, 102, 241, 0.25))'
-                    : 'var(--bg-card)',
-                  color: isActive ? 'var(--text-cyan)' : 'var(--text-secondary)',
-                  border: isActive
-                    ? '1px solid rgba(6, 182, 212, 0.5)'
-                    : '1px solid var(--border-subtle)',
-                  borderRadius: '20px',
-                  padding: '0.35rem 0.85rem',
-                  fontSize: '0.78rem',
-                  fontWeight: isActive ? 700 : 500,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                  transition: 'all 0.15s ease'
-                }}
+                className={`watchlist-chooser-region-btn ${isActive ? 'active' : ''}`}
               >
                 <span>{reg.label}</span>
               </button>
@@ -286,34 +256,8 @@ export function WatchlistCompanyChooserModal({
         </div>
 
         {/* SEARCH & SECTOR FILTER CONTROL BAR */}
-        <div
-          style={{
-            padding: '0.75rem clamp(0.75rem, 2.5vw, 1.5rem)',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '0.65rem',
-            flexShrink: 0
-          }}
-        >
-          {/* Real-time Search Input */}
-          <div
-            style={{
-              flex: '1 1 200px',
-              minWidth: '160px',
-              maxWidth: '460px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'var(--bg-input)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '0.4rem 0.75rem',
-              boxSizing: 'border-box'
-            }}
-          >
+        <div className="watchlist-chooser-controls">
+          <div className="watchlist-chooser-search">
             <Search size={15} style={{ color: 'var(--accent-cyan)', flexShrink: 0 }} />
             <input
               type="text"
@@ -328,7 +272,7 @@ export function WatchlistCompanyChooserModal({
                 border: 'none',
                 outline: 'none',
                 color: 'var(--text-primary)',
-                fontSize: '0.85rem',
+                fontSize: '0.84rem',
                 width: '100%',
                 minWidth: 0
               }}
@@ -346,10 +290,9 @@ export function WatchlistCompanyChooserModal({
             )}
           </div>
 
-          {/* Sector Dropdown & Count Display */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>Sector:</span>
+          <div className="watchlist-chooser-meta-group">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: '1 1 auto' }}>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>Sector:</span>
               <select
                 id="watchlist-chooser-sector-select"
                 name="chooserSector"
@@ -357,14 +300,15 @@ export function WatchlistCompanyChooserModal({
                 value={selectedSector}
                 onChange={(e) => setSelectedSector(e.target.value)}
                 style={{
-                  padding: '0.35rem 1.6rem 0.35rem 0.55rem',
+                  padding: '0.35rem 1.75rem 0.35rem 0.6rem',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   borderRadius: '6px',
-                  minWidth: '110px'
+                  minWidth: '140px',
+                  flex: '1 1 auto'
                 }}
               >
-                {SECTORS.map((sec) => (
+                {sectorOptions.map((sec) => (
                   <option key={sec} value={sec}>
                     {sec}
                   </option>
@@ -372,17 +316,7 @@ export function WatchlistCompanyChooserModal({
               </select>
             </div>
 
-            <div
-              style={{
-                fontSize: '0.75rem',
-                color: 'var(--text-muted)',
-                background: 'var(--bg-input)',
-                padding: '0.35rem 0.65rem',
-                borderRadius: '6px',
-                border: '1px solid var(--border-subtle)',
-                whiteSpace: 'nowrap'
-              }}
-            >
+            <div className="watchlist-chooser-count-pill">
               Showing <strong style={{ color: 'var(--text-primary)' }}>{filteredCompanies.length}</strong> of {companies.length} assets
             </div>
           </div>
@@ -394,12 +328,13 @@ export function WatchlistCompanyChooserModal({
             flex: 1,
             overflowY: 'auto',
             overflowX: 'hidden',
-            padding: '1rem clamp(0.75rem, 2.5vw, 1.5rem)',
+            padding: '0.95rem clamp(0.75rem, 2.2vw, 1.35rem)',
             boxSizing: 'border-box',
-            width: '100%'
+            width: '100%',
+            minHeight: 0
           }}
         >
-          {loading ? (
+          {loading && companies.length === 0 ? (
             <div style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>
               <div className="loading-spinner" style={{ margin: '0 auto 1rem', width: '28px', height: '28px' }} />
               Loading verified companies across global market exchanges...
@@ -419,7 +354,7 @@ export function WatchlistCompanyChooserModal({
                 No companies found
               </div>
               <p style={{ fontSize: '0.82rem', margin: '0 auto 1rem', maxWidth: '400px' }}>
-                No assets matched your search "{searchQuery}" in the selected market filter.
+                No assets matched your search &ldquo;{searchQuery}&rdquo; in the selected market filter.
               </p>
               <button
                 type="button"
@@ -435,14 +370,7 @@ export function WatchlistCompanyChooserModal({
               </button>
             </div>
           ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
-                gap: '0.75rem',
-                width: '100%'
-              }}
-            >
+            <div className="watchlist-chooser-grid">
               {filteredCompanies.map((c) => {
                 const inWatchlist = watchlistSymbols.includes(c.symbol);
                 const live = quotes[c.symbol];
@@ -453,31 +381,18 @@ export function WatchlistCompanyChooserModal({
                 return (
                   <div
                     key={c.symbol}
-                    style={{
-                      background: inWatchlist ? 'rgba(6, 182, 212, 0.08)' : 'var(--bg-input)',
-                      border: inWatchlist ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid var(--border-subtle)',
-                      borderRadius: '10px',
-                      padding: '0.85rem 0.95rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      transition: 'all 0.18s ease',
-                      position: 'relative',
-                      minWidth: 0,
-                      boxSizing: 'border-box',
-                      overflow: 'hidden'
-                    }}
+                    className={`watchlist-chooser-item-card ${inWatchlist ? 'is-added' : ''}`}
                   >
-                    {/* Top Row: Country Flag, Market Exchange & Ticker */}
+                    {/* Top Row: Country Flag, Market Exchange & Market Cap */}
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.45rem', gap: '0.4rem', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem', gap: '0.4rem', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, overflow: 'hidden' }}>
                           <CountryFlag country={c.country} countryCode={c.countryCode} symbol={c.symbol} countryFlag={c.countryFlag} size="md" />
                           <span
                             style={{
                               fontSize: '0.66rem',
                               fontFamily: 'var(--font-mono)',
-                              padding: '0.1rem 0.4rem',
+                              padding: '0.12rem 0.42rem',
                               background: 'var(--bg-card)',
                               borderRadius: '4px',
                               color: 'var(--accent-cyan)',
@@ -506,7 +421,7 @@ export function WatchlistCompanyChooserModal({
                       </div>
 
                       {/* Symbol & Sector */}
-                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.4rem', marginBottom: '0.2rem', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem', marginBottom: '0.2rem', minWidth: 0 }}>
                         <span
                           style={{
                             fontFamily: 'var(--font-mono)',
@@ -516,7 +431,9 @@ export function WatchlistCompanyChooserModal({
                             letterSpacing: '0.02em',
                             cursor: onSelectSymbol ? 'pointer' : 'default',
                             whiteSpace: 'nowrap',
-                            flexShrink: 0
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            minWidth: 0
                           }}
                           onClick={() => {
                             if (onSelectSymbol) {
@@ -529,12 +446,13 @@ export function WatchlistCompanyChooserModal({
                         </span>
                         <span
                           style={{
-                            fontSize: '0.68rem',
-                            padding: '0.1rem 0.35rem',
+                            fontSize: '0.67rem',
+                            padding: '0.12rem 0.42rem',
                             background: 'var(--bg-card)',
+                            border: '1px solid var(--border-subtle)',
                             borderRadius: '4px',
                             color: 'var(--text-secondary)',
-                            maxWidth: '120px',
+                            maxWidth: '132px',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -548,13 +466,13 @@ export function WatchlistCompanyChooserModal({
 
                       <div
                         style={{
-                          fontSize: '0.78rem',
+                          fontSize: '0.77rem',
                           color: 'var(--text-secondary)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           maxWidth: '100%',
-                          marginBottom: '0.75rem'
+                          marginBottom: '0.7rem'
                         }}
                         title={c.name}
                       >
@@ -568,7 +486,6 @@ export function WatchlistCompanyChooserModal({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        flexWrap: 'wrap',
                         gap: '0.45rem',
                         paddingTop: '0.6rem',
                         borderTop: '1px solid var(--border-subtle)',
@@ -577,13 +494,13 @@ export function WatchlistCompanyChooserModal({
                       }}
                     >
                       {/* Price & Change Pill */}
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', flexShrink: 0 }}>
-                        <span className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.35rem', minWidth: 0, overflow: 'hidden' }}>
+                        <span className="font-mono" style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                           {getCurrencyPrefix(live?.currency || c.currency, c.symbol)}{price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                         <span
                           className={`quote-change-pill ${isBull ? 'bull' : 'bear'}`}
-                          style={{ fontSize: '0.7rem', padding: '0.1rem 0.35rem' }}
+                          style={{ fontSize: '0.68rem', padding: '0.1rem 0.34rem', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }}
                         >
                           {isBull ? '+' : ''}
                           {changePercent.toFixed(2)}%
@@ -597,8 +514,8 @@ export function WatchlistCompanyChooserModal({
                           className="watchlist-action-btn in-watchlist"
                           onClick={() => onRemoveFromWatchlist(c.symbol)}
                           style={{
-                            padding: '0.35rem 0.65rem',
-                            fontSize: '0.74rem',
+                            padding: '0.34rem 0.62rem',
+                            fontSize: '0.73rem',
                             fontWeight: 700,
                             borderRadius: '6px',
                             background: 'rgba(16, 185, 129, 0.15)',
@@ -607,7 +524,7 @@ export function WatchlistCompanyChooserModal({
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '0.3rem',
+                            gap: '0.28rem',
                             transition: 'all 0.15s ease',
                             flexShrink: 0,
                             whiteSpace: 'nowrap'
@@ -623,8 +540,8 @@ export function WatchlistCompanyChooserModal({
                           className="watchlist-action-btn add"
                           onClick={() => onAddToWatchlist(c.symbol)}
                           style={{
-                            padding: '0.35rem 0.75rem',
-                            fontSize: '0.74rem',
+                            padding: '0.34rem 0.68rem',
+                            fontSize: '0.73rem',
                             fontWeight: 700,
                             borderRadius: '6px',
                             background: 'var(--accent-primary, #2563eb)',
@@ -633,7 +550,7 @@ export function WatchlistCompanyChooserModal({
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '0.3rem',
+                            gap: '0.28rem',
                             transition: 'all 0.15s ease',
                             boxShadow: '0 2px 8px rgba(6, 182, 212, 0.25)',
                             flexShrink: 0,
@@ -654,21 +571,9 @@ export function WatchlistCompanyChooserModal({
         </div>
 
         {/* MODAL FOOTER */}
-        <div
-          style={{
-            padding: '0.85rem clamp(0.75rem, 2.5vw, 1.5rem)',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '0.6rem',
-            background: 'var(--bg-card)',
-            flexShrink: 0
-          }}
-        >
+        <div className="watchlist-chooser-footer">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            <Zap size={14} style={{ color: '#10b981' }} fill="currentColor" />
+            <Zap size={14} style={{ color: '#10b981', flexShrink: 0 }} fill="currentColor" />
             <span>
               <strong style={{ color: 'var(--text-primary)' }}>{watchlistSymbols.length}</strong> companies actively streaming in your Live Watchlist
             </span>
@@ -693,6 +598,8 @@ export function WatchlistCompanyChooserModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
 
 export default WatchlistCompanyChooserModal;

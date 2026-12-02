@@ -7424,9 +7424,9 @@ select option:checked {
   background: rgba(37, 99, 235, 0.08) !important;
 }
 .watchlist-chooser-modal-card {
-  width: min(1080px, 96vw);
+  width: min(1080px, 95vw);
   max-width: 1080px;
-  height: min(860px, 90vh);
+  height: min(840px, 90vh);
   max-height: 90vh;
   display: flex;
   flex-direction: column;
@@ -7442,10 +7442,130 @@ select option:checked {
   animation: modal-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   box-sizing: border-box;
 }
+.watchlist-chooser-header {
+  padding: 0.95rem clamp(0.85rem, 2.2vw, 1.35rem);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-card);
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+.watchlist-chooser-regions {
+  padding: 0.62rem clamp(0.85rem, 2.2vw, 1.35rem);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+.watchlist-chooser-region-btn {
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 0.3rem 0.78rem;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+.watchlist-chooser-region-btn.active {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(99, 102, 241, 0.25));
+  color: var(--text-cyan);
+  border-color: rgba(6, 182, 212, 0.5);
+  font-weight: 700;
+}
+.watchlist-chooser-controls {
+  padding: 0.72rem clamp(0.85rem, 2.2vw, 1.35rem);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+.watchlist-chooser-search {
+  flex: 1 1 240px;
+  min-width: 180px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.4rem 0.75rem;
+  box-sizing: border-box;
+}
+.watchlist-chooser-meta-group {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.watchlist-chooser-count-pill {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  padding: 0.36rem 0.68rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.watchlist-chooser-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+.watchlist-chooser-item-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.85rem 0.92rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.watchlist-chooser-item-card.is-added {
+  background: rgba(6, 182, 212, 0.08);
+  border-color: rgba(6, 182, 212, 0.42);
+}
+.watchlist-chooser-footer {
+  padding: 0.82rem clamp(0.85rem, 2.2vw, 1.35rem);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  background: var(--bg-card);
+  flex-shrink: 0;
+}
 [data-theme="light"] .watchlist-chooser-modal-card {
   background: #fff !important;
   border-color: rgba(37, 99, 235, 0.45) !important;
   box-shadow: 0 25px 70px #0000001f !important;
+}
+@media (max-width: 960px) {
+  .watchlist-chooser-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 768px) {
   .watchlist-chooser-modal-card {
@@ -7454,6 +7574,20 @@ select option:checked {
     height: 92vh !important;
     max-height: 92vh !important;
     overflow: hidden !important;
+  }
+  .watchlist-chooser-regions {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .watchlist-chooser-meta-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 600px) {
+  .watchlist-chooser-grid {
+    grid-template-columns: 1fr;
   }
 }
 .watchlist-action-btn.in-watchlist:hover {
