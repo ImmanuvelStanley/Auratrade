@@ -118,7 +118,6 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   const prevPricesRef = useRef({});
   const isFetchingRef = useRef(false);
   const [flashingIndices, setFlashingIndices] = useState({});
-  const [liveFxRates, setLiveFxRates] = useState(() => ({ ...CANONICAL_FX_RATES }));
   const [macroCalendarFilter, setMacroCalendarFilter] = useState('ALL'); // 'ALL' | 'NEWS' | 'EARNINGS' | 'MACRO'
   const [liveMarketNews, setLiveMarketNews] = useState([]);
   const [liveFxRates, setLiveFxRates] = useState(() => ({ ...CANONICAL_FX_RATES }));
@@ -227,14 +226,6 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   useEffect(() => {
     if (!isActive) return;
     fetchGlobalIndices(region);
-    fetch('/api/stocks/precious-metals')
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data?.exchangeRates) {
-          setLiveFxRates((prev) => ({ ...prev, ...json.data.exchangeRates }));
-        }
-      })
-      .catch(() => { });
     fetch('/api/alerts/market-feed?focus=SPY,QQQ,NVDA,AAPL,MSFT,GOLD')
       .then((r) => r.json())
       .then((json) => {
@@ -242,7 +233,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
           setLiveMarketNews(json.notifications.slice(0, 8));
         }
       })
-      .catch(() => { });
+      .catch(() => {});
     fetch('/api/stocks/precious-metals')
       .then((r) => r.json())
       .then((json) => {
@@ -250,7 +241,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
           setLiveFxRates((prev) => ({ ...prev, ...json.data.exchangeRates }));
         }
       })
-      .catch(() => { });
+      .catch(() => {});
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchGlobalIndices(region);
