@@ -13242,6 +13242,139 @@ canvas {
   }
 }
 
+/* Global Major Indices: Fixed-Place Live Updates & New Macro Strips */
+.global-desk-container {
+  overflow-anchor: none;
+}
+
+.global-fixed-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.global-desk-container .tick-flash-up,
+.global-desk-container .tick-flash-down,
+.global-desk-container .nse-row-flash-up,
+.global-desk-container .nse-row-flash-down {
+  transform: none !important;
+}
+
+.global-tick-slot {
+  width: 14px;
+  display: inline-block;
+  text-align: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.global-fixed-row td {
+  height: 54px;
+  vertical-align: middle;
+}
+
+.global-kpi-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.global-kpi-card {
+  padding: 1rem 1.15rem !important;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.35rem;
+  box-sizing: border-box;
+}
+
+.global-kpi-kicker {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.global-kpi-name {
+  font-weight: 700;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.global-macro-futures-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.global-macro-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.22rem;
+  padding: 0.62rem 0.72rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s ease;
+}
+
+.global-macro-tile:hover {
+  border-color: var(--accent-cyan);
+}
+
+.global-regional-pulse-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.global-region-pulse-card {
+  padding: 0.88rem 1.05rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+  transition: border-color 0.15s ease;
+}
+
+.global-region-pulse-card.is-active {
+  border-color: rgba(6, 182, 212, 0.55) !important;
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.22);
+}
+
+@media (max-width: 1180px) {
+  .global-macro-futures-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .global-kpi-summary-grid,
+  .global-regional-pulse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .global-macro-futures-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .global-kpi-summary-grid,
+  .global-regional-pulse-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .bis-hallmark-cards-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
