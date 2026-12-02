@@ -907,7 +907,7 @@ body:before {
   }
 }
 .motion-entry {
-  animation: fadeInUp 0.15s ease-out;
+  animation: fadeInUp 0.08s ease-out;
 }
 .stagger-1,
 .stagger-2,

@@ -91,6 +91,7 @@ export function isTopicActive(activeTab, topicId) {
 export function TopicSidebar({
   activeTab,
   onSelectTopic,
+  onPrefetchTopic,
   isMobileOpen,
   onCloseMobile,
   onOpenAuthModal,
@@ -113,6 +114,9 @@ export function TopicSidebar({
         className={`sidebar-topic-btn ${active ? 'active' : ''}`}
         style={{ '--item-idx': itemIdx }}
         onClick={() => onSelectTopic(topic.id, topic.requiresAuth)}
+        onMouseEnter={() => onPrefetchTopic?.(topic.id)}
+        onFocus={() => onPrefetchTopic?.(topic.id)}
+        onTouchStart={() => onPrefetchTopic?.(topic.id)}
         title={topic.label}
         aria-current={active ? 'page' : undefined}
       >

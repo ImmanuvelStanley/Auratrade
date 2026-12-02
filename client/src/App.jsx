@@ -10,26 +10,66 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopicSidebar } from './components/TopicSidebar';
 import { OpeningReveal } from './components/OpeningReveal';
 
-const LiveQuoteCard = lazy(() => import('./components/LiveQuoteCard').then((m) => ({ default: m.LiveQuoteCard })));
-const StockChart = lazy(() => import('./components/StockChart').then((m) => ({ default: m.StockChart })));
-const WatchlistTable = lazy(() => import('./components/WatchlistTable').then((m) => ({ default: m.WatchlistTable })));
-const PortfolioView = lazy(() => import('./components/PortfolioView').then((m) => ({ default: m.PortfolioView })));
-const MarketPredictionCard = lazy(() => import('./components/MarketPredictionCard').then((m) => ({ default: m.MarketPredictionCard })));
-const QuickTradeWidget = lazy(() => import('./components/QuickTradeWidget').then((m) => ({ default: m.QuickTradeWidget })));
-const OrderBookDepthWidget = lazy(() => import('./components/OrderBookDepthWidget').then((m) => ({ default: m.OrderBookDepthWidget })));
-const AIAssistant = lazy(() => import('./components/AIAssistant').then((m) => ({ default: m.AIAssistant })));
-const AlertModal = lazy(() => import('./components/AlertModal').then((m) => ({ default: m.AlertModal })));
-const TradeModal = lazy(() => import('./components/TradeModal').then((m) => ({ default: m.TradeModal })));
-const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
-const UserProfile = lazy(() => import('./components/UserProfile').then((m) => ({ default: m.UserProfile })));
-const AutoPredictorModal = lazy(() => import('./components/AutoPredictorModal').then((m) => ({ default: m.AutoPredictorModal })));
-const NSEIndiaMarketDesk = lazy(() => import('./components/NSEIndiaMarketDesk').then((m) => ({ default: m.NSEIndiaMarketDesk })));
-const GlobalIndicesDesk = lazy(() => import('./components/GlobalIndicesDesk').then((m) => ({ default: m.GlobalIndicesDesk })));
-const GoldSilverMarketDesk = lazy(() => import('./components/GoldSilverMarketDesk').then((m) => ({ default: m.GoldSilverMarketDesk })));
-const SecurityModal = lazy(() => import('./components/SecurityModal').then((m) => ({ default: m.SecurityModal })));
-const WatchlistAlertsHub = lazy(() => import('./components/WatchlistAlertsHub').then((m) => ({ default: m.WatchlistAlertsHub })));
-const StockDeepRecordModal = lazy(() => import('./components/StockDeepRecordModal').then((m) => ({ default: m.StockDeepRecordModal })));
-const StockDeepRecordSection = lazy(() => import('./components/StockDeepRecordModal').then((m) => ({ default: m.StockDeepRecordSection })));
+const loadLiveQuoteCard = () => import('./components/LiveQuoteCard');
+const loadStockChart = () => import('./components/StockChart');
+const loadWatchlistTable = () => import('./components/WatchlistTable');
+const loadPortfolioView = () => import('./components/PortfolioView');
+const loadMarketPredictionCard = () => import('./components/MarketPredictionCard');
+const loadQuickTradeWidget = () => import('./components/QuickTradeWidget');
+const loadOrderBookDepthWidget = () => import('./components/OrderBookDepthWidget');
+const loadAIAssistant = () => import('./components/AIAssistant');
+const loadAlertModal = () => import('./components/AlertModal');
+const loadTradeModal = () => import('./components/TradeModal');
+const loadAuthModal = () => import('./components/AuthModal');
+const loadUserProfile = () => import('./components/UserProfile');
+const loadAutoPredictorModal = () => import('./components/AutoPredictorModal');
+const loadNSEIndiaMarketDesk = () => import('./components/NSEIndiaMarketDesk');
+const loadGlobalIndicesDesk = () => import('./components/GlobalIndicesDesk');
+const loadGoldSilverMarketDesk = () => import('./components/GoldSilverMarketDesk');
+const loadSecurityModal = () => import('./components/SecurityModal');
+const loadWatchlistAlertsHub = () => import('./components/WatchlistAlertsHub');
+const loadStockDeepRecordModal = () => import('./components/StockDeepRecordModal');
+
+const TAB_PREFETCHERS = {
+  dashboard: [loadLiveQuoteCard, loadStockChart, loadWatchlistTable, loadMarketPredictionCard, loadQuickTradeWidget, loadOrderBookDepthWidget, loadStockDeepRecordModal],
+  'nse-india': [loadNSEIndiaMarketDesk],
+  'global-indices': [loadGlobalIndicesDesk],
+  'gold-silver': [loadGoldSilverMarketDesk],
+  'watchlist-alerts': [loadWatchlistAlertsHub],
+  watchlist: [loadWatchlistAlertsHub],
+  alerts: [loadWatchlistAlertsHub],
+  portfolio: [loadPortfolioView],
+  profile: [loadUserProfile]
+};
+
+const prefetchTopicChunks = (topicId) => {
+  const loaders = TAB_PREFETCHERS[topicId];
+  if (!loaders) return;
+  loaders.forEach((fn) => {
+    try { fn().catch(() => {}); } catch (e) {}
+  });
+};
+
+const LiveQuoteCard = lazy(() => loadLiveQuoteCard().then((m) => ({ default: m.LiveQuoteCard })));
+const StockChart = lazy(() => loadStockChart().then((m) => ({ default: m.StockChart })));
+const WatchlistTable = lazy(() => loadWatchlistTable().then((m) => ({ default: m.WatchlistTable })));
+const PortfolioView = lazy(() => loadPortfolioView().then((m) => ({ default: m.PortfolioView })));
+const MarketPredictionCard = lazy(() => loadMarketPredictionCard().then((m) => ({ default: m.MarketPredictionCard })));
+const QuickTradeWidget = lazy(() => loadQuickTradeWidget().then((m) => ({ default: m.QuickTradeWidget })));
+const OrderBookDepthWidget = lazy(() => loadOrderBookDepthWidget().then((m) => ({ default: m.OrderBookDepthWidget })));
+const AIAssistant = lazy(() => loadAIAssistant().then((m) => ({ default: m.AIAssistant })));
+const AlertModal = lazy(() => loadAlertModal().then((m) => ({ default: m.AlertModal })));
+const TradeModal = lazy(() => loadTradeModal().then((m) => ({ default: m.TradeModal })));
+const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
+const UserProfile = lazy(() => loadUserProfile().then((m) => ({ default: m.UserProfile })));
+const AutoPredictorModal = lazy(() => loadAutoPredictorModal().then((m) => ({ default: m.AutoPredictorModal })));
+const NSEIndiaMarketDesk = lazy(() => loadNSEIndiaMarketDesk().then((m) => ({ default: m.NSEIndiaMarketDesk })));
+const GlobalIndicesDesk = lazy(() => loadGlobalIndicesDesk().then((m) => ({ default: m.GlobalIndicesDesk })));
+const GoldSilverMarketDesk = lazy(() => loadGoldSilverMarketDesk().then((m) => ({ default: m.GoldSilverMarketDesk })));
+const SecurityModal = lazy(() => loadSecurityModal().then((m) => ({ default: m.SecurityModal })));
+const WatchlistAlertsHub = lazy(() => loadWatchlistAlertsHub().then((m) => ({ default: m.WatchlistAlertsHub })));
+const StockDeepRecordModal = lazy(() => loadStockDeepRecordModal().then((m) => ({ default: m.StockDeepRecordModal })));
+const StockDeepRecordSection = lazy(() => loadStockDeepRecordModal().then((m) => ({ default: m.StockDeepRecordSection })));
 
 export function App() {
   const { user, token } = useAuth();
@@ -38,7 +78,36 @@ export function App() {
   const lastLandingAppliedUserRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('all-markets'); // 'all-markets' | 'dashboard' | 'gold-silver' | 'watchlist' | 'alerts' | 'portfolio' | 'profile' | 'nse-india' | 'global-indices'
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set(['all-markets']));
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  // Track visited tabs so returning to any tab switches instantaneously with 0ms re-mount lag
+  useEffect(() => {
+    const normalized = (activeTab === 'watchlist' || activeTab === 'alerts') ? 'watchlist-alerts' : activeTab;
+    setVisitedTabs((prev) => {
+      if (prev.has(normalized)) return prev;
+      const next = new Set(prev);
+      next.add(normalized);
+      return next;
+    });
+  }, [activeTab]);
+
+  // Background idle prefetch of all secondary desk chunks right after first paint so clicks never wait
+  useEffect(() => {
+    const warmAllDesks = () => {
+      ['dashboard', 'nse-india', 'global-indices', 'gold-silver', 'portfolio', 'watchlist-alerts', 'profile'].forEach(prefetchTopicChunks);
+    };
+    const timer = typeof window !== 'undefined' && 'requestIdleCallback' in window
+      ? window.requestIdleCallback(warmAllDesks, { timeout: 600 })
+      : setTimeout(warmAllDesks, 200);
+    return () => {
+      if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timer === 'number') {
+        window.cancelIdleCallback(timer);
+      } else {
+        clearTimeout(timer);
+      }
+    };
+  }, []);
 
   // Sync global priceFlashes preference class on document.body
   useEffect(() => {
@@ -591,6 +660,7 @@ export function App() {
         <TopicSidebar
           activeTab={activeTab}
           onSelectTopic={handleSelectSidebarTopic}
+          onPrefetchTopic={prefetchTopicChunks}
           isMobileOpen={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
           onOpenAuthModal={handleOpenAuthModal}
@@ -605,176 +675,200 @@ export function App() {
 
           {/* Main Container */}
           <main className="main-content">
-            {/* Conditional Tab Rendering - Protected with Tab-Level Error Boundary & Suspense */}
-            <ErrorBoundary key={activeTab}>
-              <Suspense
-                fallback={
-                  <div className="glass-card" style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    Loading institutional desk module...
-                  </div>
-                }
-              >
-              {activeTab === 'dashboard' && (
-                <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box', minWidth: 0 }}>
-                  {/* Upper Workstation Row: Charting Mainstage (Left) + Trading Desk Sidebar (Right) */}
-                  <div className="dashboard-grid">
-                    {/* Left Column: Spotlight Live Quote & Interactive Chart */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', minWidth: 0, maxWidth: '100%', width: '100%', boxSizing: 'border-box' }}>
-                      <LiveQuoteCard
-                        symbol={activeSymbol}
-                        isInWatchlist={isInWatchlist}
-                        onToggleWatchlist={handleToggleWatchlist}
-                        onOpenAlertModal={handleOpenAlertModal}
-                        onOpenTradeModal={handleOpenTrade}
-                        onOpenDeepRecord={handleOpenDeepRecord}
-                      />
+            {/* Keep-alive visited desk containers for instant 0ms switching with isolated ErrorBoundaries */}
+            <Suspense fallback={null}>
+              {visitedTabs.has('dashboard') && (
+                <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box', minWidth: 0 }}>
+                      {/* Upper Workstation Row: Charting Mainstage (Left) + Trading Desk Sidebar (Right) */}
+                      <div className="dashboard-grid">
+                        {/* Left Column: Spotlight Live Quote & Interactive Chart */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', minWidth: 0, maxWidth: '100%', width: '100%', boxSizing: 'border-box' }}>
+                          <LiveQuoteCard
+                            symbol={activeSymbol}
+                            isInWatchlist={isInWatchlist}
+                            onToggleWatchlist={handleToggleWatchlist}
+                            onOpenAlertModal={handleOpenAlertModal}
+                            onOpenTradeModal={handleOpenTrade}
+                            onOpenDeepRecord={handleOpenDeepRecord}
+                          />
 
-                      <StockChart
-                        symbol={activeSymbol}
-                        lockedAsset={lockedAsset}
-                        onUnlockAsset={handleUnlockAsset}
-                        onOpenAutoPredictor={handleOpenAutoPredictor}
-                        onOpenTradeModal={handleOpenTrade}
-                        onOpenAlertModal={handleOpenAlertModal}
-                      />
+                          <StockChart
+                            symbol={activeSymbol}
+                            lockedAsset={lockedAsset}
+                            onUnlockAsset={handleUnlockAsset}
+                            onOpenAutoPredictor={handleOpenAutoPredictor}
+                            onOpenTradeModal={handleOpenTrade}
+                            onOpenAlertModal={handleOpenAlertModal}
+                          />
+                        </div>
+
+                        {/* Right Column: Quick Trading Desk + Compact Live Watchlist */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', minWidth: 0, maxWidth: '100%', width: '100%', boxSizing: 'border-box' }}>
+                          <QuickTradeWidget
+                            symbol={activeSymbol}
+                            portfolio={portfolio}
+                            onOpenTradeModal={handleOpenTrade}
+                            onTradeComplete={loadPortfolio}
+                          />
+
+                          <OrderBookDepthWidget
+                            symbol={activeSymbol}
+                            onOpenTradeModal={handleOpenTrade}
+                          />
+
+                          <WatchlistTable
+                            watchlistSymbols={watchlistSymbols}
+                            activeSymbol={activeSymbol}
+                            compact={true}
+                            alerts={alerts}
+                            onSelectSymbol={handleSelectSymbol}
+                            onAddToWatchlist={handleAddToWatchlist}
+                            onRemoveFromWatchlist={handleRemoveFromWatchlist}
+                            onOpenAlertModal={handleOpenAlertModal}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Lower Workstation Row: Full-Width Panoramic Market Prediction & Future Valuation */}
+                      <div className="perf-section" style={{ padding: 0 }}>
+                        <MarketPredictionCard
+                          symbol={activeSymbol}
+                          lockedAsset={lockedAsset}
+                          onLockAsset={handleLockAsset}
+                          onUnlockAsset={handleUnlockAsset}
+                          onOpenAutoPredictor={handleOpenAutoPredictor}
+                          onOpenTradeModal={handleOpenTrade}
+                        />
+                      </div>
+
+                      {/* Complete Inception-to-Present Stock Record & Valuation Intelligence Dossier */}
+                      <div className="perf-section" style={{ padding: 0 }}>
+                        <StockDeepRecordSection
+                          symbol={activeSymbol}
+                          isModal={false}
+                          isInWatchlist={isInWatchlist}
+                          onToggleWatchlist={() => handleToggleWatchlist(activeSymbol)}
+                          onOpenAlertModal={() => handleOpenAlertModal(activeSymbol)}
+                          onOpenTradeModal={() => handleOpenTrade(activeSymbol)}
+                        />
+                      </div>
                     </div>
-
-                    {/* Right Column: Quick Trading Desk + Compact Live Watchlist */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', minWidth: 0, maxWidth: '100%', width: '100%', boxSizing: 'border-box' }}>
-                      <QuickTradeWidget
-                        symbol={activeSymbol}
-                        portfolio={portfolio}
-                        onOpenTradeModal={handleOpenTrade}
-                        onTradeComplete={loadPortfolio}
-                      />
-
-                      <OrderBookDepthWidget
-                        symbol={activeSymbol}
-                        onOpenTradeModal={handleOpenTrade}
-                      />
-
-                      <WatchlistTable
-                        watchlistSymbols={watchlistSymbols}
-                        activeSymbol={activeSymbol}
-                        compact={true}
-                        alerts={alerts}
-                        onSelectSymbol={handleSelectSymbol}
-                        onAddToWatchlist={handleAddToWatchlist}
-                        onRemoveFromWatchlist={handleRemoveFromWatchlist}
-                        onOpenAlertModal={handleOpenAlertModal}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Lower Workstation Row: Full-Width Panoramic Market Prediction & Future Valuation */}
-                  <div className="perf-section" style={{ padding: 0 }}>
-                    <MarketPredictionCard
-                      symbol={activeSymbol}
-                      lockedAsset={lockedAsset}
-                      onLockAsset={handleLockAsset}
-                      onUnlockAsset={handleUnlockAsset}
-                      onOpenAutoPredictor={handleOpenAutoPredictor}
-                      onOpenTradeModal={handleOpenTrade}
-                    />
-                  </div>
-
-                  {/* Complete Inception-to-Present Stock Record & Valuation Intelligence Dossier */}
-                  <div className="perf-section" style={{ padding: 0 }}>
-                    <StockDeepRecordSection
-                      symbol={activeSymbol}
-                      isModal={false}
-                      isInWatchlist={isInWatchlist}
-                      onToggleWatchlist={() => handleToggleWatchlist(activeSymbol)}
-                      onOpenAlertModal={() => handleOpenAlertModal(activeSymbol)}
-                      onOpenTradeModal={() => handleOpenTrade(activeSymbol)}
-                    />
-                  </div>
+                  </ErrorBoundary>
                 </div>
               )}
 
-              {activeTab === 'all-markets' && (
-                <AllCompaniesMarket
-                  isActive={true}
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                  onOpenDeepRecord={handleOpenDeepRecord}
-                  onOpenTradeModal={handleOpenTrade}
-                  onOpenAlertModal={handleOpenAlertModal}
-                  watchlistSymbols={watchlistSymbols}
-                  onAddToWatchlist={handleAddToWatchlist}
-                  onRemoveFromWatchlist={handleRemoveFromWatchlist}
-                />
+              {visitedTabs.has('all-markets') && (
+                <div style={{ display: activeTab === 'all-markets' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <AllCompaniesMarket
+                      isActive={activeTab === 'all-markets'}
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                      onOpenDeepRecord={handleOpenDeepRecord}
+                      onOpenTradeModal={handleOpenTrade}
+                      onOpenAlertModal={handleOpenAlertModal}
+                      watchlistSymbols={watchlistSymbols}
+                      onAddToWatchlist={handleAddToWatchlist}
+                      onRemoveFromWatchlist={handleRemoveFromWatchlist}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
 
-              {activeTab === 'gold-silver' && (
-                <GoldSilverMarketDesk
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                  onOpenTradeModal={handleOpenTrade}
-                  onOpenAlertModal={handleOpenAlertModal}
-                  isActive={true}
-                />
+              {visitedTabs.has('gold-silver') && (
+                <div style={{ display: activeTab === 'gold-silver' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <GoldSilverMarketDesk
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                      onOpenTradeModal={handleOpenTrade}
+                      onOpenAlertModal={handleOpenAlertModal}
+                      isActive={activeTab === 'gold-silver'}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
 
-              {(activeTab === 'watchlist-alerts' || activeTab === 'watchlist' || activeTab === 'alerts') && (
-                <WatchlistAlertsHub
-                  watchlistSymbols={watchlistSymbols}
-                  watchlistMeta={watchlistMeta}
-                  activeSymbol={activeSymbol}
-                  alerts={alerts}
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                  onAddToWatchlist={handleAddToWatchlist}
-                  onRemoveFromWatchlist={handleRemoveFromWatchlist}
-                  onReorderWatchlist={handleReorderWatchlist}
-                  onSwitchWatchlist={handleSwitchWatchlist}
-                  onCreateWatchlist={handleCreateWatchlist}
-                  onRenameWatchlist={handleRenameWatchlist}
-                  onDeleteWatchlist={handleDeleteWatchlist}
-                  onToggleAlert={handleToggleAlert}
-                  onDeleteAlert={handleDeleteAlert}
-                  onUpdateAlert={handleUpdateAlert}
-                  onOpenCreateAlertModal={handleOpenAlertModal}
-                  onOpenTradeModal={handleOpenTrade}
-                  initialViewMode={activeTab === 'alerts' ? 'alerts' : (activeTab === 'watchlist' ? 'watchlist' : 'dual')}
-                />
+              {token && visitedTabs.has('watchlist-alerts') && (
+                <div style={{ display: (activeTab === 'watchlist-alerts' || activeTab === 'watchlist' || activeTab === 'alerts') ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <WatchlistAlertsHub
+                      watchlistSymbols={watchlistSymbols}
+                      watchlistMeta={watchlistMeta}
+                      activeSymbol={activeSymbol}
+                      alerts={alerts}
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                      onAddToWatchlist={handleAddToWatchlist}
+                      onRemoveFromWatchlist={handleRemoveFromWatchlist}
+                      onReorderWatchlist={handleReorderWatchlist}
+                      onSwitchWatchlist={handleSwitchWatchlist}
+                      onCreateWatchlist={handleCreateWatchlist}
+                      onRenameWatchlist={handleRenameWatchlist}
+                      onDeleteWatchlist={handleDeleteWatchlist}
+                      onToggleAlert={handleToggleAlert}
+                      onDeleteAlert={handleDeleteAlert}
+                      onUpdateAlert={handleUpdateAlert}
+                      onOpenCreateAlertModal={handleOpenAlertModal}
+                      onOpenTradeModal={handleOpenTrade}
+                      initialViewMode={activeTab === 'alerts' ? 'alerts' : (activeTab === 'watchlist' ? 'watchlist' : 'dual')}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
 
-              {activeTab === 'portfolio' && (
-                <PortfolioView
-                  portfolio={portfolio}
-                  onOpenTradeModal={handleOpenTrade}
-                  onTradeComplete={loadPortfolio}
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                  lockedAsset={lockedAsset}
-                />
+              {token && visitedTabs.has('portfolio') && (
+                <div style={{ display: activeTab === 'portfolio' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <PortfolioView
+                      portfolio={portfolio}
+                      onOpenTradeModal={handleOpenTrade}
+                      onTradeComplete={loadPortfolio}
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                      lockedAsset={lockedAsset}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
 
-              {activeTab === 'profile' && (
-                <UserProfile
-                  portfolio={portfolio}
-                  watchlistSymbols={watchlistSymbols}
-                  alerts={alerts}
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                  onOpenTradeModal={handleOpenTrade}
-                  onResetPortfolio={loadPortfolio}
-                  onNavigateTab={setActiveTab}
-                  onOpenSecurityCenter={() => setIsSecurityModalOpen(true)}
-                />
+              {token && visitedTabs.has('profile') && (
+                <div style={{ display: activeTab === 'profile' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <UserProfile
+                      portfolio={portfolio}
+                      watchlistSymbols={watchlistSymbols}
+                      alerts={alerts}
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                      onOpenTradeModal={handleOpenTrade}
+                      onResetPortfolio={loadPortfolio}
+                      onNavigateTab={setActiveTab}
+                      onOpenSecurityCenter={() => setIsSecurityModalOpen(true)}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
 
-              {activeTab === 'nse-india' && (
-                <NSEIndiaMarketDesk
-                  isActive={true}
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                />
+              {visitedTabs.has('nse-india') && (
+                <div style={{ display: activeTab === 'nse-india' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <NSEIndiaMarketDesk
+                      isActive={activeTab === 'nse-india'}
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
 
-              {activeTab === 'global-indices' && (
-                <GlobalIndicesDesk
-                  isActive={true}
-                  onSelectSymbol={handleSelectSymbolAndGoDashboard}
-                />
+              {visitedTabs.has('global-indices') && (
+                <div style={{ display: activeTab === 'global-indices' ? 'block' : 'none' }}>
+                  <ErrorBoundary>
+                    <GlobalIndicesDesk
+                      isActive={activeTab === 'global-indices'}
+                      onSelectSymbol={handleSelectSymbolAndGoDashboard}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
-              </Suspense>
-            </ErrorBoundary>
+            </Suspense>
           </main>
 
           {/* Global Institutional Footer & Copyright */}
