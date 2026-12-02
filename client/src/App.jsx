@@ -701,6 +701,7 @@ export function App() {
                             onOpenAutoPredictor={handleOpenAutoPredictor}
                             onOpenTradeModal={handleOpenTrade}
                             onOpenAlertModal={handleOpenAlertModal}
+                            isActive={activeTab === 'dashboard'}
                           />
                         </div>
 
@@ -740,6 +741,7 @@ export function App() {
                           onUnlockAsset={handleUnlockAsset}
                           onOpenAutoPredictor={handleOpenAutoPredictor}
                           onOpenTradeModal={handleOpenTrade}
+                          isActive={activeTab === 'dashboard'}
                         />
                       </div>
 

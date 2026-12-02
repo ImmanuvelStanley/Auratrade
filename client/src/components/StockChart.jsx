@@ -386,7 +386,8 @@ export const StockChart = React.memo(function StockChart({
   onUnlockAsset,
   onOpenAutoPredictor,
   onOpenTradeModal,
-  onOpenAlertModal
+  onOpenAlertModal,
+  isActive = true
 }) {
   const { theme } = useTheme();
   const socketQuote = useSocketQuote(symbol);
@@ -699,15 +700,33 @@ export const StockChart = React.memo(function StockChart({
     let lastW = 0;
     let lastH = 0;
 
-    const ro = new ResizeObserver((entries) => {
+    const syncDims = (w, h) => {
+      if (w <= 0 || h <= 0) {
+        lastW = 0;
+        lastH = 0;
+        containerRectRef.current = null;
+        return;
+      }
       containerRectRef.current = container.getBoundingClientRect();
+      if (Math.abs(w - lastW) > 2 || Math.abs(h - lastH) > 2) {
+        lastW = w;
+        lastH = h;
+        setCanvasDimensions({ width: Math.round(w), height: Math.round(h) });
+      }
+    };
+
+    const measureNow = () => {
+      const rect = container.getBoundingClientRect();
+      syncDims(rect.width, rect.height);
+    };
+
+    measureNow();
+    const rafId = requestAnimationFrame(measureNow);
+
+    const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
-        if (width > 0 && height > 0 && (Math.abs(width - lastW) > 4 || Math.abs(height - lastH) > 4)) {
-          lastW = width;
-          lastH = height;
-          setCanvasDimensions({ width: Math.round(width), height: Math.round(height) });
-        }
+        syncDims(width, height);
       }
     });
 
@@ -718,10 +737,11 @@ export const StockChart = React.memo(function StockChart({
     ro.observe(container);
     window.addEventListener('scroll', invalidateRect, { passive: true });
     return () => {
+      cancelAnimationFrame(rafId);
       ro.disconnect();
       window.removeEventListener('scroll', invalidateRect);
     };
-  }, []);
+  }, [isActive, symbol]);
 
   // Calculate historical viewing window & visible candles
   const totalCandles = candles.length;
@@ -816,6 +836,7 @@ export const StockChart = React.memo(function StockChart({
 
   // 1. BASE CANVAS RENDER: Renders chart graphics over visibleCandles. NEVER re-renders on hover!
   useEffect(() => {
+    if (!isActive) return;
     const baseCanvas = baseCanvasRef.current;
     const overlayCanvas = overlayCanvasRef.current;
     const container = containerRef.current;
@@ -1408,7 +1429,7 @@ export const StockChart = React.memo(function StockChart({
 
       ctx.restore();
     }
-  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, trendlines, pendingTrendPoint, isFullscreen]);
+  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, trendlines, pendingTrendPoint, isFullscreen, isActive]);
 
   // Imperative overlay crosshair renderer: runs in <0.05ms directly inside pointer rAF with zero React delay
   const drawOverlayCrosshair = useCallback((point) => {

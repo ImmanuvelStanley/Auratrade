@@ -37,7 +37,8 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
   onLockAsset,
   onUnlockAsset,
   onOpenAutoPredictor,
-  onOpenTradeModal
+  onOpenTradeModal,
+  isActive = true
 }) {
   const cachedInitial = predictionMemoryCache.get(symbol);
   const { theme } = useTheme();
@@ -65,6 +66,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
         setLockData(cached.lockData);
         setLoading(false);
       } else {
+        boundsRef.current = null;
         setLoading(true);
       }
       setHoverPoint(null);
@@ -102,7 +104,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     };
   }, [symbol]);
 
-  // Container resize observer: avoids re-allocating canvas backing store on mouse moves
+  // Container resize observer: attaches whenever container mounts (after loading finishes or symbol/tab switches)
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -110,23 +112,48 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     let lastW = 0;
     let lastH = 0;
 
+    const syncDims = (w, h) => {
+      if (w <= 0 || h <= 0) {
+        lastW = 0;
+        lastH = 0;
+        return;
+      }
+      if (Math.abs(w - lastW) > 1 || Math.abs(h - lastH) > 1) {
+        lastW = w;
+        lastH = h;
+        setCanvasDimensions((prev) =>
+          Math.abs(prev.width - w) > 1 || Math.abs(prev.height - h) > 1
+            ? { width: w, height: h }
+            : prev
+        );
+      }
+    };
+
+    const measureNow = () => {
+      const rect = container.getBoundingClientRect();
+      syncDims(rect.width, rect.height);
+    };
+
+    measureNow();
+    const rafId = requestAnimationFrame(measureNow);
+
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
-        if (width > 0 && height > 0 && (Math.abs(width - lastW) > 2 || Math.abs(height - lastH) > 2)) {
-          lastW = width;
-          lastH = height;
-          setCanvasDimensions({ width, height });
-        }
+        syncDims(width, height);
       }
     });
 
     ro.observe(container);
-    return () => ro.disconnect();
-  }, []);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [loading, prediction, symbol, isActive]);
 
   // 1. BASE CANVAS RENDER: Renders confidence corridor, bounds & trajectory. NEVER cleared on mousemove!
   useEffect(() => {
+    if (!isActive) return;
     const baseCanvas = baseCanvasRef.current;
     const overlayCanvas = overlayCanvasRef.current;
     const container = containerRef.current;
@@ -136,9 +163,9 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     if (path.length === 0) return;
     const canvasCurr = prediction.currencySymbol || getCurrencySymbol(prediction.currency || lockedAsset?.currency || 'USD');
 
-    const rect = container.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
+    const rect = baseCanvas.getBoundingClientRect();
+    const width = rect.width || container.getBoundingClientRect().width;
+    const height = rect.height || container.getBoundingClientRect().height;
     if (width === 0 || height === 0) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -156,14 +183,22 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     ctx.resetTransform ? ctx.resetTransform() : ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
 
-    const padding = { top: 25, right: 65, bottom: 25, left: 20 };
-    const chartW = width - padding.left - padding.right;
-    const chartH = height - padding.top - padding.bottom;
+    const padding = { top: 26, right: 68, bottom: 26, left: 22 };
+    const chartW = Math.max(10, width - padding.left - padding.right);
+    const chartH = Math.max(10, height - padding.top - padding.bottom);
 
     ctx.clearRect(0, 0, width, height);
 
-    let minP = Math.min(...path.map(p => p.lower), prediction.currentPrice);
-    let maxP = Math.max(...path.map(p => p.upper), prediction.currentPrice);
+    const lowerVals = path.map((p) => Number(p.lower)).filter(Number.isFinite);
+    const upperVals = path.map((p) => Number(p.upper)).filter(Number.isFinite);
+    const expectedVals = path.map((p) => Number(p.expected)).filter(Number.isFinite);
+    const anchorCurr = Number(prediction.currentPrice);
+    const allLower = Number.isFinite(anchorCurr) ? [...lowerVals, anchorCurr] : lowerVals;
+    const allUpper = Number.isFinite(anchorCurr) ? [...upperVals, anchorCurr] : upperVals;
+
+    let minP = allLower.length > 0 ? Math.min(...allLower) : Math.min(...expectedVals, 0);
+    let maxP = allUpper.length > 0 ? Math.max(...allUpper) : Math.max(...expectedVals, 1);
+    if (!Number.isFinite(minP) || !Number.isFinite(maxP)) return;
     const span = maxP - minP || 1;
     minP -= span * 0.05;
     maxP += span * 0.05;
@@ -266,7 +301,8 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
 
     // Current Price Pulse Beacon Dot at Day 0
     const startX = getX(0);
-    const startY = getY(prediction.currentPrice);
+    const startVal = Number.isFinite(Number(prediction.currentPrice)) ? Number(prediction.currentPrice) : Number(path[0]?.expected || 0);
+    const startY = getY(startVal);
     ctx.beginPath();
     ctx.arc(startX, startY, 4, 0, Math.PI * 2);
     ctx.fillStyle = '#38bdf8';
@@ -285,10 +321,11 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     ctx.strokeStyle = theme === 'light' ? '#ffffff' : '#0f172a';
     ctx.lineWidth = 2;
     ctx.stroke();
-  }, [prediction, canvasDimensions.width, canvasDimensions.height, theme]);
+  }, [prediction, canvasDimensions.width, canvasDimensions.height, theme, isActive]);
 
   // 2. OVERLAY CANVAS RENDER: Instantaneous hover tracking
   useEffect(() => {
+    if (!isActive) return;
     const overlayCanvas = overlayCanvasRef.current;
     if (!overlayCanvas) return;
 
@@ -299,6 +336,13 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     const height = rect.height;
     if (width === 0 || height === 0) return;
 
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(height * dpr);
+    if (overlayCanvas.width !== targetW || overlayCanvas.height !== targetH) {
+      overlayCanvas.width = targetW;
+      overlayCanvas.height = targetH;
+    }
+
     ctx.resetTransform ? ctx.resetTransform() : ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
@@ -306,8 +350,8 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     if (!hoverPoint) return;
 
     const { x, y } = hoverPoint;
-    const padding = { top: 25, right: 65, bottom: 25, left: 20 };
-    const chartH = height - padding.top - padding.bottom;
+    const padding = boundsRef.current?.padding || { top: 26, right: 68, bottom: 26, left: 22 };
+    const chartH = Math.max(10, height - padding.top - padding.bottom);
 
     ctx.save();
     ctx.setLineDash([3, 3]);
@@ -326,7 +370,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
-  }, [hoverPoint, canvasDimensions.width, canvasDimensions.height, theme]);
+  }, [hoverPoint, canvasDimensions.width, canvasDimensions.height, theme, isActive]);
 
   const handleMouseMove = (e) => {
     const container = containerRef.current;
@@ -1099,7 +1143,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
               background: 'var(--bg-input)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-md)',
-              padding: '0.5rem',
+              padding: 0,
               cursor: 'crosshair',
               overflow: 'hidden'
             }}
@@ -1108,10 +1152,10 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
               ref={baseCanvasRef}
               style={{
                 position: 'absolute',
-                top: '0.5rem',
-                left: '0.5rem',
-                width: 'calc(100% - 1rem)',
-                height: 'calc(100% - 1rem)',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%',
                 display: 'block'
               }}
             />
@@ -1119,10 +1163,10 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
               ref={overlayCanvasRef}
               style={{
                 position: 'absolute',
-                top: '0.5rem',
-                left: '0.5rem',
-                width: 'calc(100% - 1rem)',
-                height: 'calc(100% - 1rem)',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%',
                 display: 'block',
                 pointerEvents: 'none'
               }}
