@@ -26,7 +26,7 @@ import {
   Scale,
   X,
   RotateCcw,
-  Download,
+  HelpCircle,
   Activity,
   Target,
   Award,
@@ -2494,6 +2494,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [showPresetNameInput, setShowPresetNameInput] = useState(false);
   const [presetNameDraft, setPresetNameDraft] = useState('');
   const [screenerToast, setScreenerToast] = useState('');
+  const [showScreenerGuide, setShowScreenerGuide] = useState(false);
 
   // Compare Mode State
   const [selectedCompareSymbols, setSelectedCompareSymbols] = useState([]);
@@ -3007,36 +3008,6 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       return next;
     });
   }, []);
-
-  const handleExportScreenerCsv = useCallback(() => {
-    const rows = ['Symbol,Name,Sector,Country,Currency,Price,ChangePercent,PE_Ratio,DividendYield,RSI_14D,AI_30D_UpsidePct,QuantScore,AuraSignal,Rating'];
-    filteredRawCompanies.forEach((c) => {
-      const q = computeAssetQuantProfile(c);
-      rows.push([
-        c.symbol,
-        `"${String(c.name || '').replace(/"/g, '""')}"`,
-        `"${String(c.sector || '').replace(/"/g, '""')}"`,
-        `"${String(c.country || '').replace(/"/g, '""')}"`,
-        c.currency || 'USD',
-        Number(c.price || 0).toFixed(2),
-        Number(c.changePercent || 0).toFixed(2),
-        c.peRatio ?? '',
-        c.dividendYield ?? c.dividend ?? '0',
-        q.rsi14.toFixed(1),
-        q.upsideNum.toFixed(1),
-        q.auraScore,
-        `"${q.signalLabel}"`,
-        `"${c.rating || 'HOLD'}"`
-      ].join(','));
-    });
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `AuraTrade_Screener_${filteredRawCompanies.length}_Assets.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, [filteredRawCompanies]);
 
   // Paginated companies slice calculation on raw filtered data
   const totalItems = filteredRawCompanies.length;
@@ -3594,41 +3565,32 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         </div>
       </div>
 
-      {/* Standalone Pro Quantitative Filter Bar, Custom Preset Persistence & CSV Export */}
-      <div
-        className="screener-advanced-strip"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.55rem',
-          marginTop: '-0.25rem'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+      {/* Unified Institutional Screener Controls, Interactive Guide & Live Telemetry Dock */}
+      <div className="glass-card screener-pro-dock">
+        <div className="screener-studio-toolbar">
+          <div className="screener-studio-left">
             <button
               type="button"
-              className={`btn ${showNumericFilters ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              className={`btn ${showNumericFilters ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
               onClick={() => setShowNumericFilters((p) => !p)}
+              title="Open fundamental, technical & AI multi-factor filters"
             >
-              <SlidersHorizontal size={12} /> Filter Studio {(maxPe || minDiv || minPrice || maxPrice || perfFilter !== 'all' || range52Filter !== 'all' || rsiFilter !== 'all' || minUpside || ratingFilter !== 'all' || riskFilter !== 'all') ? `(${activeFilterChips.length} Active)` : ''}
+              <SlidersHorizontal size={12} /> Filter Studio {(maxPe || minDiv || minPrice || maxPrice || perfFilter !== 'all' || range52Filter !== 'all' || rsiFilter !== 'all' || minUpside || ratingFilter !== 'all' || riskFilter !== 'all') ? `(${activeFilterChips.length})` : ''}
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
-              style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem' }}
+              className="btn btn-secondary screener-dock-btn"
               onClick={handleSaveScreenerPreset}
-              title="Save current filter & sort configuration locally"
+              title="Save current filter & sort setup as your quick default preset"
             >
               Save Preset
             </button>
             {savedPresetExists && (
               <button
                 type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem', color: 'var(--accent-cyan)' }}
+                className="btn btn-secondary screener-dock-btn is-accent"
                 onClick={handleLoadScreenerPreset}
+                title="Restore your last saved screener preset"
               >
                 Load Saved Preset
               </button>
@@ -3647,37 +3609,34 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                   placeholder="Preset name..."
                   value={presetNameDraft}
                   onChange={(e) => setPresetNameDraft(e.target.value)}
-                  style={{ height: '26px', width: '115px', fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}
+                  style={{ height: '28px', width: '122px', fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}
                   autoFocus
                 />
-                <button type="submit" className="btn btn-primary" style={{ fontSize: '0.7rem', padding: '0.22rem 0.5rem' }}>Add</button>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowPresetNameInput(false)} style={{ fontSize: '0.7rem', padding: '0.22rem 0.4rem' }}>×</button>
+                <button type="submit" className="btn btn-primary" style={{ fontSize: '0.7rem', padding: '0.25rem 0.55rem' }}>Add</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowPresetNameInput(false)} style={{ fontSize: '0.7rem', padding: '0.25rem 0.45rem' }}>×</button>
               </form>
             ) : (
               <button
                 type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: '0.72rem', padding: '0.28rem 0.6rem' }}
+                className="btn btn-secondary screener-dock-btn"
                 onClick={() => setShowPresetNameInput(true)}
-                title="Create a named multi-preset screen"
+                title="Save current filters as a named custom screen"
               >
                 + New Screen
               </button>
             )}
             {namedPresets.map((np) => (
-              <div key={np.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+              <div key={np.id} className="screener-named-pill">
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: '0.71rem', padding: '0.25rem 0.52rem', color: 'var(--accent-cyan)' }}
+                  className="screener-named-apply"
                   onClick={() => handleApplyNamedPreset(np)}
                 >
                   {np.name}
                 </button>
                 <button
                   type="button"
-                  className="btn-icon"
-                  style={{ padding: '0.15rem', fontSize: '0.68rem', color: 'var(--bear-red)' }}
+                  className="screener-named-del"
                   onClick={() => handleDeleteNamedPreset(np.id)}
                   title={`Remove "${np.name}"`}
                 >
@@ -3692,14 +3651,39 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
 
           <button
             type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: '0.72rem', padding: '0.28rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-            onClick={handleExportScreenerCsv}
-            title="Export filtered companies to CSV"
+            className={`btn ${showScreenerGuide ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
+            onClick={() => setShowScreenerGuide((p) => !p)}
+            title="Show how Filter Studio, Presets, Telemetry & Quick Actions work"
           >
-            <Download size={12} /> Export CSV ({filteredRawCompanies.length})
+            <HelpCircle size={12} /> {showScreenerGuide ? 'Hide Guide' : 'How It Works'}
           </button>
         </div>
+
+        {showScreenerGuide && (
+          <div className="screener-guide-panel" role="region" aria-label="Screener options guide">
+            <div className="screener-guide-card">
+              <div className="screener-guide-title">
+                <SlidersHorizontal size={13} style={{ color: 'var(--accent-cyan)' }} />
+                <span>1. Filter Studio &amp; Active Rules</span>
+              </div>
+              <p>Combine P/E, Dividend Yield, Price Range, 24h Momentum, 52W Channel, RSI (14D), AI 30D Upside, Consensus &amp; Risk simultaneously. Any active criterion appears below as a clickable chip you can dismiss.</p>
+            </div>
+            <div className="screener-guide-card">
+              <div className="screener-guide-title">
+                <Bookmark size={13} style={{ color: 'var(--bull-green)' }} />
+                <span>2. Presets &amp; Custom Screens</span>
+              </div>
+              <p><strong>Save Preset</strong> stores your current filter + sort setup locally; <strong>Load Saved Preset</strong> restores it in 1 click. <strong>+ New Screen</strong> creates named multi-screen tabs you can reuse anytime.</p>
+            </div>
+            <div className="screener-guide-card">
+              <div className="screener-guide-title">
+                <Scale size={13} style={{ color: '#60a5fa' }} />
+                <span>3. Live Telemetry &amp; Quick Actions</span>
+              </div>
+              <p><strong>Matches &amp; Breadth</strong> summarize your filtered set (Median P/E, Avg Div, Avg AI 30D). Click <strong>Top Alpha</strong> to inspect the highest Quant score, <strong>Compare Top 3</strong> for side-by-side showdown, or <strong>Watchlist Top 5</strong> to bookmark them.</p>
+            </div>
+          </div>
+        )}
 
         {showNumericFilters && (
           <div
@@ -3878,11 +3862,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             ))}
           </div>
         )}
-      </div>
-
       {/* Live Screener Universe Telemetry & Bulk Institutional Actions */}
       {!loading && (
-        <div className="screener-telemetry-strip glass-card">
+        <div className="screener-telemetry-strip">
           <div className="screener-telemetry-metrics">
             <div className="screener-tel-item">
               <span className="screener-tel-label">Matches</span>
@@ -3968,6 +3950,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           )}
         </div>
       )}
+      </div>
 
       {/* Top Pagination Bar */}
       {!loading && totalItems > 0 && (
