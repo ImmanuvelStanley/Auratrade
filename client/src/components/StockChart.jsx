@@ -2005,28 +2005,6 @@ export const StockChart = React.memo(function StockChart({
     a.click();
   };
 
-  const handleExportCsv = () => {
-    if (!visibleCandles || visibleCandles.length === 0) return;
-    const rows = ['Time,Open,High,Low,Close,Volume'];
-    visibleCandles.forEach((c) => {
-      rows.push([
-        JSON.stringify(c.time || ''),
-        Number(c.open || 0).toFixed(4),
-        Number(c.high || 0).toFixed(4),
-        Number(c.low || 0).toFixed(4),
-        Number(c.close || 0).toFixed(4),
-        Math.round(Number(c.volume || 0))
-      ].join(','));
-    });
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${symbol}_${range}_OHLCV.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   return (
     <div
       className="glass-card"
@@ -2633,69 +2611,49 @@ export const StockChart = React.memo(function StockChart({
         />
       </div>
 
-      {/* Compact Technical Indicators, Compare, Accessible Zoom & Export Toolbar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '0.4rem',
-          padding: '0.35rem 0.75rem',
-          background: 'var(--bg-secondary)',
-          borderTop: '1px solid var(--border-subtle)',
-          fontSize: '0.68rem'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
-          <span style={{ color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', marginRight: '0.15rem' }}>Indicators:</span>
-          {[
-            { key: 'ema20', label: 'EMA 20', color: '#06b6d4' },
-            { key: 'ema50', label: 'EMA 50', color: '#f59e0b' },
-            { key: 'bb', label: 'BB (20)', color: '#818cf8' },
-            { key: 'vwap', label: 'VWAP', color: '#eab308' },
-            { key: 'supertrend', label: 'Supertrend', color: '#10b981' },
-            { key: 'volume', label: 'VOL', color: '#10b981' },
-            { key: 'rsi', label: 'RSI (14)', color: '#38bdf8' },
-            { key: 'macd', label: 'MACD', color: '#c084fc' },
-            { key: 'atr', label: 'ATR (14)', color: '#f97316' }
-          ].map((ind) => {
-            const on = Boolean(indicators[ind.key]);
-            return (
-              <button
-                key={ind.key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setIndicators((prev) => ({ ...prev, [ind.key]: !prev[ind.key] }))}
-                style={{
-                  padding: '0.16rem 0.42rem',
-                  borderRadius: '4px',
-                  fontSize: '0.66rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  border: `1px solid ${on ? ind.color : 'var(--border-subtle)'}`,
-                  background: on ? `${ind.color}22` : 'transparent',
-                  color: on ? ind.color : 'var(--text-muted)'
-                }}
-              >
-                {ind.label}
-              </button>
-            );
-          })}
+      {/* Technical Indicators, Benchmark Comparison, Zoom, Scale & Drawing Studio */}
+      <div className="chart-studio-toolbar">
+        {/* Row 1: Technical Indicators + Benchmark Overlay */}
+        <div className="chart-toolbar-row">
+          <div className="chart-toolbar-group">
+            <span className="chart-toolbar-label">Indicators</span>
+            {[
+              { key: 'ema20', label: 'EMA 20', color: theme === 'light' ? '#0891b2' : '#06b6d4' },
+              { key: 'ema50', label: 'EMA 50', color: theme === 'light' ? '#d97706' : '#f59e0b' },
+              { key: 'bb', label: 'BB (20)', color: theme === 'light' ? '#5c48ee' : '#8475ff' },
+              { key: 'vwap', label: 'VWAP', color: theme === 'light' ? '#b45309' : '#eab308' },
+              { key: 'supertrend', label: 'Supertrend', color: theme === 'light' ? '#059669' : '#1fd896' },
+              { key: 'volume', label: 'VOL', color: theme === 'light' ? '#059669' : '#1fd896' },
+              { key: 'rsi', label: 'RSI (14)', color: theme === 'light' ? '#0284c7' : '#5ee9cf' },
+              { key: 'macd', label: 'MACD', color: theme === 'light' ? '#7c3aed' : '#c084fc' },
+              { key: 'atr', label: 'ATR (14)', color: theme === 'light' ? '#ea580c' : '#fb923c' }
+            ].map((ind) => {
+              const on = Boolean(indicators[ind.key]);
+              return (
+                <button
+                  key={ind.key}
+                  type="button"
+                  aria-pressed={on}
+                  className={`chart-tool-pill${on ? ' is-active' : ''}`}
+                  onClick={() => setIndicators((prev) => ({ ...prev, [ind.key]: !prev[ind.key] }))}
+                  style={on ? {
+                    borderColor: ind.color,
+                    background: `${ind.color}1e`,
+                    color: ind.color
+                  } : undefined}
+                >
+                  {ind.label}
+                </button>
+              );
+            })}
+          </div>
+
           <select
             aria-label="Compare benchmark overlay"
+            className="chart-benchmark-select"
             value={compareSymbol}
             onChange={(e) => setCompareSymbol(e.target.value)}
-            style={{
-              padding: '0.16rem 0.35rem',
-              borderRadius: '4px',
-              fontSize: '0.66rem',
-              fontWeight: 600,
-              background: 'var(--bg-input)',
-              color: compareSymbol ? '#c084fc' : 'var(--text-secondary)',
-              border: '1px solid var(--border-subtle)',
-              cursor: 'pointer'
-            }}
+            style={compareSymbol ? { color: theme === 'light' ? '#5c48ee' : '#c084fc', borderColor: 'rgba(var(--accent-rgb), 0.45)' } : undefined}
           >
             <option value="">vs Benchmark...</option>
             <option value="SPY">vs S&amp;P 500 (SPY)</option>
@@ -2705,216 +2663,191 @@ export const StockChart = React.memo(function StockChart({
           </select>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
-            aria-label="Zoom out chart"
-            title="Zoom out"
-            onClick={() => setZoomLevel((z) => Math.max(1.0, Number((z - 0.5).toFixed(1))))}
-          >
-            <ZoomOut size={12} />
-          </button>
-          <span className="font-mono" style={{ fontSize: '0.66rem', color: 'var(--text-muted)', minWidth: '28px', textAlign: 'center' }}>
-            {zoomLevel.toFixed(1)}x
-          </span>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
-            aria-label="Zoom in chart"
-            title="Zoom in"
-            onClick={() => setZoomLevel((z) => Math.min(5.0, Number((z + 0.5).toFixed(1))))}
-          >
-            <ZoomIn size={12} />
-          </button>
-          {(zoomLevel > 1.0 || clampedPan > 0) && (
+        {/* Row 2: Zoom Capsule, Scale, Chart Drawings & PNG/Expand */}
+        <div className="chart-toolbar-row chart-toolbar-row--secondary">
+          <div className="chart-toolbar-group">
+            <div className="chart-zoom-capsule">
+              <button
+                type="button"
+                className="chart-tool-pill chart-tool-pill--icon"
+                aria-label="Zoom out chart"
+                title="Zoom out"
+                onClick={() => setZoomLevel((z) => Math.max(1.0, Number((z - 0.5).toFixed(1))))}
+              >
+                <ZoomOut size={12} />
+              </button>
+              <span className="chart-zoom-readout font-mono">
+                {zoomLevel.toFixed(1)}x
+              </span>
+              <button
+                type="button"
+                className="chart-tool-pill chart-tool-pill--icon"
+                aria-label="Zoom in chart"
+                title="Zoom in"
+                onClick={() => setZoomLevel((z) => Math.min(5.0, Number((z + 0.5).toFixed(1))))}
+              >
+                <ZoomIn size={12} />
+              </button>
+              {(zoomLevel > 1.0 || clampedPan > 0) && (
+                <button
+                  type="button"
+                  className="chart-tool-pill chart-tool-pill--icon"
+                  aria-label="Reset chart zoom and pan"
+                  title="Reset zoom"
+                  onClick={() => { setZoomLevel(1.0); setPanOffset(0); }}
+                >
+                  <RotateCcw size={12} />
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              className="btn-icon"
-              style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
-              aria-label="Reset chart zoom and pan"
-              title="Reset zoom"
-              onClick={() => { setZoomLevel(1.0); setPanOffset(0); }}
+              className={`chart-tool-pill${isLogScale ? ' is-active' : ''}`}
+              aria-pressed={isLogScale}
+              style={isLogScale ? {
+                borderColor: 'var(--accent-cyan)',
+                background: 'rgba(var(--accent2-rgb), 0.14)',
+                color: 'var(--accent-cyan)'
+              } : undefined}
+              onClick={() => setIsLogScale((v) => !v)}
+              title="Toggle Logarithmic Y-Axis Scale"
             >
-              <RotateCcw size={12} />
+              LOG
             </button>
-          )}
-          <button
-            type="button"
-            className="btn-icon"
-            style={{
-              padding: '0.2rem 0.42rem',
-              borderRadius: '4px',
-              border: `1px solid ${isLogScale ? 'var(--accent-cyan)' : 'var(--border-subtle)'}`,
-              background: isLogScale ? 'rgba(6, 182, 212, 0.16)' : 'var(--bg-input)',
-              color: isLogScale ? 'var(--accent-cyan)' : 'var(--text-secondary)',
-              fontSize: '0.65rem',
-              fontWeight: 700
-            }}
-            onClick={() => setIsLogScale((v) => !v)}
-            title="Toggle Logarithmic Y-Axis Scale"
-          >
-            LOG
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{
-              padding: '0.2rem 0.42rem',
-              borderRadius: '4px',
-              border: `1px solid ${drawTool === 'trendline' ? '#f59e0b' : 'var(--border-subtle)'}`,
-              background: drawTool === 'trendline' ? 'rgba(245, 158, 11, 0.16)' : 'var(--bg-input)',
-              color: drawTool === 'trendline' ? '#f59e0b' : 'var(--text-secondary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '3px',
-              fontSize: '0.65rem',
-              fontWeight: 700
-            }}
-            onClick={() => {
-              setDrawTool((d) => (d === 'trendline' ? null : 'trendline'));
-              setPendingTrendPoint(null);
-            }}
-            title={drawTool === 'trendline' ? 'Click two points on the chart to draw trendline' : 'Draw 2-point trendline (saved per symbol)'}
-          >
-            <Pencil size={10} /> {drawTool === 'trendline' && pendingTrendPoint ? 'Point 2...' : drawTool === 'trendline' ? 'Point 1...' : 'Trendline'}
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{
-              padding: '0.2rem 0.42rem',
-              borderRadius: '4px',
-              border: `1px solid ${drawTool === 'hline' ? 'var(--accent2-strong)' : 'var(--border-subtle)'}`,
-              background: drawTool === 'hline' ? 'rgba(var(--accent2-rgb), 0.14)' : 'var(--bg-input)',
-              color: drawTool === 'hline' ? 'var(--text-cyan)' : 'var(--text-secondary)',
-              fontSize: '0.65rem',
-              fontWeight: 700
-            }}
-            onClick={() => {
-              setDrawTool((d) => (d === 'hline' ? null : 'hline'));
-              setPendingTrendPoint(null);
-            }}
-            title={drawTool === 'hline' ? 'Click a price level on the chart' : 'Place horizontal Support / Resistance level'}
-          >
-            {drawTool === 'hline' ? 'Click Level...' : 'H-Line'}
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{
-              padding: '0.2rem 0.42rem',
-              borderRadius: '4px',
-              border: `1px solid ${drawTool === 'fib' ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-              background: drawTool === 'fib' ? 'rgba(var(--accent-rgb), 0.14)' : 'var(--bg-input)',
-              color: drawTool === 'fib' ? 'var(--text-indigo)' : 'var(--text-secondary)',
-              fontSize: '0.65rem',
-              fontWeight: 700
-            }}
-            onClick={() => {
-              setDrawTool((d) => (d === 'fib' ? null : 'fib'));
-              setPendingTrendPoint(null);
-            }}
-            title="Draw 2-point Fibonacci Retracement (0% - 100%)"
-          >
-            {drawTool === 'fib' && pendingTrendPoint ? 'Fib End...' : drawTool === 'fib' ? 'Fib Start...' : 'Fib'}
-          </button>
-          {drawings.length > 0 && (
-            <>
-              <button
-                type="button"
-                className="btn-icon"
-                style={{ padding: '0.2rem 0.36rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)', fontSize: '0.64rem', fontWeight: 700 }}
-                onClick={() => setDrawings((prev) => prev.slice(0, -1))}
-                title="Undo last saved chart drawing"
-              >
-                Undo
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--bear-red)', fontSize: '0.64rem', fontWeight: 700 }}
-                onClick={() => setDrawings([])}
-                title="Clear all saved chart drawings"
-              >
-                Clear ({drawings.length})
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="btn-icon"
-            style={{ padding: '0.2rem 0.42rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.65rem', fontWeight: 700 }}
-            onClick={handleExportPng}
-            title="Download chart PNG snapshot"
-          >
-            <Download size={11} /> PNG
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{ padding: '0.2rem 0.42rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.65rem', fontWeight: 700 }}
-            onClick={handleExportCsv}
-            title="Export OHLCV CSV"
-          >
-            <Download size={11} /> CSV
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)' }}
-            onClick={() => setIsFullscreen((f) => !f)}
-            title={isFullscreen ? 'Exit fullscreen chart (Esc)' : 'Expand chart to fullscreen'}
-            aria-label={isFullscreen ? 'Exit fullscreen chart' : 'Fullscreen chart'}
-          >
-            {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-          </button>
+
+            <span className="chart-toolbar-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className={`chart-tool-pill${drawTool === 'trendline' ? ' is-active' : ''}`}
+              aria-pressed={drawTool === 'trendline'}
+              style={drawTool === 'trendline' ? {
+                borderColor: 'var(--warning-amber)',
+                background: 'var(--warning-amber-bg)',
+                color: 'var(--warning-amber)'
+              } : undefined}
+              onClick={() => {
+                setDrawTool((d) => (d === 'trendline' ? null : 'trendline'));
+                setPendingTrendPoint(null);
+              }}
+              title={drawTool === 'trendline' ? 'Click two points on the chart to draw trendline' : 'Draw 2-point trendline (saved per symbol)'}
+            >
+              <Pencil size={11} />
+              <span>{drawTool === 'trendline' && pendingTrendPoint ? 'Point 2...' : drawTool === 'trendline' ? 'Point 1...' : 'Trendline'}</span>
+            </button>
+            <button
+              type="button"
+              className={`chart-tool-pill${drawTool === 'hline' ? ' is-active' : ''}`}
+              aria-pressed={drawTool === 'hline'}
+              style={drawTool === 'hline' ? {
+                borderColor: 'var(--accent2-strong)',
+                background: 'rgba(var(--accent2-rgb), 0.14)',
+                color: 'var(--text-cyan)'
+              } : undefined}
+              onClick={() => {
+                setDrawTool((d) => (d === 'hline' ? null : 'hline'));
+                setPendingTrendPoint(null);
+              }}
+              title={drawTool === 'hline' ? 'Click a price level on the chart' : 'Place horizontal Support / Resistance level'}
+            >
+              {drawTool === 'hline' ? 'Click Level...' : 'H-Line'}
+            </button>
+            <button
+              type="button"
+              className={`chart-tool-pill${drawTool === 'fib' ? ' is-active' : ''}`}
+              aria-pressed={drawTool === 'fib'}
+              style={drawTool === 'fib' ? {
+                borderColor: 'var(--accent-primary)',
+                background: 'rgba(var(--accent-rgb), 0.14)',
+                color: 'var(--text-indigo)'
+              } : undefined}
+              onClick={() => {
+                setDrawTool((d) => (d === 'fib' ? null : 'fib'));
+                setPendingTrendPoint(null);
+              }}
+              title="Draw 2-point Fibonacci Retracement (0% - 100%)"
+            >
+              {drawTool === 'fib' && pendingTrendPoint ? 'Fib End...' : drawTool === 'fib' ? 'Fib Start...' : 'Fib'}
+            </button>
+            {drawings.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="chart-tool-pill"
+                  onClick={() => setDrawings((prev) => prev.slice(0, -1))}
+                  title="Undo last saved chart drawing"
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  className="chart-tool-pill"
+                  style={{ color: 'var(--bear-red)', borderColor: 'rgba(244, 63, 94, 0.3)' }}
+                  onClick={() => setDrawings([])}
+                  title="Clear all saved chart drawings"
+                >
+                  Clear ({drawings.length})
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="chart-toolbar-group chart-toolbar-group--right">
+            <button
+              type="button"
+              className="chart-tool-pill"
+              onClick={handleExportPng}
+              title="Download chart PNG snapshot"
+            >
+              <Download size={11} />
+              <span>PNG</span>
+            </button>
+            <button
+              type="button"
+              className="chart-tool-pill chart-tool-pill--icon"
+              onClick={() => setIsFullscreen((f) => !f)}
+              title={isFullscreen ? 'Exit fullscreen chart (Esc)' : 'Expand chart to fullscreen'}
+              aria-label={isFullscreen ? 'Exit fullscreen chart' : 'Fullscreen chart'}
+            >
+              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Collapsible RSI / MACD Quantitative Sub-Pane */}
       {subPaneData && (
-        <div
-          style={{
-            padding: '0.45rem 0.75rem',
-            background: 'var(--bg-primary)',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.35rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.68rem', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div className="chart-oscillator-pane">
+          <div className="chart-oscillator-header font-mono">
+            <div className="chart-oscillator-readouts">
               {indicators.rsi && (
-                <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+                <span style={{ color: theme === 'light' ? '#0284c7' : '#5ee9cf', fontWeight: 700 }}>
                   RSI (14): {subPaneData.latestRsi !== null ? subPaneData.latestRsi.toFixed(1) : '--'}
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '0.3rem' }}>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '0.35rem' }}>
                     {subPaneData.latestRsi >= 70 ? '(Overbought)' : subPaneData.latestRsi <= 30 ? '(Oversold)' : '(Neutral)'}
                   </span>
                 </span>
               )}
               {indicators.macd && subPaneData.latestMacd && (
-                <span style={{ color: '#c084fc', fontWeight: 700 }}>
+                <span style={{ color: theme === 'light' ? '#7c3aed' : '#c084fc', fontWeight: 700 }}>
                   MACD (12,26,9): {subPaneData.latestMacd.macd.toFixed(2)} | Sig: {subPaneData.latestMacd.signal.toFixed(2)}
                 </span>
               )}
               {indicators.atr && subPaneData.latestAtr !== null && (
-                <span style={{ color: '#f97316', fontWeight: 700 }}>
+                <span style={{ color: theme === 'light' ? '#ea580c' : '#fb923c', fontWeight: 700 }}>
                   ATR (14): {chartCurr}{subPaneData.latestAtr.toFixed(2)}
                 </span>
               )}
             </div>
-            <span style={{ color: 'var(--text-muted)', fontSize: '0.64rem' }}>Oscillator Sub-Pane</span>
+            <span className="chart-oscillator-tag">Oscillator Sub-Pane</span>
           </div>
 
-          <svg viewBox="0 0 600 68" style={{ width: '100%', height: '68px', display: 'block' }} preserveAspectRatio="none">
+          <svg viewBox="0 0 600 68" style={{ width: '100%', height: '70px', display: 'block' }} preserveAspectRatio="none">
             {indicators.rsi && subPaneData.rsi.length >= 2 && (
               <>
-                <line x1="0" y1="20" x2="600" y2="20" stroke="rgba(244, 63, 94, 0.35)" strokeDasharray="3 3" strokeWidth="1" />
-                <line x1="0" y1="48" x2="600" y2="48" stroke="rgba(16, 185, 129, 0.35)" strokeDasharray="3 3" strokeWidth="1" />
+                <line x1="0" y1="20" x2="600" y2="20" stroke={theme === 'light' ? 'rgba(220, 38, 38, 0.28)' : 'rgba(244, 63, 94, 0.35)'} strokeDasharray="3 3" strokeWidth="1" />
+                <line x1="0" y1="48" x2="600" y2="48" stroke={theme === 'light' ? 'rgba(5, 150, 105, 0.28)' : 'rgba(16, 185, 129, 0.35)'} strokeDasharray="3 3" strokeWidth="1" />
                 <path
                   d={subPaneData.rsi
                     .map((val, i) => {
@@ -2924,8 +2857,8 @@ export const StockChart = React.memo(function StockChart({
                     })
                     .join(' ')}
                   fill="none"
-                  stroke="#38bdf8"
-                  strokeWidth="1.6"
+                  stroke={theme === 'light' ? '#0284c7' : '#5ee9cf'}
+                  strokeWidth="1.75"
                 />
               </>
             )}
@@ -3001,76 +2934,37 @@ export const StockChart = React.memo(function StockChart({
       )}
 
       {/* Interactive Timeline Pattern Scrubber & History Range Controller */}
-      <div
-        className="chart-timeline-scrubber"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0.4rem 0.75rem',
-          background: 'var(--bg-secondary)',
-          borderTop: '1px solid var(--border-subtle)',
-          fontSize: '0.72rem',
-          fontFamily: 'var(--font-mono)',
-          gap: '0.5rem',
-          flexWrap: 'wrap',
-          minWidth: 0,
-          width: '100%',
-          boxSizing: 'border-box'
-        }}
-      >
-        {/* Left: Quick Historical Jump Buttons */}
-        <div className="chart-scrubber-controls-row" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+      <div className="chart-timeline-scrubber chart-timeline-scrubber--aligned">
+        <div className="chart-scrubber-controls-row">
           <button
-            className="btn-icon"
-            style={{
-              padding: '0.2rem 0.45rem',
-              fontSize: '0.68rem',
-              borderRadius: '4px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '2px',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-input)',
-              color: clampedPan >= maxPan ? 'var(--text-muted)' : 'var(--text-secondary)'
-            }}
+            type="button"
+            className="chart-tool-pill"
             disabled={clampedPan >= maxPan}
             onClick={() => setPanOffset((prev) => Math.min(maxPan, prev + (range === '5Y' || range === '10Y' ? 25 : 10)))}
             title={range === '5Y' || range === '10Y' ? "Shift 25 bars (~6 months) back in time" : "Shift 10 bars back in time to inspect earlier patterns"}
           >
-            <ChevronLeft size={13} /> {range === '5Y' || range === '10Y' ? 'Older 25' : 'Older 10'}
+            <ChevronLeft size={13} />
+            <span>{range === '5Y' || range === '10Y' ? 'Older 25' : 'Older 10'}</span>
           </button>
 
           <button
-            className="btn-icon"
-            style={{
-              padding: '0.2rem 0.45rem',
-              fontSize: '0.68rem',
-              borderRadius: '4px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '2px',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-input)',
-              color: clampedPan <= 0 ? 'var(--text-muted)' : 'var(--text-secondary)'
-            }}
+            type="button"
+            className="chart-tool-pill"
             disabled={clampedPan <= 0}
             onClick={() => setPanOffset((prev) => Math.max(0, prev - (range === '5Y' || range === '10Y' ? 25 : 10)))}
             title={range === '5Y' || range === '10Y' ? "Shift 25 bars forward toward live" : "Shift 10 bars forward toward live"}
           >
-            {range === '5Y' || range === '10Y' ? 'Newer 25' : 'Newer 10'} <ChevronRight size={13} />
+            <span>{range === '5Y' || range === '10Y' ? 'Newer 25' : 'Newer 10'}</span>
+            <ChevronRight size={13} />
           </button>
 
-          <span style={{ color: 'var(--text-secondary)', fontSize: '0.66rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
+          <span className="chart-bars-counter font-mono">
             {visibleCandles.length}/{candles.length} bars
           </span>
         </div>
 
-        {/* Center: Interactive Range Slider Track */}
-        <div className="chart-scrubber-slider-row" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: '1 1 110px', minWidth: '85px', maxWidth: '380px' }}>
-          <span style={{ fontSize: '0.64rem', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
-            ◀ Past
-          </span>
+        <div className="chart-scrubber-slider-row">
+          <span className="chart-scrubber-edge">◀ Past</span>
           <input
             type="range"
             min={0}
@@ -3082,71 +2976,41 @@ export const StockChart = React.memo(function StockChart({
             style={{
               width: '100%',
               minWidth: '40px',
-              accentColor: 'var(--accent-cyan)',
+              accentColor: 'var(--accent-primary)',
               cursor: maxPan > 0 ? 'pointer' : 'default',
               height: '5px'
             }}
             title="Drag slider or move mouse over chart to scrub through historical patterns"
           />
           <span
+            className="chart-scrubber-edge"
             style={{
-              fontSize: '0.64rem',
               color: clampedPan === 0 ? 'var(--bull-green)' : 'var(--text-secondary)',
-              fontWeight: clampedPan === 0 ? 800 : 600,
-              whiteSpace: 'nowrap',
-              flexShrink: 0
+              fontWeight: clampedPan === 0 ? 800 : 600
             }}
           >
             Live ▶
           </span>
         </div>
 
-        {/* Right: Snap to Live Quick Action */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+        <div className="chart-scrubber-status-wrap">
           {clampedPan > 0 || zoomLevel > 1.0 ? (
             <button
+              type="button"
+              className="chart-snap-live-btn"
               onClick={() => {
                 setPanOffset(0);
                 setZoomLevel(1.0);
               }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '0.2rem 0.5rem',
-                borderRadius: '4px',
-                fontSize: '0.68rem',
-                fontWeight: 800,
-                background: 'var(--bear-red-bg)',
-                border: '1px solid rgba(239, 68, 68, 0.45)',
-                color: 'var(--bear-red)',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap'
-              }}
               title="Reset zoom and snap view back to real-time live trading candle"
             >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--bear-red)', boxShadow: '0 0 8px var(--bear-red)' }} />
-              SNAP TO LIVE {clampedPan > 0 ? `(-${clampedPan})` : `${zoomLevel.toFixed(1)}x`}
+              <span className="chart-snap-dot" />
+              <span>SNAP TO LIVE {clampedPan > 0 ? `(-${clampedPan})` : `${zoomLevel.toFixed(1)}x`}</span>
             </button>
           ) : (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '0.2rem 0.4rem',
-                borderRadius: '4px',
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                color: 'var(--bull-green)',
-                background: 'var(--bull-green-bg)',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--bull-green)' }} />
-              Live Edge
+            <span className="chart-live-edge-badge">
+              <span className="chart-live-dot" />
+              <span>Live Edge</span>
             </span>
           )}
         </div>
@@ -3164,63 +3028,25 @@ export const StockChart = React.memo(function StockChart({
 
       {/* Quick Launch Strip for Multi-Year Pattern Analysis when on 1D/1W/1M/1Y */}
       {range !== '5Y' && range !== '10Y' && (
-        <div
-          className="chart-multiyear-teaser-strip"
-          style={{
-            padding: '0.45rem 0.75rem',
-            background: 'var(--bg-secondary)',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '0.45rem',
-            fontSize: '0.72rem',
-            minWidth: 0,
-            width: '100%',
-            boxSizing: 'border-box'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--text-secondary)', minWidth: 0, flex: '1 1 auto' }}>
+        <div className="chart-multiyear-teaser-strip chart-multiyear-teaser-strip--aligned">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--text-secondary)', minWidth: 0, flex: '1 1 auto' }}>
             <Sparkles size={13} style={{ color: 'var(--accent-cyan)', flexShrink: 0 }} />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Analyze <strong>{symbol}</strong> multi-year past track:
+              Analyze <strong style={{ color: 'var(--text-primary)' }}>{symbol}</strong> multi-year past track:
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
             <button
               type="button"
+              className="chart-track-pill chart-track-pill--5y"
               onClick={() => setRange('5Y')}
-              style={{
-                padding: '0.22rem 0.5rem',
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                background: 'rgba(6, 182, 212, 0.12)',
-                color: 'var(--accent-cyan)',
-                border: '1px solid rgba(6, 182, 212, 0.35)',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap'
-              }}
             >
               5Y Track
             </button>
             <button
               type="button"
+              className="chart-track-pill chart-track-pill--10y"
               onClick={() => setRange('10Y')}
-              style={{
-                padding: '0.22rem 0.5rem',
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                background: 'rgba(99, 102, 241, 0.12)',
-                color: 'var(--accent-indigo)',
-                border: '1px solid rgba(99, 102, 241, 0.35)',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap'
-              }}
             >
               10Y Track
             </button>

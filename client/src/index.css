@@ -17415,3 +17415,317 @@ a:focus-visible,
     display: none !important;
   }
 }
+
+
+/* StockChart Clean Aligned Studio Toolbar, Oscillator Sub-Pane & Timeline Dock */
+.chart-studio-toolbar {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-subtle);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.chart-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+  padding: 0.45rem 0.85rem;
+}
+
+.chart-toolbar-row--secondary {
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(var(--ink-rgb), 0.02);
+}
+
+.chart-toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+  min-width: 0;
+}
+
+.chart-toolbar-group--right {
+  margin-left: auto;
+}
+
+.chart-toolbar-label {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-right: 0.25rem;
+  white-space: nowrap;
+}
+
+.chart-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border-medium);
+  margin: 0 0.18rem;
+  flex-shrink: 0;
+}
+
+.chart-tool-pill {
+  height: 27px;
+  padding: 0 0.56rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  cursor: pointer;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.chart-tool-pill:hover:not(:disabled) {
+  background: var(--bg-subtle-hover);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+
+.chart-tool-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chart-tool-pill--icon {
+  width: 27px;
+  padding: 0;
+}
+
+.chart-zoom-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+}
+
+.chart-zoom-readout {
+  height: 27px;
+  min-width: 38px;
+  padding: 0 0.35rem;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-benchmark-select {
+  height: 27px;
+  padding: 0 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: auto;
+  box-sizing: border-box;
+}
+
+.chart-oscillator-pane {
+  padding: 0.52rem 0.85rem 0.45rem;
+  background: var(--bg-primary);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.chart-oscillator-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.7rem;
+}
+
+.chart-oscillator-readouts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.chart-oscillator-tag {
+  font-size: 0.63rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.chart-timeline-scrubber--aligned {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.85rem;
+  padding: 0.5rem 0.85rem;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-subtle);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.chart-scrubber-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.chart-bars-counter {
+  margin-left: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-scrubber-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 420px;
+}
+
+.chart-scrubber-edge {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.chart-scrubber-status-wrap {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chart-snap-live-btn,
+.chart-live-edge-badge {
+  height: 27px;
+  padding: 0 0.62rem;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+.chart-snap-live-btn {
+  background: var(--bear-red-bg);
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  color: var(--bear-red);
+  cursor: pointer;
+}
+
+.chart-live-edge-badge {
+  background: var(--bull-green-bg);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: var(--bull-green);
+}
+
+.chart-snap-dot,
+.chart-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.chart-snap-dot {
+  background: var(--bear-red);
+}
+
+.chart-live-dot {
+  background: var(--bull-green);
+}
+
+.chart-multiyear-teaser-strip--aligned {
+  padding: 0.52rem 0.85rem;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.chart-track-pill {
+  height: 27px;
+  padding: 0 0.65rem;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.chart-track-pill--5y {
+  background: rgba(var(--accent2-rgb), 0.11);
+  color: var(--text-cyan);
+  border: 1px solid rgba(var(--accent2-rgb), 0.34);
+}
+
+.chart-track-pill--10y {
+  background: rgba(var(--accent-rgb), 0.11);
+  color: var(--text-indigo);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
+}
+
+@media (max-width: 640px) {
+  .chart-toolbar-row,
+  .chart-timeline-scrubber--aligned,
+  .chart-multiyear-teaser-strip--aligned {
+    padding: 0.45rem 0.65rem;
+  }
+  .chart-benchmark-select {
+    margin-left: 0;
+    width: 100%;
+  }
+  .chart-toolbar-group--right {
+    margin-left: 0;
+  }
+  .chart-toolbar-divider {
+    display: none;
+  }
+}
