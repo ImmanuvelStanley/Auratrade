@@ -15,6 +15,7 @@ const marketFeedManager = require('./services/marketFeedManager');
 const securitySentinel = require('./services/securitySentinel');
 const securityMiddleware = require('./middleware/securityMiddleware');
 const store = require('./models/store');
+const cacheService = require('./services/cacheService');
 
 // Route Handlers
 const authRoutes = require('./routes/authRoutes');
@@ -135,22 +136,77 @@ marketFeedManager.setSocketServer(io);
 securitySentinel.setSocketServer(io);
 setupSocketManager(io);
 
-// Clean response for /socket.io in serverless mode (prevents index.html rewrite or JSON parse error)
-app.all('/socket.io*', (req, res) => {
-  res.status(200).json({
-    status: 'serverless_stream_active',
-    message: 'AuraTrade real-time streaming is active via serverless live ticks.',
-    upgrade: false
-  });
-});
+// Optional multi-instance fan-out: when REDIS_URL is set and @socket.io/redis-adapter is installed,
+// broadcasts reach clients connected to any server instance (required to scale beyond one instance).
+const attachRedisAdapter = () => {
+  if (!config.redisUrl) return;
+  try {
+    const { createAdapter } = require('@socket.io/redis-adapter');
+    const Redis = require('ioredis');
+    const pubClient = new Redis(config.redisUrl, { maxRetriesPerRequest: 1, retryStrategy: (t) => Math.min(t * 500, 15000) });
+    const subClient = pubClient.duplicate();
+    pubClient.on('error', () => {});
+    subClient.on('error', () => {});
+    io.adapter(createAdapter(pubClient, subClient));
+    console.log('[Socket.io] Redis adapter attached for multi-instance broadcasting.');
+  } catch (err) {
+    console.warn(`[Socket.io] Redis adapter unavailable (${err.message}). Running single-instance broadcasting.`);
+  }
+};
 
-// Health Check
+const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+// Clean response for /socket.io in serverless mode only (prevents index.html rewrite or JSON parse error).
+// On an always-on server, Socket.io handles /socket.io itself before Express sees the request.
+if (isServerlessRuntime) {
+  app.all('/socket.io*', (req, res) => {
+    res.status(200).json({
+      status: 'serverless_stream_unavailable',
+      message: 'WebSockets are not supported on serverless hosting. Clients fall back to REST polling.',
+      upgrade: false
+    });
+  });
+}
+
+// Health Check (liveness): process is up
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime()),
-    pollerActive: ingestionWorker.isRunning
+    pollerActive: ingestionWorker.isRunning,
+    runtime: isServerlessRuntime ? 'serverless' : 'server'
+  });
+});
+
+// Readiness: dependencies + feed freshness. Returns 503 when the service should not receive public traffic.
+app.get('/api/health/ready', (req, res) => {
+  const storeHealth = store.getHealth();
+  const cacheHealth = cacheService.getHealth();
+  const feed = ingestionWorker.getHealth();
+  const staleAfter = config.feedStaleAfterSec;
+
+  const checks = {
+    store: { ok: !config.isProduction || storeHealth.durable || config.allowFileStore, ...storeHealth },
+    cache: { ok: !cacheHealth.configured || cacheHealth.connected, ...cacheHealth },
+    realtime: {
+      ok: isServerlessRuntime || (feed.running && feed.secondsSinceLastTick !== null && feed.secondsSinceLastTick <= staleAfter),
+      runtime: isServerlessRuntime ? 'serverless (no WebSockets, REST polling only)' : 'server',
+      ...feed
+    },
+    marketData: {
+      ok: true,
+      preferredProvider: marketFeedManager.configState?.preferredProvider || 'auto',
+      licensedProviderConfigured: Boolean(marketFeedManager.configState?.finnhubApiKey || marketFeedManager.configState?.alphaVantageKey),
+      realFeedStale: feed.secondsSinceLastRealTick === null || feed.secondsSinceLastRealTick > staleAfter
+    }
+  };
+
+  const ready = Object.values(checks).every((c) => c.ok);
+  res.status(ready ? 200 : 503).json({
+    status: ready ? 'ready' : 'degraded',
+    timestamp: new Date().toISOString(),
+    checks
   });
 });
 
@@ -318,6 +374,19 @@ app.use(securityMiddleware.dataLeakagePreventer);
 
 // Start Server if run directly from CLI (e.g. node server/src/server.js)
 if (require.main === module) {
+  // Fail fast on unsafe production configuration instead of silently running insecure / non-durable
+  if (config.isProduction) {
+    const { errors, warnings } = config.validateProductionConfig();
+    warnings.forEach((w) => console.warn(`[Config] WARNING: ${w}`));
+    if (errors.length > 0) {
+      errors.forEach((e) => console.error(`[Config] FATAL: ${e}`));
+      console.error('[Config] Refusing to start in production with unsafe configuration. See server/.env.example.');
+      process.exit(1);
+    }
+  }
+
+  attachRedisAdapter();
+
   server.listen(config.port, () => {
     console.log(`====================================================`);
     console.log(`🚀 Real-Time Stock Market Server running on port ${config.port}`);

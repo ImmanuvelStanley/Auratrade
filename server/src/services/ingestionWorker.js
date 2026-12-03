@@ -9,6 +9,28 @@ class IngestionWorker {
     this.timer = null;
     this.io = null;
     this.isRunning = false;
+    this.lastCycleAt = null;
+    this.lastSuccessAt = null;
+    this.lastRealSuccessAt = null;
+    this.lastCycleSymbols = 0;
+    this.lastCycleFailures = 0;
+    this.lastSources = {};
+  }
+
+  getHealth() {
+    const now = Date.now();
+    return {
+      running: this.isRunning,
+      intervalMs: config.pollIntervalMs,
+      lastCycleAt: this.lastCycleAt ? new Date(this.lastCycleAt).toISOString() : null,
+      lastSuccessAt: this.lastSuccessAt ? new Date(this.lastSuccessAt).toISOString() : null,
+      secondsSinceLastTick: this.lastSuccessAt ? Math.round((now - this.lastSuccessAt) / 1000) : null,
+      lastRealTickAt: this.lastRealSuccessAt ? new Date(this.lastRealSuccessAt).toISOString() : null,
+      secondsSinceLastRealTick: this.lastRealSuccessAt ? Math.round((now - this.lastRealSuccessAt) / 1000) : null,
+      lastCycleSymbols: this.lastCycleSymbols,
+      lastCycleFailures: this.lastCycleFailures,
+      sources: this.lastSources
+    };
   }
 
   setSocketServer(io) {
@@ -54,12 +76,20 @@ class IngestionWorker {
 
       // 2. Poll symbols in parallel with cache shielding
       const symbolList = Array.from(activeSymbols);
+      let failures = 0;
+      const sources = {};
 
       for (const symbol of symbolList) {
         try {
           const cacheKey = `price:${symbol}`;
           // Generate fresh real-time quote on each cycle for continuous streaming
           const quote = await marketDataService.getQuote(symbol);
+          const src = (quote && (quote.source || quote.dataSource)) || 'unknown';
+          sources[src] = (sources[src] || 0) + 1;
+          this.lastSuccessAt = Date.now();
+          if (!quote?.isSimulated && src !== 'MarketEngine') {
+            this.lastRealSuccessAt = this.lastSuccessAt;
+          }
           await cacheService.set(cacheKey, JSON.stringify(quote), 'EX', config.cacheTtlSec);
 
           // 3. Emit price update to Socket.io room for that symbol
@@ -73,9 +103,14 @@ class IngestionWorker {
           // 5. Evaluate tick in Alert Engine
           await alertEngine.evaluateTick(quote);
         } catch (err) {
+          failures += 1;
           console.error(`[IngestionWorker] Failed poll for ${symbol}:`, err.message);
         }
       }
+      this.lastCycleAt = Date.now();
+      this.lastCycleSymbols = symbolList.length;
+      this.lastCycleFailures = failures;
+      this.lastSources = sources;
     } catch (err) {
       console.error('[IngestionWorker] Error in poll cycle:', err.message);
     }

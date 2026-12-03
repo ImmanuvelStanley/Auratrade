@@ -54,7 +54,21 @@ class DataStore {
     }
   }
 
+  getHealth() {
+    const engine = this.isMongoConnected ? 'mongodb' : 'file';
+    return {
+      engine,
+      durable: this.isMongoConnected,
+      mongoConfigured: Boolean(config.mongoUri),
+      mongoConnecting: this.mongoConnecting,
+      users: this.users.size
+    };
+  }
+
   ensureDemoUser() {
+    // Never seed a well-known demo login on a public production deployment unless explicitly enabled
+    const demoAllowed = !config.isProduction || ['1', 'true', 'yes'].includes(String(process.env.ENABLE_DEMO_USER || '').toLowerCase());
+    if (!demoAllowed) return;
     if (this.users.size === 0) {
       const demoId = 'usr_demo_institutional';
       const salt = bcrypt.genSaltSync(10);

@@ -36,6 +36,15 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'online');
+    assert.ok(['server', 'serverless'].includes(body.runtime));
+  });
+
+  it('serves /api/health/ready with structured dependency and feed checks', async () => {
+    const res = await fetch(`${baseUrl}/api/health/ready`);
+    assert.ok([200, 503].includes(res.status));
+    const body = await res.json();
+    assert.ok(['ready', 'degraded'].includes(body.status));
+    assert.ok(body.checks?.store && body.checks?.cache && body.checks?.realtime && body.checks?.marketData);
   });
 
   it('returns 300+ companies in /api/stocks/all-markets', async () => {

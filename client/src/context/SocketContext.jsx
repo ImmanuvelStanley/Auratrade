@@ -186,25 +186,36 @@ export function SocketProvider({ children }) {
 
   // Dual-Engine Real-Time Ingestion (WebSocket with Seamless Serverless Fallback)
   useEffect(() => {
-    // In production on Vercel, unless an explicit VITE_SOCKET_URL is set, run in optimized Serverless Streaming mode
+    // Real-time transport selection:
+    // - VITE_SOCKET_URL: connect to a dedicated always-on backend (e.g. frontend on Vercel, backend on Render)
+    // - VITE_SAME_ORIGIN_SOCKET=true: frontend is served by the always-on backend itself (single Render service)
+    // - dev: local backend on :5000
+    // - otherwise (static/serverless hosting): REST polling only
     const explicitSocketUrl = import.meta.env.VITE_SOCKET_URL;
+    const sameOriginSocket = String(import.meta.env.VITE_SAME_ORIGIN_SOCKET || '').toLowerCase() === 'true';
     const isDev = Boolean(import.meta.env.DEV);
-    const shouldAttemptSocket = Boolean(explicitSocketUrl || (isDev && !window.__FORCE_SERVERLESS__));
+    const shouldAttemptSocket = Boolean(explicitSocketUrl || sameOriginSocket || (isDev && !window.__FORCE_SERVERLESS__));
 
     let socket = null;
     let isSocketAlive = false;
 
     if (shouldAttemptSocket) {
-      const socketUrl = explicitSocketUrl || `${window.location.protocol}//${window.location.hostname}:5000`;
-      
+      const socketUrl = explicitSocketUrl
+        || (sameOriginSocket ? window.location.origin : `${window.location.protocol}//${window.location.hostname}:5000`);
+
       try {
         socket = io(socketUrl, {
           auth: { token: tokenRef.current },
-          reconnectionAttempts: 2,
+          // Keep reconnecting forever with capped exponential backoff (production networks drop connections)
+          reconnection: true,
+          reconnectionAttempts: isDev ? 2 : Infinity,
           reconnectionDelay: 1000,
-          timeout: 2500,
+          reconnectionDelayMax: 15000,
+          randomizationFactor: 0.5,
+          timeout: isDev ? 2500 : 8000,
           transports: ['polling', 'websocket'],
-          upgrade: true
+          upgrade: true,
+          withCredentials: true
         });
 
         socketRef.current = socket;

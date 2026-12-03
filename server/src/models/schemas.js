@@ -76,6 +76,8 @@ const AlertSchema = new mongoose.Schema({
   lastTriggeredAt: { type: String, default: null },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { timestamps: true });
+AlertSchema.index({ userId: 1, status: 1 });
+AlertSchema.index({ symbol: 1, status: 1 });
 
 // Notification Schema
 const NotificationSchema = new mongoose.Schema({
@@ -101,6 +103,7 @@ const SecurityEventSchema = new mongoose.Schema({
   userAgent: { type: String, default: '' },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { timestamps: true });
+SecurityEventSchema.index({ userId: 1, createdAt: -1 });
 
 // App Config Schema (for MarketFeedConfig and runtime settings)
 const AppConfigSchema = new mongoose.Schema({

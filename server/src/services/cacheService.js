@@ -18,16 +18,19 @@ class CacheService extends EventEmitter {
   async init() {
     if (config.redisUrl) {
       try {
+        // Requests fail fast (in-memory fallback), while the connection itself keeps retrying with capped backoff
+        const retryStrategy = (times) => Math.min(times * 500, 15000);
         this.redisClient = new Redis(config.redisUrl, {
           maxRetriesPerRequest: 1,
-          connectTimeout: 2000,
-          retryStrategy: () => null // Don't hang if unavailable
+          connectTimeout: 4000,
+          enableOfflineQueue: false,
+          retryStrategy
         });
 
         this.redisSubscriber = new Redis(config.redisUrl, {
           maxRetriesPerRequest: 1,
-          connectTimeout: 2000,
-          retryStrategy: () => null
+          connectTimeout: 4000,
+          retryStrategy
         });
 
         this.redisClient.on('connect', () => {
@@ -52,6 +55,14 @@ class CacheService extends EventEmitter {
     } else {
       console.log('[CacheService] No REDIS_URL provided. Using resilient high-speed in-memory cache & pub/sub.');
     }
+  }
+
+  getHealth() {
+    return {
+      configured: Boolean(config.redisUrl),
+      connected: this.isRedisAvailable,
+      mode: this.isRedisAvailable ? 'redis' : 'memory'
+    };
   }
 
   // Key-Value with TTL support

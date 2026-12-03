@@ -169,63 +169,38 @@ npm run dev
 
 ---
 
-## 🌐 Vercel Deployment Guide
+## ☁️ Production Deployment Guide (Always-On Real-Time Architecture)
 
-AuraTrade is pre-configured with a zero-error Vercel monorepo configuration:
+Real-time WebSocket streaming and background price polling require an **always-on Node process** and a **durable cloud database** (serverless functions cannot hold open WebSockets or persist `/tmp` files).
 
-1. Push your repository to **GitHub**:
-   ```bash
-   git add .
-   git commit -m "feat: institutional real-time financial workstation"
-   git push origin main
-   ```
-2. In the [Vercel Dashboard](https://vercel.com/new), select **Import Project** and pick your `Auratrade` repository.
-3. Configure the project settings:
-   * **Framework Preset**: `Vite` (or `Other`)
-   * **Root Directory**: `./` (leave default repository root)
-   * **Build Command**: `npm run build`
-   * **Output Directory**: `dist`
-   * **Install Command**: `npm install`
-4. Set Environment Variables in **Settings -> Environment Variables**:
-   * `NODE_ENV`: `production`
-   * `JWT_SECRET`: *(Any secure 32+ character string)*
-   * *(Optional)* `MONGODB_URI`: *(Your MongoDB Atlas URI for persistent cloud accounts)*
-   * *(Optional)* `VITE_SOCKET_URL`: *(Only needed if you host a separate standalone WebSocket server on Render/Railway. If left empty, AuraTrade automatically activates its high-frequency Serverless Real-Time Live Feed with zero console errors).*
-5. Click **Deploy**. Your workstation is live worldwide on Vercel's global Edge CDN!
+### Option A: Single-Service Always-On Blueprint on Render (Recommended)
+1. Provision a free **MongoDB Atlas** cluster (enable automated Cloud Backups in Atlas -> Backup) and optionally **Upstash Redis**.
+2. Push your repo to GitHub, then in [Render](https://dashboard.render.com) click **New + → Blueprint** and select this repository (`render.yaml` is pre-configured).
+3. Fill in the required secrets in Render's Environment tab:
+   * `MONGODB_URI` *(required in production — server refuses to start without durable storage)*
+   * `CLIENT_URL` *(your public Render or custom domain)*
+   * `FINNHUB_API_KEY` / `TWELVEDATA_API_KEY` *(for licensed live market quotes)*
+   * Optional: `REDIS_URL`, `GEMINI_API_KEY`, `SENTRY_DSN`, `SMTP_*`, `TWILIO_*`
+4. Render automatically generates `JWT_SECRET`, sets `VITE_SAME_ORIGIN_SOCKET=true`, runs `npm run build`, and monitors `/api/health`. Use `/api/health/ready` for external uptime monitors.
 
----
+### Option B: Split Hosting (Vercel CDN Frontend + Render Backend)
+1. Deploy the backend on Render as above.
+2. Import this repo into [Vercel](https://vercel.com/new) (static SPA via `vercel.json`) and set:
+   * `VITE_API_URL=https://<your-render-service>.onrender.com`
+   * `VITE_SOCKET_URL=https://<your-render-service>.onrender.com`
+3. Add your Vercel domain to `CLIENT_URL` on Render so CORS allows it.
 
-## ☁️ Other Cloud Deployments
-
-<details>
-<summary><strong>Deploy on Render (Web Service + WebSockets)</strong></summary>
-
-1. In Render Dashboard, click **New + -> Web Service**.
-2. Connect your GitHub repository.
-3. Settings:
-   - **Environment**: `Node`
-   - **Build Command**: `npm run build`
-   - **Start Command**: `npm start`
-4. Environment Variables:
-   - `NODE_ENV`: `production`
-   - `JWT_SECRET`: `your_random_secret`
-</details>
-
-<details>
-<summary><strong>Deploy via Docker</strong></summary>
-
+### Docker
 ```bash
-# Build the container
 docker build -t auratrade:latest .
-
-# Run the container
 docker run -d -p 5000:5000 \
   -e NODE_ENV=production \
-  -e JWT_SECRET=your_jwt_secret \
+  -e JWT_SECRET="<64-char-random-hex>" \
+  -e MONGODB_URI="mongodb+srv://..." \
+  -e CLIENT_URL="https://yourdomain.com" \
   --name auratrade-app \
   auratrade:latest
 ```
-</details>
 
 ---
 
