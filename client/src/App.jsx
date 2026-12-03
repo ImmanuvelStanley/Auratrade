@@ -4,25 +4,26 @@ import { useLiveTickerActions } from './context/SocketContext';
 import { useWorkstationPrefs, readWorkstationPrefs } from './utils/workstationPrefs';
 import { Header } from './components/Header';
 import { MarketRibbon } from './components/MarketRibbon';
-import { AllCompaniesMarket } from './components/AllCompaniesMarket';
 import { Footer } from './components/Footer';
 import { CookieConsent } from './components/CookieConsent';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopicSidebar } from './components/TopicSidebar';
 import { OpeningReveal } from './components/OpeningReveal';
 import { LiveQuoteCard } from './components/LiveQuoteCard';
-import { StockChart } from './components/StockChart';
 import { WatchlistTable } from './components/WatchlistTable';
-import { PortfolioView } from './components/PortfolioView';
-import { MarketPredictionCard } from './components/MarketPredictionCard';
 import { QuickTradeWidget } from './components/QuickTradeWidget';
 import { OrderBookDepthWidget } from './components/OrderBookDepthWidget';
-import { UserProfile } from './components/UserProfile';
-import { NSEIndiaMarketDesk } from './components/NSEIndiaMarketDesk';
-import { GlobalIndicesDesk } from './components/GlobalIndicesDesk';
-import { GoldSilverMarketDesk } from './components/GoldSilverMarketDesk';
-import { WatchlistAlertsHub } from './components/WatchlistAlertsHub';
-import { StockDeepRecordModal, StockDeepRecordSection } from './components/StockDeepRecordModal';
+
+const loadAllCompaniesMarket = () => import('./components/AllCompaniesMarket');
+const loadStockChart = () => import('./components/StockChart');
+const loadPortfolioView = () => import('./components/PortfolioView');
+const loadMarketPredictionCard = () => import('./components/MarketPredictionCard');
+const loadUserProfile = () => import('./components/UserProfile');
+const loadNSEIndiaMarketDesk = () => import('./components/NSEIndiaMarketDesk');
+const loadGlobalIndicesDesk = () => import('./components/GlobalIndicesDesk');
+const loadGoldSilverMarketDesk = () => import('./components/GoldSilverMarketDesk');
+const loadWatchlistAlertsHub = () => import('./components/WatchlistAlertsHub');
+const loadStockDeepRecord = () => import('./components/StockDeepRecordModal');
 
 const loadAIAssistant = () => import('./components/AIAssistant');
 const loadAlertModal = () => import('./components/AlertModal');
@@ -31,7 +32,34 @@ const loadAuthModal = () => import('./components/AuthModal');
 const loadAutoPredictorModal = () => import('./components/AutoPredictorModal');
 const loadSecurityModal = () => import('./components/SecurityModal');
 
-const prefetchTopicChunks = () => {};
+const TOPIC_PREFETCHERS = {
+  'all-markets': loadAllCompaniesMarket,
+  dashboard: () => { loadStockChart(); loadMarketPredictionCard(); },
+  'gold-silver': loadGoldSilverMarketDesk,
+  'nse-india': loadNSEIndiaMarketDesk,
+  'global-indices': loadGlobalIndicesDesk,
+  'watchlist-alerts': loadWatchlistAlertsHub,
+  portfolio: loadPortfolioView,
+  profile: loadUserProfile
+};
+const prefetchTopicChunks = (topicId) => {
+  const loader = TOPIC_PREFETCHERS[topicId];
+  if (loader) {
+    try { loader(); } catch {}
+  }
+};
+
+const AllCompaniesMarket = lazy(() => loadAllCompaniesMarket().then((m) => ({ default: m.AllCompaniesMarket })));
+const StockChart = lazy(() => loadStockChart().then((m) => ({ default: m.StockChart })));
+const PortfolioView = lazy(() => loadPortfolioView().then((m) => ({ default: m.PortfolioView })));
+const MarketPredictionCard = lazy(() => loadMarketPredictionCard().then((m) => ({ default: m.MarketPredictionCard })));
+const UserProfile = lazy(() => loadUserProfile().then((m) => ({ default: m.UserProfile })));
+const NSEIndiaMarketDesk = lazy(() => loadNSEIndiaMarketDesk().then((m) => ({ default: m.NSEIndiaMarketDesk })));
+const GlobalIndicesDesk = lazy(() => loadGlobalIndicesDesk().then((m) => ({ default: m.GlobalIndicesDesk })));
+const GoldSilverMarketDesk = lazy(() => loadGoldSilverMarketDesk().then((m) => ({ default: m.GoldSilverMarketDesk })));
+const WatchlistAlertsHub = lazy(() => loadWatchlistAlertsHub().then((m) => ({ default: m.WatchlistAlertsHub })));
+const StockDeepRecordModal = lazy(() => loadStockDeepRecord().then((m) => ({ default: m.StockDeepRecordModal })));
+const StockDeepRecordSection = lazy(() => loadStockDeepRecord().then((m) => ({ default: m.StockDeepRecordSection })));
 
 const AIAssistant = lazy(() => loadAIAssistant().then((m) => ({ default: m.AIAssistant })));
 const AlertModal = lazy(() => loadAlertModal().then((m) => ({ default: m.AlertModal })));
@@ -756,6 +784,7 @@ export function App() {
 
           {/* Main Container */}
           <main id="main-content" tabIndex={-1} className="main-content">
+            <Suspense fallback={<div className="glass-card" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading workstation module...</div>}>
             {/* Keep-alive visited desk containers for instant 0ms synchronous switching with isolated ErrorBoundaries */}
             {(activeTab === 'dashboard' || visitedTabs.has('dashboard')) && (
                 <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
@@ -950,6 +979,7 @@ export function App() {
                   </ErrorBoundary>
                 </div>
               )}
+            </Suspense>
           </main>
 
           {/* Global Institutional Footer & Copyright */}
