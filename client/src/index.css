@@ -667,6 +667,10 @@ body:before {
   -webkit-backface-visibility: hidden;
   perspective: 1000px;
 }
+.market-ribbon-wrapper:hover .ticker-track,
+.market-ribbon-wrapper:focus-within .ticker-track {
+  animation-play-state: paused;
+}
 .ticker-track:hover {
   animation-play-state: paused;
 }
@@ -17315,4 +17319,99 @@ a:focus-visible,
   color: var(--text-cyan);
   border: 1px solid rgba(var(--accent2-rgb), 0.26);
   white-space: nowrap;
+}
+
+
+/* Market Pulse Ticker Click Reliability + Smooth Portal Deep Record Modal */
+.market-ticker-chip {
+  touch-action: manipulation;
+}
+.market-ticker-chip:active {
+  transform: scale(0.97);
+}
+
+.record-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(0.5rem, 1.5vw, 1.25rem);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.record-modal-shell {
+  width: min(1240px, 96vw);
+  max-width: 1240px;
+  height: min(92vh, 920px);
+  max-height: min(92dvh, 920px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  animation: recordModalSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes recordModalSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.record-modal-surface {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  box-sizing: border-box;
+  transform: none !important;
+}
+
+.record-modal-pinned-topbar {
+  flex: 0 0 auto;
+  padding: 0.78rem 1.25rem;
+  background: var(--bg-hero-grad);
+  border-bottom: 1px solid var(--border-subtle);
+  z-index: 4;
+}
+
+.record-modal-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+  .record-modal-overlay {
+    padding: 0.35rem !important;
+  }
+  .record-modal-shell {
+    width: 100%;
+    height: 94dvh;
+    max-height: 94dvh;
+    border-radius: 12px;
+  }
+  .record-modal-pinned-topbar {
+    padding: 0.65rem 0.85rem;
+  }
+  .record-pinned-price-pill {
+    display: none !important;
+  }
 }

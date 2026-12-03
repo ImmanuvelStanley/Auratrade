@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   TrendingUp,
@@ -51,8 +52,16 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
   const [selectedHorizon, setSelectedHorizon] = useState('ipo'); // 'ipo' | 'y10' | 'y5' | 'y1'
   const [hoveredCursor, setHoveredCursor] = useState(null);
   const chartSvgRef = useRef(null);
+  const scrollContainerRef = useRef(null);
 
   useEffect(() => {
+    setFetchedQuote(null);
+    setTickerNews([]);
+    setHoveredCursor(null);
+    setActiveSubTab('all');
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
     let isMounted = true;
     if (symbol) {
       fetch(`/api/stocks/quote/${encodeURIComponent(symbol)}`)
@@ -214,185 +223,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
       }
     : null);
 
-  return (
-    <div
-      className="glass-card"
-      style={{
-        width: '100%',
-        maxWidth: '100%',
-        boxSizing: 'border-box',
-        border: isModal ? '1px solid var(--border-medium)' : '1px solid var(--border-subtle)',
-        background: 'var(--bg-card)',
-        boxShadow: isModal ? 'var(--shadow-modal)' : 'var(--shadow-card)',
-        overflow: 'hidden'
-      }}
-    >
-      {/* Top Executive Header Banner (Clean 2-Tier Architecture) */}
-      <div
-        className="record-header-banner"
-        style={{
-          padding: '1.15rem 1.5rem 1.25rem',
-          background: 'var(--bg-hero-grad)',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '1rem'
-        }}
-      >
-        {/* Tier 1: Aligned Metadata Utility Bar + Pinned Red Close Button */}
-        <div
-          className="record-header-top-bar"
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: '0.65rem',
-            paddingBottom: '0.75rem',
-            borderBottom: '1px solid var(--border-subtle)'
-          }}
-        >
-          <div
-            className="record-header-pills-wrap"
-            style={{
-              flex: '1 1 auto',
-              minWidth: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.45rem'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.42rem', flexWrap: 'wrap', minWidth: 0 }}>
-              <span
-                style={{
-                  height: '28px',
-                  fontSize: '0.68rem',
-                  fontWeight: 800,
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  padding: '0 0.62rem',
-                  borderRadius: '6px',
-                  background: 'rgba(6, 182, 212, 0.16)',
-                  color: 'var(--accent-cyan)',
-                  border: '1px solid rgba(6, 182, 212, 0.35)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                <History size={12} />
-                <span>Complete Record • {identity.ipoYear} → 2026</span>
-              </span>
-
-              <span
-                style={{
-                  height: '28px',
-                  padding: '0 0.6rem',
-                  borderRadius: '6px',
-                  background: 'var(--bg-subtle)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                <CountryFlag
-                  country={identity.country}
-                  countryCode={identity.countryCode}
-                  symbol={identity.symbol}
-                  countryFlag={identity.countryFlag}
-                  size="xs"
-                  showName={true}
-                />
-              </span>
-
-              <span
-                className="font-mono"
-                style={{
-                  height: '28px',
-                  fontSize: '0.71rem',
-                  fontWeight: 700,
-                  padding: '0 0.6rem',
-                  borderRadius: '6px',
-                  background: 'var(--bg-subtle)',
-                  color: 'var(--text-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                {identity.exchange} • {identity.currency}
-              </span>
-
-              <span
-                style={{
-                  height: '28px',
-                  fontSize: '0.71rem',
-                  fontWeight: 700,
-                  padding: '0 0.6rem',
-                  borderRadius: '6px',
-                  background: 'rgba(16, 185, 129, 0.12)',
-                  color: 'var(--bull-green)',
-                  border: '1px solid rgba(16, 185, 129, 0.28)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                {identity.sector}
-              </span>
-            </div>
-
-            <span
-              className="font-mono"
-              style={{
-                height: '28px',
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                color: 'var(--accent-cyan)',
-                background: 'rgba(6, 182, 212, 0.1)',
-                border: '1px solid rgba(6, 182, 212, 0.28)',
-                padding: '0 0.68rem',
-                borderRadius: '6px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              Market Capitalization: {identity.marketCapFormatted}
-            </span>
-          </div>
-
-          {isModal && onClose && (
-            <button
-              type="button"
-              className="record-close-btn"
-              onClick={onClose}
-              title="Close Record Dossier (Esc)"
-              aria-label="Close Record Dossier"
-              style={{
-                flexShrink: 0,
-                width: '30px',
-                height: '30px',
-                borderRadius: '7px',
-                background: 'rgba(239, 68, 68, 0.14)',
-                border: '1px solid rgba(239, 68, 68, 0.45)',
-                color: '#f87171',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer'
-              }}
-            >
-              <X size={16} strokeWidth={2.4} />
-            </button>
-          )}
-        </div>
-
-        {/* Tier 2: Main 2-Column Split (Identity & Structured Genesis Grid | Live Quote & Action Deck) */}
+  const tier2SummaryBand = (
         <div
           style={{
             display: 'flex',
@@ -687,7 +518,228 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
             </div>
           </div>
         </div>
+  );
+
+  return (
+    <div
+      className={isModal ? 'record-modal-surface' : 'glass-card'}
+      style={
+        isModal
+          ? undefined
+          : {
+              width: '100%',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-card)',
+              boxShadow: 'var(--shadow-card)',
+              overflow: 'hidden'
+            }
+      }
+    >
+      {/* Top Tier-1 Bar (Pinned in Modal Mode so ticker identity & Close X never scroll offscreen) */}
+      <div
+        className={isModal ? 'record-modal-pinned-topbar' : 'record-header-banner'}
+        style={
+          isModal
+            ? undefined
+            : {
+                padding: '1.15rem 1.5rem 1.25rem',
+                background: 'var(--bg-hero-grad)',
+                borderBottom: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1rem'
+              }
+        }
+      >
+        <div
+          className="record-header-top-bar"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.65rem',
+            paddingBottom: isModal ? 0 : '0.75rem',
+            borderBottom: isModal ? 'none' : '1px solid var(--border-subtle)'
+          }}
+        >
+          <div
+            className="record-header-pills-wrap"
+            style={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.45rem'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.42rem', flexWrap: 'wrap', minWidth: 0 }}>
+              <span
+                style={{
+                  height: '28px',
+                  fontSize: '0.68rem',
+                  fontWeight: 800,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  padding: '0 0.62rem',
+                  borderRadius: '6px',
+                  background: 'rgba(6, 182, 212, 0.16)',
+                  color: 'var(--accent-cyan)',
+                  border: '1px solid rgba(6, 182, 212, 0.35)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <History size={12} />
+                <span>Complete Record • {identity.ipoYear} → 2026</span>
+              </span>
+
+              <span
+                style={{
+                  height: '28px',
+                  padding: '0 0.6rem',
+                  borderRadius: '6px',
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <CountryFlag
+                  country={identity.country}
+                  countryCode={identity.countryCode}
+                  symbol={identity.symbol}
+                  countryFlag={identity.countryFlag}
+                  size="xs"
+                  showName={true}
+                />
+              </span>
+
+              <span
+                className="font-mono"
+                style={{
+                  height: '28px',
+                  fontSize: '0.71rem',
+                  fontWeight: 700,
+                  padding: '0 0.6rem',
+                  borderRadius: '6px',
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-secondary)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {identity.exchange} • {identity.currency}
+              </span>
+
+              <span
+                style={{
+                  height: '28px',
+                  fontSize: '0.71rem',
+                  fontWeight: 700,
+                  padding: '0 0.6rem',
+                  borderRadius: '6px',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  color: 'var(--bull-green)',
+                  border: '1px solid rgba(16, 185, 129, 0.28)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {identity.sector}
+              </span>
+            </div>
+
+            <span
+              className="font-mono"
+              style={{
+                height: '28px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                color: 'var(--accent-cyan)',
+                background: 'rgba(6, 182, 212, 0.1)',
+                border: '1px solid rgba(6, 182, 212, 0.28)',
+                padding: '0 0.62rem',
+                borderRadius: '6px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <span>{isModal ? `Cap: ${identity.marketCapFormatted}` : `Market Capitalization: ${identity.marketCapFormatted}`}</span>
+              {isModal && (
+                <>
+                  <span style={{ opacity: 0.4 }}>•</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{identity.symbol}</strong>
+                  <span style={{ color: 'var(--text-primary)' }}>{formatRecordPrice(priceRecord.currentPrice, curr)}</span>
+                  <span style={{ color: isBull ? 'var(--bull-green)' : 'var(--bear-red)', fontWeight: 800 }}>
+                    {isBull ? '+' : ''}{priceRecord.changePercent.toFixed(2)}%
+                  </span>
+                </>
+              )}
+            </span>
+          </div>
+
+          {isModal && onClose && (
+            <button
+              type="button"
+              className="record-close-btn"
+              onClick={onClose}
+              title="Close Record Dossier (Esc)"
+              aria-label="Close Record Dossier"
+              style={{
+                flexShrink: 0,
+                width: '32px',
+                height: '32px',
+                borderRadius: '8px',
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.45)',
+                color: '#f87171',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer'
+              }}
+            >
+              <X size={16} strokeWidth={2.4} />
+            </button>
+          )}
+        </div>
+
+        {!isModal && tier2SummaryBand}
       </div>
+
+      {/* Smooth Inner Scroll Region (Modal mode scrolls cleanly here with pinned top bar above) */}
+      <div
+        ref={scrollContainerRef}
+        className={isModal ? 'record-modal-scroll-body' : undefined}
+        data-lenis-prevent={isModal ? '' : undefined}
+      >
+        {isModal && (
+          <div
+            className="record-header-banner"
+            style={{
+              padding: '1.15rem 1.5rem 1.25rem',
+              background: 'var(--bg-hero-grad)',
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}
+          >
+            {tier2SummaryBand}
+          </div>
+        )}
 
       {/* Section Filter Navigation Bar */}
       <div
@@ -2049,6 +2101,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
           </div>
         )}
       </div>
+      </div>
     </div>
   );
 });
@@ -2071,37 +2124,33 @@ export const StockDeepRecordModal = React.memo(function StockDeepRecordModal({
         onClose();
       }
     };
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen || !symbol) return null;
 
-  return (
+  const modalNode = (
     <div
       className="modal-overlay record-modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${symbol} Deep Market Record`}
+      data-lenis-prevent=""
       onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        background: 'var(--bg-modal-overlay)',
-        backdropFilter: 'blur(10px)',
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        padding: '2rem 1.25rem',
-        overflowY: 'auto',
-        WebkitOverflowScrolling: 'touch'
-      }}
     >
       <div
+        className="record-modal-shell"
+        data-lenis-prevent=""
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '1260px',
-          margin: '0 auto 2rem'
-        }}
       >
         <StockDeepRecordSection
           symbol={symbol}
@@ -2117,6 +2166,11 @@ export const StockDeepRecordModal = React.memo(function StockDeepRecordModal({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 });
 
 export default StockDeepRecordModal;
