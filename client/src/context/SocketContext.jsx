@@ -46,7 +46,6 @@ export function SocketProvider({ children }) {
     }
 
     return () => {
-      clearInterval(staleWatchdog);
       const set = listenersRef.current.get(sym);
       if (set) {
         set.delete(callback);
@@ -82,7 +81,6 @@ export function SocketProvider({ children }) {
     loadAlerts();
     const interval = setInterval(loadAlerts, 15000);
     return () => {
-      clearInterval(staleWatchdog);
       isCurrent = false;
       clearInterval(interval);
     };
@@ -537,7 +535,6 @@ export function SocketProvider({ children }) {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
-      clearInterval(staleWatchdog);
       clearInterval(interval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
