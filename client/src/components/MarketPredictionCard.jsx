@@ -72,8 +72,8 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
       setHoverPoint(null);
       try {
         const [resPred, resLock] = await Promise.all([
-          fetch(`/api/stocks/prediction/${symbol}`),
-          fetch(`/api/stocks/profit-lock/${symbol}`)
+          fetch(`/api/stocks/prediction/${encodeURIComponent(symbol)}`),
+          fetch(`/api/stocks/profit-lock/${encodeURIComponent(symbol)}`)
         ]);
         const jsonPred = await resPred.json();
         const jsonLock = await resLock.json();

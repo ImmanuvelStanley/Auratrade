@@ -754,7 +754,9 @@ export function handleFallbackRequest(url, options = {}) {
         id: 'usr_institutional_demo',
         name: 'Institutional Trader (Live)',
         email: 'trader@auratrade.in',
-        balance: 100000,
+        cashBalance: 1000.00,
+        minBalance: 100.00,
+        balance: 1000.00,
         role: 'institutional'
       }
     };
@@ -776,8 +778,33 @@ export function handleFallbackRequest(url, options = {}) {
     body = { success: true, data: aiData };
   } else if (path.includes('/ai/verify-key')) {
     body = { success: true, data: { valid: true, modelUsed: 'AuraTrade Quant Reasoner v4.2' } };
+  } else if (path.includes('/security/simulate-probe')) {
+    return new Response(JSON.stringify({
+      success: true,
+      blocked: true,
+      code: 'BLOCKED_OFFLINE',
+      type: 'SIMULATED_WAF',
+      incidentId: 'SEC_LOCAL_GUARD'
+    }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  } else if (path.includes('/security/events')) {
+    body = { success: true, events: [] };
   } else if (path.includes('/security/status')) {
-    body = { success: true, status: 'Active Defense', threatsBlocked: 42, ipStatus: 'Whitelisted' };
+    body = {
+      success: true,
+      data: {
+        status: 'Active Defense',
+        threatsBlocked: 42,
+        totalThreatsBlocked: 42,
+        blockedIpsCount: 0,
+        activeRateLimiters: 1,
+        whitelistCount: 1,
+        uptimeHours: 24,
+        ipStatus: 'Whitelisted'
+      }
+    };
   } else if (path.includes('/health')) {
     body = { status: 'online', mode: 'resilient-production', timestamp: new Date().toISOString() };
   }

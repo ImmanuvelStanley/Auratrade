@@ -1232,6 +1232,9 @@ router.post('/change-password', requireAuth, async (req, res) => {
 
     const user = await store.findUserById(req.user.id);
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+    if (user.rehydratedFromToken) {
+      return res.status(401).json({ success: false, error: 'Session restored after server restart. Please sign in again to update your password.' });
+    }
 
     // If user has an existing password, verify it first
     if (user.passwordHash && user.passwordHash.length > 20 && !user.passwordHash.startsWith('otp_verified_')) {
@@ -1272,6 +1275,9 @@ router.delete('/account', requireAuth, async (req, res) => {
 
     const user = await store.findUserById(req.user.id);
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+    if (user.rehydratedFromToken) {
+      return res.status(401).json({ success: false, error: 'Session restored after server restart. Please sign in again to confirm account deletion.' });
+    }
 
     // If user has a real password (not OTP-created), require it for deletion
     const hasRealPassword = user.passwordHash && !user.passwordHash.startsWith('otp_verified_');

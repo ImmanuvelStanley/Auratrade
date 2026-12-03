@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   User,
@@ -57,6 +57,19 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
   const [socialLoading, setSocialLoading] = useState(null); // 'google' | 'apple' | null
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const popupIntervalRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (popupIntervalRef.current) {
+        clearInterval(popupIntervalRef.current);
+        popupIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   // Sign In Form State
   const [signInEmail, setSignInEmail] = useState('');
@@ -281,14 +294,26 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
       return;
     }
 
-    const checkPopupInterval = setInterval(() => {
+    if (popupIntervalRef.current) {
+      clearInterval(popupIntervalRef.current);
+      popupIntervalRef.current = null;
+    }
+
+    popupIntervalRef.current = setInterval(() => {
+      if (!isMountedRef.current) {
+        clearInterval(popupIntervalRef.current);
+        popupIntervalRef.current = null;
+        return;
+      }
       try {
         if (popup.closed) {
-          clearInterval(checkPopupInterval);
+          clearInterval(popupIntervalRef.current);
+          popupIntervalRef.current = null;
           setSocialLoading(null);
         }
       } catch (e) {
-        clearInterval(checkPopupInterval);
+        clearInterval(popupIntervalRef.current);
+        popupIntervalRef.current = null;
         setSocialLoading(null);
       }
     }, 400);

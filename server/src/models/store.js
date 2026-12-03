@@ -273,9 +273,9 @@ class DataStore {
     }
   }
 
-  // Atomic, crash-proof save with debouncing
+  // Atomic, crash-proof save with debouncing (flush immediately in serverless runtimes)
   save(immediate = false) {
-    if (immediate) {
+    if (immediate || process.env.VERCEL) {
       if (this.saveTimeout) {
         clearTimeout(this.saveTimeout);
         this.saveTimeout = null;
@@ -586,6 +586,8 @@ class DataStore {
         email: decoded.email || '',
         phone: decoded.phone || '',
         name: decoded.name || decoded.email?.split('@')[0] || 'Trader',
+        role: decoded.role || 'user',
+        rehydratedFromToken: true,
         minBalance: decoded.minBalance !== undefined ? decoded.minBalance : 100,
         createdAt: decoded.createdAt || new Date().toISOString()
       };
@@ -1528,6 +1530,7 @@ class DataStore {
     // Erase all user data from in-memory maps
     this.users.delete(userId);
     this.watchlists.delete(userId);
+    this.watchlistGroups.delete(userId);
     this.portfolios.delete(userId);
     this.notifications.delete(userId);
 

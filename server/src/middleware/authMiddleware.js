@@ -18,7 +18,7 @@ async function requireAuth(req, res, next) {
     if (!user) {
       return res.status(401).json({ success: false, error: 'User account not found or token expired.' });
     }
-    req.user = { id: user.id, email: user.email, name: user.name };
+    req.user = { id: user.id, email: user.email, name: user.name, role: user.role || 'user' };
     next();
   } catch (err) {
     return res.status(401).json({ success: false, error: 'Invalid or expired authentication token.' });
@@ -36,7 +36,7 @@ async function optionalAuth(req, res, next) {
         user = await store.rehydrateUserFromToken(decoded);
       }
       if (user) {
-        req.user = { id: user.id, email: user.email, name: user.name };
+        req.user = { id: user.id, email: user.email, name: user.name, role: user.role || 'user' };
       }
     } catch (err) {}
   }

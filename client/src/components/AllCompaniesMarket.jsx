@@ -2106,7 +2106,7 @@ function SectorHeatmapMatrix({
                             <div style={{ minWidth: 0 }}>
                               <div className="heatmap-tile-sym-wrap">
                                 <span className="heatmap-tile-sym">{c.symbol}</span>
-                                {isInWatch && <Bookmark size={10} style={{ color: 'var(--accent-amber)', fill: 'currentColor', flexShrink: 0 }} />}
+                                {isInWatch && <Bookmark size={10} style={{ color: 'var(--warning-amber)', fill: 'currentColor', flexShrink: 0 }} />}
                               </div>
                               <div className="heatmap-tile-name">{c.name || c.symbol}</div>
                             </div>
@@ -2144,7 +2144,7 @@ function SectorHeatmapMatrix({
                           <div className="heatmap-tile-sym-wrap">
                             <CountryFlag country={c.country} countryCode={c.countryCode} symbol={c.symbol} size="xs" showCode={false} />
                             <span className="heatmap-tile-sym">{c.symbol}</span>
-                            {isInWatch && <Bookmark size={9} style={{ color: 'var(--accent-amber)', fill: 'currentColor', flexShrink: 0 }} />}
+                            {isInWatch && <Bookmark size={9} style={{ color: 'var(--warning-amber)', fill: 'currentColor', flexShrink: 0 }} />}
                           </div>
                           <span
                             className="heatmap-tile-pct font-mono"

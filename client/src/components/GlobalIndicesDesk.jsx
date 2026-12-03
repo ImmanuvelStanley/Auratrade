@@ -117,6 +117,8 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   const [activeMoversTab, setActiveMoversTab] = useState('gainers'); // 'gainers' | 'losers' | 'activeValue' | 'activeVolume'
   const prevPricesRef = useRef({});
   const isFetchingRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const [flashingIndices, setFlashingIndices] = useState({});
   const [macroCalendarFilter, setMacroCalendarFilter] = useState('ALL'); // 'ALL' | 'NEWS' | 'EARNINGS' | 'MACRO'
   const [liveMarketNews, setLiveMarketNews] = useState([]);
@@ -200,6 +202,9 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   }, [indices]);
 
   const flashClearTimerRef = useRef(null);
+  useEffect(() => () => {
+    if (flashClearTimerRef.current) clearTimeout(flashClearTimerRef.current);
+  }, []);
   const applyFlashCheck = useCallback((dataset) => {
     const newFlashes = {};
     const checkItem = (sym, price) => {
@@ -293,48 +298,47 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
   // Real-time SocketContext quote stream merge in fixed place
   useEffect(() => {
     if (!isActive || livePaused || !socketQuotes) return;
-    const nowTimeStr = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    let anyUpdated = false;
-    setData((prev) => {
-      if (!prev || !Array.isArray(prev.indices) || prev.indices.length === 0) return prev;
-      let changed = false;
-      const updateList = (arr) =>
-        (arr || []).map((item) => {
-          if (!item) return item;
-          const sock =
-            socketQuotes[item.symbol] ||
-            Object.entries(SOCKET_TO_INDEX_ALIAS).reduce((acc, [k, v]) => (v === item.symbol && socketQuotes[k] ? socketQuotes[k] : acc), null);
-          if (!sock || typeof sock.price !== 'number' || sock.price === item.last) return item;
-          changed = true;
-          const prevClose = Number(sock.previousClose) || (item.last - item.chg) || sock.price;
-          const newChg = typeof sock.change === 'number' ? sock.change : parseFloat((sock.price - prevClose).toFixed(2));
-          const newChgPct = typeof sock.changePercent === 'number' ? sock.changePercent : (prevClose > 0 ? parseFloat(((newChg / prevClose) * 100).toFixed(2)) : item.chgPercent);
-          return {
-            ...item,
-            last: parseFloat(sock.price.toFixed(2)),
-            chg: parseFloat(newChg.toFixed(2)),
-            chgPercent: parseFloat(newChgPct.toFixed(2)),
-            high: Math.max(Number(item.high) || sock.price, sock.price),
-            low: Math.min(Number(item.low) || sock.price, sock.price),
-            time: nowTimeStr,
-            trend: newChg >= 0 ? 'bull' : 'bear'
-          };
-        });
+    const prev = dataRef.current;
+    if (!prev || !Array.isArray(prev.indices) || prev.indices.length === 0) return;
 
-      const updatedIndices = updateList(prev.indices);
-      if (!changed) return prev;
-      anyUpdated = true;
-      return {
-        ...prev,
-        indices: updatedIndices,
-        topGainers: updateList(prev.topGainers),
-        topLosers: updateList(prev.topLosers),
-        mostActiveValue: updateList(prev.mostActiveValue),
-        mostActiveVolume: updateList(prev.mostActiveVolume)
-      };
+    const nowTimeStr = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    let changed = false;
+    const updateList = (arr) =>
+      (arr || []).map((item) => {
+        if (!item) return item;
+        const sock =
+          socketQuotes[item.symbol] ||
+          Object.entries(SOCKET_TO_INDEX_ALIAS).reduce((acc, [k, v]) => (v === item.symbol && socketQuotes[k] ? socketQuotes[k] : acc), null);
+        if (!sock || typeof sock.price !== 'number' || sock.price === item.last) return item;
+        changed = true;
+        const prevClose = Number(sock.previousClose) || (item.last - item.chg) || sock.price;
+        const newChg = typeof sock.change === 'number' ? sock.change : parseFloat((sock.price - prevClose).toFixed(2));
+        const newChgPct = typeof sock.changePercent === 'number' ? sock.changePercent : (prevClose > 0 ? parseFloat(((newChg / prevClose) * 100).toFixed(2)) : item.chgPercent);
+        return {
+          ...item,
+          last: parseFloat(sock.price.toFixed(2)),
+          chg: parseFloat(newChg.toFixed(2)),
+          chgPercent: parseFloat(newChgPct.toFixed(2)),
+          high: Math.max(Number(item.high) || sock.price, sock.price),
+          low: Math.min(Number(item.low) || sock.price, sock.price),
+          time: nowTimeStr,
+          trend: newChg >= 0 ? 'bull' : 'bear'
+        };
+      });
+
+    const updatedIndices = updateList(prev.indices);
+    if (!changed) return;
+
+    setData({
+      ...prev,
+      indices: updatedIndices,
+      topGainers: updateList(prev.topGainers),
+      topLosers: updateList(prev.topLosers),
+      mostActiveValue: updateList(prev.mostActiveValue),
+      mostActiveVolume: updateList(prev.mostActiveVolume)
     });
-    if (anyUpdated) setLastSyncedAt(nowTimeStr);
-  }, [isActive, socketQuotes]);
+    setLastSyncedAt(nowTimeStr);
+  }, [isActive, livePaused, socketQuotes]);
 
   const handleRegionChange = (newRegion) => {
     setRegion(newRegion);

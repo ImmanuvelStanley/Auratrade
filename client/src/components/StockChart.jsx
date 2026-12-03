@@ -616,7 +616,7 @@ export const StockChart = React.memo(function StockChart({
 
     async function loadCandles() {
       try {
-        const res = await fetch(`/api/stocks/history/${symbol}?range=${range}`);
+        const res = await fetch(`/api/stocks/history/${encodeURIComponent(symbol)}?range=${range}`);
         const json = await res.json();
         if (isMounted && json.success && Array.isArray(json.candles) && json.candles.length > 0) {
           const normalized = normalizeAndAnchorCandles(

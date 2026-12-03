@@ -99,6 +99,12 @@ app.use(express.json({
   }
 }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use((req, _res, next) => {
+  if (!req.body || typeof req.body !== 'object') {
+    req.body = {};
+  }
+  next();
+});
 
 // 3. Deep Request & Payload Threat Scanner (SQLi, NoSQLi, XSS, Path Traversal, RCE)
 app.use(securityMiddleware.threatDetector);

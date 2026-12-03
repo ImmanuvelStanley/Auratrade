@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Shield,
   ShieldCheck,
@@ -25,6 +25,8 @@ export function SecurityModal({ isOpen, onClose }) {
   const [simulating, setSimulating] = useState(false);
   const [simulationResult, setSimulationResult] = useState(null);
   const [activeTab, setActiveTab] = useState('shields'); // 'shields' | 'events' | 'specs'
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const fetchSecurityStatus = useCallback(async () => {
     try {
@@ -49,7 +51,7 @@ export function SecurityModal({ isOpen, onClose }) {
 
   useEffect(() => {
     if (!isOpen) return;
-    const onEsc = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    const onEsc = (e) => { if (e.key === 'Escape' && onCloseRef.current) onCloseRef.current(); };
     window.addEventListener('keydown', onEsc);
     fetchSecurityStatus();
     const interval = setInterval(fetchSecurityStatus, 15000);
@@ -57,7 +59,7 @@ export function SecurityModal({ isOpen, onClose }) {
       window.removeEventListener('keydown', onEsc);
       clearInterval(interval);
     };
-  }, [isOpen, fetchSecurityStatus, onClose]);
+  }, [isOpen, fetchSecurityStatus]);
 
   // Run a real-time safe penetration probe against backend defense signatures
   const handleSimulateAttack = async (type = 'sqli') => {

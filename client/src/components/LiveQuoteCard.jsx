@@ -104,7 +104,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
 
   useEffect(() => {
     if (!propQuote && symbol) {
-      fetch(`/api/stocks/quote/${symbol}`)
+      fetch(`/api/stocks/quote/${encodeURIComponent(symbol)}`)
         .then(res => res.json())
         .then(json => {
           if (json.success && json.data) {

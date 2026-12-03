@@ -520,7 +520,7 @@ export function SocketProvider({ children }) {
 
     // Immediately fetch quote if not already present
     if (!quotesRef.current[sym]) {
-      fetch(`/api/stocks/quote/${sym}`)
+      fetch(`/api/stocks/quote/${encodeURIComponent(sym)}`)
         .then(res => res.json())
         .then(json => {
           if (json.success && json.data) {
