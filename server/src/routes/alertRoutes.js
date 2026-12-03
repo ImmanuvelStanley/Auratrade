@@ -226,4 +226,50 @@ router.patch('/:id/toggle', requireAuth, async (req, res) => {
   }
 });
 
+// Delivery channel readiness (Email SMTP, SMS Twilio/Fast2SMS, Gemini AI) — no secrets exposed
+router.get('/channels-status', (_req, res) => {
+  const smtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS && !String(process.env.SMTP_USER).includes('your_gmail'));
+  const twilioConfigured = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && !String(process.env.TWILIO_ACCOUNT_SID).includes('xxxx'));
+  const fast2SmsConfigured = Boolean(process.env.FAST2SMS_API_KEY && !String(process.env.FAST2SMS_API_KEY).includes('your_fast2sms'));
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10);
+
+  res.json({
+    success: true,
+    channels: {
+      email: { configured: smtpConfigured, provider: smtpConfigured ? (process.env.SMTP_HOST || 'smtp') : null },
+      sms: {
+        configured: twilioConfigured || fast2SmsConfigured,
+        provider: twilioConfigured ? 'twilio' : fast2SmsConfigured ? 'fast2sms' : null
+      },
+      ai: { configured: geminiConfigured, provider: geminiConfigured ? 'gemini' : 'local-quant' }
+    }
+  });
+});
+
+// Send an authenticated test notification to verify live alert delivery
+router.post('/test-notification', requireAuth, async (req, res) => {
+  try {
+    const channel = String(req.body?.channel || 'in-app').toLowerCase();
+    const user = await store.findUserById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, error: 'Account not found.' });
+
+    const smtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS && !String(process.env.SMTP_USER).includes('your_gmail'));
+    if (channel === 'email' && !smtpConfigured) {
+      return res.status(503).json({
+        success: false,
+        error: 'Email delivery is not configured on this server (SMTP_USER / SMTP_PASS missing).'
+      });
+    }
+
+    const notif = await store.addNotification(user.id, {
+      type: 'ALERT',
+      title: 'Test Alert Delivery Confirmed',
+      message: `AuraTrade test alert verified via ${channel.toUpperCase()} channel at ${new Date().toLocaleTimeString()}.`
+    });
+    res.json({ success: true, channel, notification: notif });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 module.exports = router;

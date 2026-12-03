@@ -26,6 +26,9 @@ jobs:
       - name: Build production client & sync dist
         run: npm run build
 
+      - name: Run production unit tests
+        run: npm run test:unit
+
       - name: Run API & Webhook smoke tests
         run: npm run test:api
 
