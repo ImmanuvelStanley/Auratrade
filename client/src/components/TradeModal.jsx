@@ -23,6 +23,7 @@ import {
   Layers
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
+import { PaperTradingRibbon } from './ComplianceNotice';
 import { useAuth } from '../context/AuthContext';
 import { downloadOrderPdf } from '../utils/statementPdfGenerator';
 import { soundFx } from '../utils/audio';
@@ -951,6 +952,9 @@ export function TradeModal({
                 })}
               </div>
             </div>
+
+            {/* PAPER TRADING DISCLOSURE */}
+            <PaperTradingRibbon compact />
 
             {/* LOCKED PROFIT PROTOCOL ACTIVE BANNER (IF APPLICABLE) */}
             {lockedAsset && lockedAsset.symbol === symbol && (() => {

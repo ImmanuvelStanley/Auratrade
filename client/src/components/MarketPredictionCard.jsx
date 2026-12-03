@@ -27,6 +27,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { getCurrencySymbol } from '../utils/predictorEngine';
+import { ComplianceNotice } from './ComplianceNotice';
 
 // In-memory prediction cache so tab switching is instant with zero loading delay
 const predictionMemoryCache = new Map();
@@ -500,9 +501,14 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
     window.speechSynthesis.speak(utter);
   };
 
-  const buyPct = Math.round((ws.buyAnalysts / ws.totalAnalysts) * 100);
-  const holdPct = Math.round((ws.holdAnalysts / ws.totalAnalysts) * 100);
-  const sellPct = 100 - buyPct - holdPct;
+  const isVendorConsensus = Boolean(ws.isVendorData && ws.totalAnalysts > 0);
+  const buyPct = isVendorConsensus
+    ? Math.round((ws.buyAnalysts / ws.totalAnalysts) * 100)
+    : (ws.bullishPct ?? 58);
+  const holdPct = isVendorConsensus
+    ? Math.round((ws.holdAnalysts / ws.totalAnalysts) * 100)
+    : (ws.neutralPct ?? 30);
+  const sellPct = Math.max(0, 100 - buyPct - holdPct);
 
   return (
     <div className="glass-card prediction-card-root">
@@ -937,40 +943,42 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
           </div>
         </div>
 
-        {/* SECTION 2: WALL STREET ANALYST CONSENSUS & TARGET SPECTRUM */}
+        {/* SECTION 2: ANALYST CONSENSUS OR AURATRADE MODEL SPECTRUM */}
         <div style={{ padding: '1.15rem 1.35rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Building2 size={17} style={{ color: 'var(--accent-cyan)' }} />
+              <Building2 size={17} style={{ color: 'var(--text-cyan)' }} />
               <div>
                 <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                  Wall Street Analyst & Independent Consensus Spectrum
+                  {isVendorConsensus ? 'Analyst Consensus & Target Spectrum' : 'AuraTrade Model Consensus (Estimate)'}
                 </span>
                 <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  Aggregated from {ws.totalAnalysts} verified Wall Street investment banks & research desks
+                  {isVendorConsensus
+                    ? `Source: ${ws.source || 'Finnhub'} • ${ws.totalAnalysts} analyst ratings`
+                    : 'Model-derived technical & historical estimate (configure FINNHUB_API_KEY for third-party analyst consensus)'}
                 </span>
               </div>
             </div>
 
-            {/* Analyst Pill Breakdown */}
+            {/* Consensus / Model Bias Pill Breakdown */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.72rem', fontWeight: 700, flexWrap: 'wrap' }}>
               <span style={{ background: 'rgba(16, 185, 129, 0.14)', color: 'var(--text-bull)', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.32)' }}>
-                {ws.buyAnalysts} BUY ({buyPct}%)
+                {isVendorConsensus ? `${ws.buyAnalysts} Bullish (${buyPct}%)` : `Bullish ${buyPct}%`}
               </span>
               <span style={{ background: 'rgba(245, 158, 11, 0.14)', color: 'var(--text-amber)', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(245, 158, 11, 0.32)' }}>
-                {ws.holdAnalysts} HOLD ({holdPct}%)
+                {isVendorConsensus ? `${ws.holdAnalysts} Neutral (${holdPct}%)` : `Neutral ${holdPct}%`}
               </span>
               <span style={{ background: 'rgba(244, 63, 94, 0.14)', color: 'var(--text-bear)', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(244, 63, 94, 0.32)' }}>
-                {ws.sellAnalysts} SELL ({sellPct}%)
+                {isVendorConsensus ? `${ws.sellAnalysts} Bearish (${sellPct}%)` : `Bearish ${sellPct}%`}
               </span>
             </div>
           </div>
 
           {/* Consensus Distribution Bar */}
           <div className="prediction-consensus-bar-track">
-            <div style={{ width: `${buyPct}%`, background: '#10b981' }} title={`${ws.buyAnalysts} Buy Ratings`} />
-            <div style={{ width: `${holdPct}%`, background: '#f59e0b' }} title={`${ws.holdAnalysts} Hold Ratings`} />
-            <div style={{ width: `${sellPct}%`, background: '#f43f5e' }} title={`${ws.sellAnalysts} Sell Ratings`} />
+            <div style={{ width: `${buyPct}%`, background: '#10b981' }} title={`Bullish (${buyPct}%)`} />
+            <div style={{ width: `${holdPct}%`, background: '#f59e0b' }} title={`Neutral (${holdPct}%)`} />
+            <div style={{ width: `${sellPct}%`, background: '#f43f5e' }} title={`Bearish (${sellPct}%)`} />
           </div>
 
           {/* Target Spectrum Comparison */}
@@ -981,50 +989,53 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
             return (
               <div className="prediction-target-spectrum font-mono">
                 <div className="prediction-target-tile">
-                  <div className="prediction-target-tile-label">Wall St Low Target</div>
+                  <div className="prediction-target-tile-label">{isVendorConsensus ? 'Analyst Low Target' : 'Model Low Estimate'}</div>
                   <div className="prediction-target-tile-value" style={{ color: 'var(--text-bear)' }}>
                     {predCurr}{ws.lowTarget.toFixed(2)}
                   </div>
                   <div className="prediction-target-tile-meta" style={{ color: lowDelta !== null && lowDelta >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
-                    {lowDelta !== null ? `${lowDelta >= 0 ? '+' : ''}${lowDelta.toFixed(1)}% vs Spot` : 'Bear Floor'}
+                    {lowDelta !== null ? `${lowDelta >= 0 ? '+' : ''}${lowDelta.toFixed(1)}% vs Spot` : 'Lower Band'}
                   </div>
                 </div>
 
                 <div className="prediction-target-tile is-featured">
-                  <div className="prediction-target-tile-label">AuraTrade 30D Target</div>
+                  <div className="prediction-target-tile-label">AuraTrade 30D Model</div>
                   <div className="prediction-target-tile-value" style={{ color: 'var(--text-cyan)' }}>
                     {predCurr}{prediction.target30D.toFixed(2)}
                   </div>
                   <div className="prediction-target-tile-meta" style={{ color: prediction.target30DUpside >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
-                    {prediction.target30DUpside >= 0 ? '+' : ''}{prediction.target30DUpside}% Expected
+                    {prediction.target30DUpside >= 0 ? '+' : ''}{prediction.target30DUpside}% Projected
                   </div>
                 </div>
 
                 <div className="prediction-target-tile">
-                  <div className="prediction-target-tile-label">Wall St 12M Mean</div>
+                  <div className="prediction-target-tile-label">{isVendorConsensus ? 'Analyst 12M Mean' : 'Model 12M Estimate'}</div>
                   <div className="prediction-target-tile-value" style={{ color: 'var(--text-primary)' }}>
                     {predCurr}{ws.averageTarget.toFixed(2)}
                   </div>
                   <div className="prediction-target-tile-meta" style={{ color: ws.upsidePercent >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
-                    {ws.upsidePercent >= 0 ? '+' : ''}{ws.upsidePercent}% 12M Return
+                    {ws.upsidePercent >= 0 ? '+' : ''}{ws.upsidePercent}% 12M Est.
                   </div>
                 </div>
 
                 <div className="prediction-target-tile">
-                  <div className="prediction-target-tile-label">Wall St High Target</div>
+                  <div className="prediction-target-tile-label">{isVendorConsensus ? 'Analyst High Target' : 'Model High Estimate'}</div>
                   <div className="prediction-target-tile-value" style={{ color: 'var(--text-bull)' }}>
                     {predCurr}{ws.highTarget.toFixed(2)}
                   </div>
                   <div className="prediction-target-tile-meta" style={{ color: highDelta !== null && highDelta >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
-                    {highDelta !== null ? `${highDelta >= 0 ? '+' : ''}${highDelta.toFixed(1)}% vs Spot` : 'Bull Ceiling'}
+                    {highDelta !== null ? `${highDelta >= 0 ? '+' : ''}${highDelta.toFixed(1)}% vs Spot` : 'Upper Band'}
                   </div>
                 </div>
               </div>
             );
           })()}
 
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.65rem', lineHeight: 1.5 }}>
-            * Wall Street price targets are often revised on a 3-to-6-month lag. AuraTrade Pro continuously recalculates short-term dynamic Monte Carlo corridors to provide actionable trade horizons without relying on delayed analyst revisions.
+          <div style={{ marginTop: '0.7rem' }}>
+            <ComplianceNotice
+              compact
+              text={prediction.disclaimer || 'Educational quantitative model output — not investment advice or a SEBI/SEC registered recommendation.'}
+            />
           </div>
         </div>
 

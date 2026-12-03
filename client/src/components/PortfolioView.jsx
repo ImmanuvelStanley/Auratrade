@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { downloadOrderPdf, downloadStatementPdf } from '../utils/statementPdfGenerator';
 import { DepositCashModal } from './DepositCashModal';
+import { PaperTradingRibbon } from './ComplianceNotice';
 import { getFxRate, getCurrencyPrefix } from '../utils/currencyUtils';
 
 const ALLOCATION_COLORS = [
@@ -348,6 +349,7 @@ export const PortfolioView = React.memo(function PortfolioView({
 
   return (
     <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
+      <PaperTradingRibbon />
       {actionBanner && (
         <div
           style={{

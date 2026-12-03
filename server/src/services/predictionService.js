@@ -519,10 +519,11 @@ class PredictionService {
     if (tr.walkForwardAccuracy >= 78) sentimentScore += 6;
     sentimentScore = Math.min(96, Math.max(18, Math.round(sentimentScore)));
 
-    let consensusRating = 'HOLD';
-    if (sentimentScore >= 76) consensusRating = 'STRONG BUY';
-    else if (sentimentScore >= 60) consensusRating = 'BUY';
-    else if (sentimentScore <= 36) consensusRating = 'SELL';
+    // Model Bias derived from technical & historical indicators (educational output, not investment advice)
+    let consensusRating = 'MODEL BIAS: NEUTRAL';
+    if (sentimentScore >= 76) consensusRating = 'MODEL BIAS: STRONG BULLISH';
+    else if (sentimentScore >= 60) consensusRating = 'MODEL BIAS: BULLISH';
+    else if (sentimentScore <= 36) consensusRating = 'MODEL BIAS: BEARISH';
 
     const range52 = (historical.fiftyTwoWeekHigh - historical.fiftyTwoWeekLow) || 1;
     const positionIn52Week = Math.max(0, Math.min(100, Math.round(((currentPrice - historical.fiftyTwoWeekLow) / range52) * 100)));
@@ -557,15 +558,97 @@ class PredictionService {
     if (marginOfSafety >= 7.5) valuationStatus = 'UNDERVALUED';
     else if (marginOfSafety <= -7.5) valuationStatus = 'OVERVALUED';
 
-    const totalAnalysts = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'TSLA'].includes(sym) ? 44 : 30;
-    const buyAnalysts = Math.round(totalAnalysts * (sentimentScore >= 72 ? 0.76 : sentimentScore >= 56 ? 0.60 : 0.38));
-    const sellAnalysts = Math.max(1, Math.round(totalAnalysts * (sentimentScore <= 38 ? 0.24 : 0.06)));
-    const holdAnalysts = Math.max(2, totalAnalysts - buyAnalysts - sellAnalysts);
+    // Optional real analyst consensus & fundamentals from Finnhub (6-hour cached) when FINNHUB_API_KEY is set
+    let vendorConsensus = null;
+    let vendorMetrics = null;
+    try {
+      const marketFeedManager = require('./marketFeedManager');
+      const cacheService = require('./cacheService');
+      const fhKey = (marketFeedManager.configState?.finnhubApiKey || '').trim();
+      const isUsEquity = !sym.endsWith('.NS') && !sym.endsWith('.BO') && !sym.endsWith('.MCX') && !sym.includes('/') && !['GOLD', 'SILVER', 'SGB_BENCHMARK'].includes(sym);
+      if (fhKey && isUsEquity) {
+        const cacheKey = `fundamentals:finnhub:${sym}`;
+        const cached = await cacheService.get(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          vendorConsensus = parsed.consensus || null;
+          vendorMetrics = parsed.metrics || null;
+        } else {
+          const axios = require('axios');
+          const http = axios.create({ timeout: 3500 });
+          const [recRes, ptRes, metRes] = await Promise.allSettled([
+            http.get(`https://finnhub.io/api/v1/stock/recommendation?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(fhKey)}`),
+            http.get(`https://finnhub.io/api/v1/stock/price-target?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(fhKey)}`),
+            http.get(`https://finnhub.io/api/v1/stock/metric?symbol=${encodeURIComponent(sym)}&metric=all&token=${encodeURIComponent(fhKey)}`)
+          ]);
+          const latestRec = recRes.status === 'fulfilled' && Array.isArray(recRes.value.data) ? recRes.value.data[0] : null;
+          const pt = ptRes.status === 'fulfilled' ? ptRes.value.data : null;
+          const met = metRes.status === 'fulfilled' ? metRes.value.data?.metric : null;
 
-    const wallStreetAvgTarget = parseFloat((currentPrice * (1 + (expectedGrowthRate * 0.92) / 100)).toFixed(2));
-    const wallStreetHighTarget = parseFloat((wallStreetAvgTarget * 1.15).toFixed(2));
-    const wallStreetLowTarget = parseFloat((wallStreetAvgTarget * 0.87).toFixed(2));
-    const wallStreetUpside = parseFloat((((wallStreetAvgTarget - currentPrice) / currentPrice) * 100).toFixed(1));
+          if (latestRec && pt && Number(pt.targetMean) > 0) {
+            const buyCount = (latestRec.strongBuy || 0) + (latestRec.buy || 0);
+            const holdCount = latestRec.hold || 0;
+            const sellCount = (latestRec.sell || 0) + (latestRec.strongSell || 0);
+            const total = buyCount + holdCount + sellCount;
+            if (total > 0) {
+              vendorConsensus = {
+                isVendorData: true,
+                source: 'Finnhub Analyst Consensus',
+                totalAnalysts: total,
+                buyAnalysts: buyCount,
+                holdAnalysts: holdCount,
+                sellAnalysts: sellCount,
+                bullishPct: Math.round((buyCount / total) * 100),
+                neutralPct: Math.round((holdCount / total) * 100),
+                bearishPct: Math.max(0, 100 - Math.round((buyCount / total) * 100) - Math.round((holdCount / total) * 100)),
+                averageTarget: parseFloat(Number(pt.targetMean).toFixed(2)),
+                highTarget: parseFloat(Number(pt.targetHigh || pt.targetMean * 1.15).toFixed(2)),
+                lowTarget: parseFloat(Number(pt.targetLow || pt.targetMean * 0.85).toFixed(2)),
+                upsidePercent: parseFloat((((Number(pt.targetMean) - currentPrice) / currentPrice) * 100).toFixed(1)),
+                period: latestRec.period || null
+              };
+            }
+          }
+          if (met && typeof met === 'object') {
+            vendorMetrics = {
+              pe: Number(met.peNormalizedAnnual || met.peTTM) || null,
+              pb: Number(met.pbAnnual || met.pbQuarterly) || null,
+              beta: Number(met.beta) || null
+            };
+          }
+          await cacheService.set(cacheKey, JSON.stringify({ consensus: vendorConsensus, metrics: vendorMetrics }), 'EX', 21600);
+        }
+      }
+    } catch {}
+
+    const modelAvgTarget = parseFloat((currentPrice * (1 + (expectedGrowthRate * 0.92) / 100)).toFixed(2));
+    const modelHighTarget = parseFloat((modelAvgTarget * 1.15).toFixed(2));
+    const modelLowTarget = parseFloat((modelAvgTarget * 0.87).toFixed(2));
+    const modelUpside = parseFloat((((modelAvgTarget - currentPrice) / currentPrice) * 100).toFixed(1));
+    const bullishPct = sentimentScore >= 72 ? 72 : sentimentScore >= 56 ? 58 : 36;
+    const bearishPct = sentimentScore <= 38 ? 28 : 12;
+    const neutralPct = Math.max(0, 100 - bullishPct - bearishPct);
+
+    const effectivePe = vendorMetrics?.pe ? parseFloat(vendorMetrics.pe.toFixed(1)) : basePe;
+    const effectivePb = vendorMetrics?.pb ? parseFloat(vendorMetrics.pb.toFixed(1)) : priceToBook;
+    const effectiveBeta = vendorMetrics?.beta ? parseFloat(vendorMetrics.beta.toFixed(2)) : beta;
+    const fundamentalsSource = vendorMetrics ? 'Finnhub Fundamentals' : 'AuraTrade Model Estimate';
+
+    const consensusPayload = vendorConsensus || {
+      isVendorData: false,
+      source: 'AuraTrade Model Estimate',
+      totalAnalysts: null,
+      buyAnalysts: null,
+      holdAnalysts: null,
+      sellAnalysts: null,
+      bullishPct,
+      neutralPct,
+      bearishPct,
+      averageTarget: modelAvgTarget,
+      highTarget: modelHighTarget,
+      lowTarget: modelLowTarget,
+      upsidePercent: modelUpside
+    };
 
     const signals = [
       {
@@ -642,22 +725,16 @@ class PredictionService {
       wacc,
       terminalGrowth,
       freeCashFlowYield,
-      trailingPe: basePe,
+      trailingPe: effectivePe,
       forwardPe,
       pegRatio,
-      priceToBook,
+      priceToBook: effectivePb,
       evToEbitda,
-      beta,
-      wallStreetConsensus: {
-        totalAnalysts,
-        buyAnalysts,
-        holdAnalysts,
-        sellAnalysts,
-        averageTarget: wallStreetAvgTarget,
-        highTarget: wallStreetHighTarget,
-        lowTarget: wallStreetLowTarget,
-        upsidePercent: wallStreetUpside
-      },
+      beta: effectiveBeta,
+      fundamentalsSource,
+      isModelEstimate: !consensusPayload.isVendorData,
+      disclaimer: 'Educational quantitative model output — not investment advice or a SEBI/SEC registered recommendation.',
+      wallStreetConsensus: consensusPayload,
       modelAudit: {
         engine: '1Y Walk-Forward Backtest + ATR(14) + 2-Stage DCF Engine',
         directionalAccuracy90D: `${tr.walkForwardAccuracy}%`,
@@ -666,8 +743,9 @@ class PredictionService {
         sortinoRatio: tr.sortinoRatio,
         maxDrawdown: `${tr.maxDrawdown90D}%`,
         confidenceLevel: '90% Statistical Corridor',
-        institutionalOwnership: catalogInfo?.sector === 'Technology' ? '82.6%' : '76.8%',
+        institutionalOwnership: vendorMetrics ? 'Vendor Reported' : 'Est. (Model)',
         dataSource: historical.source,
+        fundamentalsSource,
         auditVerificationDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
       },
       generatedAt: new Date().toISOString()

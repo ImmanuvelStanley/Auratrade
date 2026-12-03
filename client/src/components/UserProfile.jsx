@@ -323,6 +323,70 @@ export function UserProfile({
     } catch (e) {}
   };
 
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [erasurePassword, setErasurePassword] = useState('');
+  const [dataRightsMsg, setDataRightsMsg] = useState('');
+  const [dataRightsErr, setDataRightsErr] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  const handleExportMyData = async () => {
+    if (!token) return;
+    setDataRightsErr('');
+    setDataRightsMsg('Preparing your data export...');
+    try {
+      const res = await fetch('/api/auth/me/export', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setDataRightsErr(json.error || 'Could not export account data.');
+        setDataRightsMsg('');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(json.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `auratrade-account-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setDataRightsMsg('Account data downloaded cleanly (JSON).');
+    } catch (e) {
+      setDataRightsErr('Failed to download account data.');
+      setDataRightsMsg('');
+    }
+  };
+
+  const handleDeleteMyAccount = async () => {
+    if (!token) return;
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setDataRightsErr('Type DELETE in the confirmation box first.');
+      return;
+    }
+    setDeletingAccount(true);
+    setDataRightsErr('');
+    setDataRightsMsg('');
+    try {
+      const res = await fetch('/api/auth/me', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ confirmText: 'DELETE', password: erasurePassword || undefined })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setDataRightsErr(json.error || 'Account deletion failed.');
+        return;
+      }
+      if (typeof logout === 'function') logout();
+    } catch (e) {
+      setDataRightsErr('Network error while deleting account.');
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const handleRevokeSession = async (sessionId) => {
     if (!token) return;
     try {
@@ -5455,7 +5519,64 @@ export function UserProfile({
             </div>
           </div>
 
-          {/* Section 3: Danger Zone — Portfolio Reset */}
+          {/* Section 3: Privacy & Data Rights (DPDP Act / GDPR) */}
+          <div className="glass-card" style={{ padding: '1.5rem', border: '1px solid var(--border-subtle)', background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.85rem' }}>
+              <div>
+                <h4 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 0.25rem' }}>
+                  Privacy &amp; Data Rights (DPDP / GDPR)
+                </h4>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, maxWidth: '620px' }}>
+                  Download a complete JSON copy of your profile, paper portfolio, watchlists, alerts, and audit log, or permanently erase your account and all stored records.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleExportMyData}
+                style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}
+              >
+                Download My Data (JSON)
+              </button>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-bear)' }}>Permanently Delete Account</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder='Type DELETE to confirm'
+                  aria-label="Type DELETE to confirm account deletion"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  style={{ maxWidth: '210px', fontSize: '0.8rem' }}
+                />
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="Current password (if set)"
+                  aria-label="Current password for account deletion"
+                  value={erasurePassword}
+                  onChange={(e) => setErasurePassword(e.target.value)}
+                  style={{ maxWidth: '220px', fontSize: '0.8rem' }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-bear"
+                  disabled={deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                  onClick={handleDeleteMyAccount}
+                  style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}
+                >
+                  {deletingAccount ? 'Deleting...' : 'Delete My Account'}
+                </button>
+              </div>
+              {dataRightsErr && <p style={{ color: 'var(--text-bear)', fontSize: '0.76rem', margin: 0 }}>{dataRightsErr}</p>}
+              {dataRightsMsg && <p style={{ color: 'var(--text-bull)', fontSize: '0.76rem', margin: 0 }}>{dataRightsMsg}</p>}
+            </div>
+          </div>
+
+          {/* Section 4: Danger Zone — Portfolio Reset */}
           <div className="glass-card" style={{ padding: '1.5rem', border: '1px solid rgba(244, 63, 94, 0.25)', background: 'var(--bg-card)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
               <div>

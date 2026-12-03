@@ -1412,4 +1412,56 @@ router.post('/sessions/revoke', requireAuth, async (req, res) => {
   }
 });
 
+// =========================================================
+// DPDP Act / GDPR Data Rights: Export & Hard Delete Account
+// =========================================================
+router.get('/me/export', requireAuth, async (req, res) => {
+  try {
+    const bundle = await store.exportUserData(req.user.id);
+    if (!bundle) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    res.setHeader('Content-Disposition', `attachment; filename="auratrade-data-${req.user.id}.json"`);
+    res.json({ success: true, data: bundle });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/me', requireAuth, async (req, res) => {
+  try {
+    const { confirmText, password } = req.body || {};
+    if (String(confirmText || '').trim().toUpperCase() !== 'DELETE') {
+      return res.status(400).json({
+        success: false,
+        error: 'Please send confirmText: "DELETE" to confirm permanent account deletion.'
+      });
+    }
+
+    const user = await store.findUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+
+    const hasRealPassword = Boolean(user.passwordHash && user.passwordHash.length > 20 && !user.passwordHash.startsWith('otp_verified_'));
+    if (hasRealPassword && !user.authProvider) {
+      if (!password) {
+        return res.status(400).json({ success: false, error: 'Password is required to delete your account.' });
+      }
+      const match = await bcrypt.compare(password, user.passwordHash);
+      if (!match) {
+        return res.status(401).json({ success: false, error: 'Incorrect password.' });
+      }
+    }
+
+    await store.deleteUserAccount(req.user.id);
+    res.json({
+      success: true,
+      message: 'Your account and all associated portfolio, watchlist, alert, and notification records have been permanently deleted.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 module.exports = router;

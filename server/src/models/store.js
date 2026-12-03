@@ -31,6 +31,7 @@ class DataStore {
     this.securityEvents = []; // bounded security audit trail
     this.appConfig = new Map(); // key -> runtime config object (e.g. marketFeedConfig)
     this.otps = new Map(); // identifierKey -> OTP record
+    this.deletedUserIds = new Set(); // tombstones preventing JWT rehydration after account deletion
 
     this.saveTimeout = null;
     this.isMongoConnected = false;
@@ -1621,6 +1622,65 @@ class DataStore {
         { upsert: true }
       ).catch(e => console.error('[DataStore] Mongo saveMarketFeedConfig error:', e.message));
     }
+  }
+
+  async exportUserData(userId) {
+    const user = await this.findUserById(userId);
+    if (!user) return null;
+    const { passwordHash, ...safeUser } = user;
+    const portfolio = this.portfolios.get(userId) || null;
+    const watchlist = Array.from(this.watchlists.get(userId) || []);
+    const watchlistGroups = this.watchlistGroups.get(userId) || null;
+    const alerts = Array.from(this.alerts.values()).filter((a) => a.userId === userId);
+    const notifications = this.notifications.get(userId) || [];
+    const securityEvents = this.getSecurityEvents(userId, 100);
+    return {
+      exportedAt: new Date().toISOString(),
+      user: safeUser,
+      portfolio,
+      watchlist,
+      watchlistGroups,
+      alerts,
+      notifications,
+      securityEvents
+    };
+  }
+
+  isUserDeleted(userId) {
+    if (!userId) return false;
+    if (this.deletedUserIds.has(userId)) return true;
+    const saved = this.appConfig.get('deletedUserIds');
+    return Array.isArray(saved) && saved.includes(userId);
+  }
+
+  async deleteUserAccount(userId) {
+    const existed = this.users.has(userId);
+    this.deletedUserIds.add(userId);
+    const persisted = new Set(Array.isArray(this.appConfig.get('deletedUserIds')) ? this.appConfig.get('deletedUserIds') : []);
+    persisted.add(userId);
+    this.appConfig.set('deletedUserIds', Array.from(persisted).slice(-2000));
+    this.users.delete(userId);
+    this.portfolios.delete(userId);
+    this.watchlists.delete(userId);
+    this.watchlistGroups.delete(userId);
+    this.notifications.delete(userId);
+    for (const [aid, alert] of this.alerts.entries()) {
+      if (alert.userId === userId) this.alerts.delete(aid);
+    }
+    this.securityEvents = (this.securityEvents || []).filter((e) => e.userId !== userId);
+    this.save(true);
+
+    if (this.isMongoConnected) {
+      await Promise.allSettled([
+        User.deleteOne({ id: userId }),
+        Portfolio.deleteOne({ userId }),
+        Watchlist.deleteOne({ userId }),
+        Alert.deleteMany({ userId }),
+        Notification.deleteOne({ userId }),
+        SecurityEvent.deleteMany({ userId })
+      ]);
+    }
+    return existed;
   }
 
   // Graceful shutdown: flush in-flight writes and disconnect database

@@ -6,6 +6,7 @@ import { Header } from './components/Header';
 import { MarketRibbon } from './components/MarketRibbon';
 import { AllCompaniesMarket } from './components/AllCompaniesMarket';
 import { Footer } from './components/Footer';
+import { CookieConsent } from './components/CookieConsent';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopicSidebar } from './components/TopicSidebar';
 import { OpeningReveal } from './components/OpeningReveal';
@@ -1133,6 +1134,7 @@ export function App() {
           </div>
         </div>
       )}
+      <CookieConsent />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { soundFx } from '../utils/audio';
 import { CANONICAL_FX_RATES, CURRENCY_SYMBOL_MAP } from '../utils/currencyUtils';
+import { PaperTradingRibbon } from './ComplianceNotice';
 
 const PRESET_AMOUNTS = [250, 500, 1000, 2500, 5000, 10000];
 const TRANSFER_CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'AED', 'JPY'];
@@ -162,6 +163,9 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
             background: 'var(--accent-primary, #2563eb)'
           }}
         />
+        <div style={{ padding: '0.55rem 1rem 0' }}>
+          <PaperTradingRibbon compact />
+        </div>
 
         {/* Modal Header */}
         <div

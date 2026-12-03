@@ -21,6 +21,7 @@ import { useSocketQuote } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { CountryFlag } from './CountryFlag';
+import { DataSourceBadge } from './DataSourceBadge';
 import { ModernDatePicker } from './ModernDatePicker';
 import { defaultAllCompanies } from '../data/defaultAllCompanies';
 import {
@@ -341,6 +342,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                   {mergedQuote.exchange}
                 </span>
               )}
+              {isLiveMode && <DataSourceBadge quote={mergedQuote} />}
               {!isLiveMode && (
                 <span
                   className="font-mono live-quote-mode-pill"

@@ -11,6 +11,9 @@ async function requireAuth(req, res, next) {
   const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, config.jwtSecret);
+    if (decoded.userId && store.isUserDeleted && store.isUserDeleted(decoded.userId)) {
+      return res.status(401).json({ success: false, error: 'This account has been permanently deleted.' });
+    }
     let user = await store.findUserById(decoded.userId);
     if (!user && decoded.userId) {
       user = await store.rehydrateUserFromToken(decoded);
@@ -31,6 +34,9 @@ async function optionalAuth(req, res, next) {
     const token = authHeader.split(' ')[1];
     try {
       const decoded = jwt.verify(token, config.jwtSecret);
+      if (decoded.userId && store.isUserDeleted && store.isUserDeleted(decoded.userId)) {
+        return next();
+      }
       let user = await store.findUserById(decoded.userId);
       if (!user && decoded.userId) {
         user = await store.rehydrateUserFromToken(decoded);

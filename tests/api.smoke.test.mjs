@@ -606,4 +606,53 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.equal(whAlert.alert.webhookUrl, 'https://hooks.example.com/test');
     assert.equal(whAlert.alert.notifyEmail, true);
   });
+
+  it('labels model-estimated predictions honestly and supports DPDP/GDPR data export and account deletion', async () => {
+    const predRes = await fetch(`${baseUrl}/api/stocks/prediction/AAPL`);
+    assert.equal(predRes.status, 200);
+    const predBody = await predRes.json();
+    const pred = predBody.prediction || predBody.data || predBody;
+    assert.equal(pred.wallStreetConsensus?.isVendorData, false);
+    assert.equal(pred.wallStreetConsensus?.totalAnalysts, null);
+    assert.ok(String(pred.consensusRating || '').startsWith('MODEL BIAS:'));
+    assert.ok(typeof pred.disclaimer === 'string' && pred.disclaimer.length > 20);
+
+    // Create a disposable user to verify export + permanent deletion (isolated test client IP)
+    const email = `dpdp_${Date.now()}@auratrade.test`;
+    const password = 'DeleteMe123!';
+    const testIpHeader = { 'X-Forwarded-For': '10.20.30.41' };
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...testIpHeader },
+      body: JSON.stringify({ name: 'DPDP Test User', email, password })
+    }).then((r) => r.json());
+    assert.equal(reg.success, true);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}`, ...testIpHeader };
+
+    const expRes = await fetch(`${baseUrl}/api/auth/me/export`, { headers });
+    assert.equal(expRes.status, 200);
+    const expBody = await expRes.json();
+    assert.equal(expBody.success, true);
+    assert.equal(expBody.data.user.email, email);
+    assert.equal(expBody.data.user.passwordHash, undefined, 'passwordHash must never be exported');
+
+    const badDel = await fetch(`${baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers,
+      body: JSON.stringify({ confirmText: 'NOPE', password })
+    });
+    assert.equal(badDel.status, 400);
+
+    const delRes = await fetch(`${baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers,
+      body: JSON.stringify({ confirmText: 'DELETE', password })
+    });
+    assert.equal(delRes.status, 200);
+    const delBody = await delRes.json();
+    assert.equal(delBody.success, true);
+
+    const postDelExport = await fetch(`${baseUrl}/api/auth/me/export`, { headers });
+    assert.equal(postDelExport.status, 401);
+  });
 });
