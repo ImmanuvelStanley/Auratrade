@@ -6,6 +6,9 @@ import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { initMonitoring } from './utils/monitoring';
+
+initMonitoring();
 
 import { handleFallbackRequest } from './services/clientFallbackData';
 

@@ -15,8 +15,11 @@ export function SocketProvider({ children }) {
   const listenersRef = useRef(new Map());
   const activeAlertsRef = useRef([]);
 
-  // Connection state: 'online' | 'connecting' | 'offline'
+  // Connection state: 'online' | 'reconnecting' | 'offline'
   const [connectionStatus, setConnectionStatus] = useState('online');
+  const [feedMode, setFeedMode] = useState('delayed'); // 'live' | 'delayed' | 'simulated'
+  const [isFeedStale, setIsFeedStale] = useState(false);
+  const lastServerTickAtRef = useRef(Date.now());
   const [latencyMs, setLatencyMs] = useState(14);
   const [quotes, setQuotes] = useState(() => getAllClientQuotes());
   const [notifications, setNotifications] = useState([]);
@@ -43,6 +46,7 @@ export function SocketProvider({ children }) {
     }
 
     return () => {
+      clearInterval(staleWatchdog);
       const set = listenersRef.current.get(sym);
       if (set) {
         set.delete(callback);
@@ -78,6 +82,7 @@ export function SocketProvider({ children }) {
     loadAlerts();
     const interval = setInterval(loadAlerts, 15000);
     return () => {
+      clearInterval(staleWatchdog);
       isCurrent = false;
       clearInterval(interval);
     };
@@ -249,6 +254,13 @@ export function SocketProvider({ children }) {
         });
 
         socket.on('price-update', (quote) => {
+          lastServerTickAtRef.current = Date.now();
+          setIsFeedStale(false);
+          if (quote) {
+            if (quote.isSimulated || quote.source === 'MarketEngine') setFeedMode('simulated');
+            else if (quote.isDelayed || String(quote.source || '').includes('Delayed') || String(quote.source || '').includes('Yahoo')) setFeedMode('delayed');
+            else setFeedMode('live');
+          }
           processQuoteTick(quote);
           setQuotes(prev => ({ ...prev, [quote.symbol.toUpperCase().trim()]: quote }));
         });
@@ -320,8 +332,17 @@ export function SocketProvider({ children }) {
             const measuredLatency = Math.max(6, Math.min(60, Date.now() - start));
             setLatencyMs(measuredLatency);
 
+            const tickList = Object.values(data.ticks);
+            if (tickList.length > 0) {
+              lastServerTickAtRef.current = Date.now();
+              setIsFeedStale(false);
+              const hasLive = tickList.some((t) => t && !t.isSimulated && !t.isDelayed && t.source && t.source !== 'MarketEngine' && !String(t.source).includes('Yahoo'));
+              const hasRealDelayed = tickList.some((t) => t && !t.isSimulated && t.source && t.source !== 'MarketEngine');
+              setFeedMode(hasLive ? 'live' : hasRealDelayed ? 'delayed' : 'simulated');
+            }
+
             // Batch notify and update
-            Object.values(data.ticks).forEach(tick => {
+            tickList.forEach(tick => {
               processQuoteTick(tick);
             });
 
@@ -349,6 +370,11 @@ export function SocketProvider({ children }) {
     // Immediate first tick sync
     pollLiveTicks();
     const liveTicksInterval = setInterval(pollLiveTicks, 1800);
+    const staleWatchdog = setInterval(() => {
+      if (Date.now() - lastServerTickAtRef.current > 30000) {
+        setIsFeedStale(true);
+      }
+    }, 5000);
 
     // Continuous Sub-Second Micro-Tick Animator (rotates cleanly across all workstation companies + indices)
     let microTickCursor = 0;
@@ -409,6 +435,7 @@ export function SocketProvider({ children }) {
     }, 2000);
 
     return () => {
+      clearInterval(staleWatchdog);
       clearInterval(liveTicksInterval);
       clearInterval(microTickInterval);
       window.removeEventListener('offline', handleOffline);
@@ -510,6 +537,7 @@ export function SocketProvider({ children }) {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
+      clearInterval(staleWatchdog);
       clearInterval(interval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -676,17 +704,21 @@ export function SocketProvider({ children }) {
 
   const notificationsValue = useMemo(() => ({
     connectionStatus,
+    feedMode,
+    isFeedStale,
     notifications,
     setNotifications,
     clearNotifications,
     dismissNotification,
     markAllNotificationsRead,
     refreshMarketNotifications: fetchNotificationsFeed
-  }), [connectionStatus, notifications, clearNotifications, dismissNotification, markAllNotificationsRead, fetchNotificationsFeed]);
+  }), [connectionStatus, feedMode, isFeedStale, notifications, clearNotifications, dismissNotification, markAllNotificationsRead, fetchNotificationsFeed]);
 
   const contextValue = useMemo(() => ({
     socket: socketRef.current,
     connectionStatus,
+    feedMode,
+    isFeedStale,
     latencyMs,
     quotes,
     getQuote,

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { captureException } from '../utils/monitoring';
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -13,6 +14,7 @@ export class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('[ErrorBoundary caught error]:', error, errorInfo);
+    captureException(error, { componentStack: errorInfo?.componentStack });
   }
 
   handleReset = () => {

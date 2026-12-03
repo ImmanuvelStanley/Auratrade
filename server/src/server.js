@@ -16,6 +16,7 @@ const securitySentinel = require('./services/securitySentinel');
 const securityMiddleware = require('./middleware/securityMiddleware');
 const store = require('./models/store');
 const cacheService = require('./services/cacheService');
+const logger = require('./utils/logger');
 
 // Route Handlers
 const authRoutes = require('./routes/authRoutes');
@@ -32,6 +33,9 @@ const server = http.createServer(app);
 
 // Enable reverse proxy support (essential for Render, Heroku, Railway, Cloudflare, AWS ALB)
 app.set('trust proxy', 1);
+
+// 0. Structured Request ID & Latency Logger
+app.use(logger.requestLogger);
 
 // 1. Enterprise Security Headers (Anti-Clickjacking, Anti-Sniffing, XSS Filter)
 app.use(securityMiddleware.hardenHeaders);
@@ -435,12 +439,12 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 // Prevent server crash on unhandled errors in production
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('[Server] Unhandled Promise Rejection:', reason);
+process.on('unhandledRejection', (reason) => {
+  logger.captureException(reason instanceof Error ? reason : new Error(String(reason)), { source: 'unhandledRejection' });
 });
 
 process.on('uncaughtException', (err) => {
-  console.error('[Server] Uncaught Exception:', err);
+  logger.captureException(err, { source: 'uncaughtException' });
   // Give time to flush logs before exit
   setTimeout(() => process.exit(1), 1000);
 });

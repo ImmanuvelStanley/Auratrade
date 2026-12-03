@@ -10,10 +10,38 @@ export const Header = React.memo(function Header({
   onSelectSymbol,
   onGoHome
 }) {
-  const { notifications, markAllNotificationsRead, connectionStatus } = useSocketNotifications();
+  const { notifications, markAllNotificationsRead, connectionStatus, feedMode, isFeedStale } = useSocketNotifications();
   const [showNotifications, setShowNotifications] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read).length;
+
+  const feedStatusBadge = (() => {
+    if (connectionStatus === 'offline') {
+      return { label: 'Offline', tone: 'bear', title: 'Browser is offline — prices are paused.' };
+    }
+    if (connectionStatus === 'reconnecting') {
+      return { label: 'Reconnecting', tone: 'amber', title: 'Reconnecting to real-time market stream...' };
+    }
+    if (isFeedStale) {
+      return { label: 'Stale', tone: 'amber', title: 'No fresh server ticks received in over 30 seconds — prices may be stale.' };
+    }
+    if (feedMode === 'live') {
+      return { label: 'Live', tone: 'bull', title: 'Real-time licensed market data feed connected.' };
+    }
+    if (feedMode === 'delayed') {
+      return { label: 'Delayed', tone: 'amber', title: 'Quotes are delayed (~15 min). Configure FINNHUB_API_KEY or TWELVEDATA_API_KEY for real-time ticks.' };
+    }
+    return { label: 'Demo Feed', tone: 'muted', title: 'Simulated demo feed active (no live market provider connected).' };
+  })();
+
+  const feedToneStyles =
+    feedStatusBadge.tone === 'bull'
+      ? { bg: 'rgba(16, 185, 129, 0.12)', color: 'var(--text-bull)', border: 'rgba(16, 185, 129, 0.34)', dot: '#10b981' }
+      : feedStatusBadge.tone === 'bear'
+        ? { bg: 'var(--bear-red-bg)', color: 'var(--text-bear)', border: 'rgba(244, 63, 94, 0.36)', dot: '#f43f5e' }
+        : feedStatusBadge.tone === 'amber'
+          ? { bg: 'rgba(245, 158, 11, 0.13)', color: 'var(--text-amber)', border: 'rgba(245, 158, 11, 0.36)', dot: '#f59e0b' }
+          : { bg: 'var(--bg-subtle)', color: 'var(--text-muted)', border: 'var(--border-subtle)', dot: '#94a3b8' };
 
   const handleToggleNotifications = () => {
     setShowNotifications((prev) => {
@@ -35,24 +63,39 @@ export const Header = React.memo(function Header({
         {/* Global Live Asset Search */}
         <StockSearch onSelectSymbol={onSelectSymbol} />
 
-        {/* Quick Utility Control Icons (Connection Alert if offline, Notifications, Mobile Topics Drawer) */}
+        {/* Quick Utility Control Icons (Feed Status, Notifications, Mobile Topics Drawer) */}
         <div className="header-controls-cluster">
-          {connectionStatus && connectionStatus !== 'online' && (
+          <span
+            role="status"
+            aria-live="polite"
+            className="status-pill header-feed-status-pill font-mono"
+            title={feedStatusBadge.title}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              fontSize: '0.67rem',
+              fontWeight: 700,
+              padding: '0.2rem 0.55rem',
+              borderRadius: '9999px',
+              background: feedToneStyles.bg,
+              color: feedToneStyles.color,
+              border: `1px solid ${feedToneStyles.border}`,
+              whiteSpace: 'nowrap'
+            }}
+          >
             <span
-              role="status"
-              className="status-pill"
+              aria-hidden="true"
               style={{
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                padding: '0.2rem 0.5rem',
-                background: connectionStatus === 'offline' ? 'var(--bear-red-bg)' : 'rgba(245, 158, 11, 0.16)',
-                color: connectionStatus === 'offline' ? 'var(--bear-red)' : 'var(--warning-amber)',
-                border: `1px solid ${connectionStatus === 'offline' ? 'rgba(244, 63, 94, 0.35)' : 'rgba(245, 158, 11, 0.35)'}`
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                background: feedToneStyles.dot,
+                flexShrink: 0
               }}
-            >
-              {connectionStatus === 'offline' ? 'Offline' : 'Reconnecting'}
-            </span>
-          )}
+            />
+            <span>{feedStatusBadge.label}</span>
+          </span>
           {/* Notification Bell */}
           <div style={{ position: 'relative' }} className="header-notification-container">
             <button
