@@ -6,6 +6,7 @@
  */
 
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const securitySentinel = require('../services/securitySentinel');
 const { optionalAuth, requireAuth } = require('../middleware/authMiddleware');
@@ -77,7 +78,7 @@ router.post('/simulate-probe', (req, res) => {
     const clientIp = securitySentinel.getClientIp(req);
     securitySentinel.stats.totalInspectedRequests++;
     securitySentinel.stats.totalBlockedAttacks++;
-    const eventId = 'SEC_SIM_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const eventId = `SEC_SIM_${Date.now()}_${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     securitySentinel.logAudit(
       spec.label,
       clientIp,

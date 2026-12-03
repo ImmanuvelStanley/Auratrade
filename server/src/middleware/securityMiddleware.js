@@ -13,9 +13,8 @@ const securitySentinel = require('../services/securitySentinel');
  * Protects against Clickjacking, MIME-type sniffing, cross-site leaks, and server fingerprinting
  */
 function hardenHeaders(req, res, next) {
-  // Strip server fingerprint
+  // Strip server fingerprint completely
   res.removeHeader('X-Powered-By');
-  res.setHeader('X-Powered-By', 'AuraTrade-Shield/2.4');
 
   // Prevent MIME sniffing
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -32,10 +31,10 @@ function hardenHeaders(req, res, next) {
   // Strict Transport Security (HSTS)
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
 
-  // Content Security Policy (allows necessary inline styles for high-frequency charts/WebSockets)
+  // Content Security Policy (tightened frame/base/form boundaries while supporting live charts & WebSockets)
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' http: https: ws: wss: data: blob: 'unsafe-inline' 'unsafe-eval';"
+    "default-src 'self' http: https: ws: wss: data: blob: 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
   );
 
   // Permissions Policy

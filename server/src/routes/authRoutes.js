@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -1351,7 +1352,7 @@ router.post('/2fa/toggle', requireAuth, async (req, res) => {
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
     user.twoFactorEnabled = !user.twoFactorEnabled;
     if (user.twoFactorEnabled && !user.twoFactorSecret) {
-      user.twoFactorSecret = 'AURA-' + Math.random().toString(36).substring(2, 6).toUpperCase() + '-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+      user.twoFactorSecret = `AURA-${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
     }
     store.save();
     store.recordSecurityEvent({
@@ -1462,6 +1463,69 @@ router.delete('/me', requireAuth, async (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// =========================================================
+// HTTP-Only Refresh Cookie Rotation & Clean Logout
+// =========================================================
+const parseCookies = (cookieHeader = '') => {
+  const out = {};
+  String(cookieHeader || '').split(';').forEach((pair) => {
+    const idx = pair.indexOf('=');
+    if (idx > 0) {
+      out[pair.slice(0, idx).trim()] = decodeURIComponent(pair.slice(idx + 1).trim());
+    }
+  });
+  return out;
+};
+
+const setRefreshCookie = (res, userId) => {
+  const refreshJwt = jwt.sign(
+    { userId, tokenType: 'refresh', jti: crypto.randomUUID() },
+    config.jwtSecret,
+    { expiresIn: '30d' }
+  );
+  const attrs = [
+    `auratrade_rt=${encodeURIComponent(refreshJwt)}`,
+    'HttpOnly',
+    'Path=/api/auth',
+    'SameSite=Lax',
+    `Max-Age=${30 * 24 * 60 * 60}`
+  ];
+  if (config.isProduction) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+};
+
+router.post('/refresh', async (req, res) => {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const rt = cookies.auratrade_rt;
+    if (!rt) {
+      return res.status(401).json({ success: false, error: 'Refresh session cookie missing.' });
+    }
+    const decoded = jwt.verify(rt, config.jwtSecret);
+    if (decoded.tokenType !== 'refresh' || !decoded.userId || store.isUserDeleted?.(decoded.userId)) {
+      return res.status(401).json({ success: false, error: 'Invalid refresh token.' });
+    }
+    const user = await store.findUserById(decoded.userId);
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Account no longer exists.' });
+    }
+    const accessToken = jwt.sign(
+      { userId: user.id, email: user.email, name: user.name },
+      config.jwtSecret,
+      { expiresIn: '7d' }
+    );
+    setRefreshCookie(res, user.id);
+    res.json({ success: true, token: accessToken });
+  } catch {
+    return res.status(401).json({ success: false, error: 'Expired or invalid refresh token.' });
+  }
+});
+
+router.post('/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', 'auratrade_rt=; HttpOnly; Path=/api/auth; SameSite=Lax; Max-Age=0');
+  res.json({ success: true, message: 'Signed out cleanly.' });
 });
 
 module.exports = router;

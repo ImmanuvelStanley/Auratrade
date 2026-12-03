@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const config = require('../config');
@@ -628,7 +629,7 @@ class DataStore {
     const targetEmail = vault.email.trim().toLowerCase();
     let user = await this.findUserByEmail(targetEmail);
     if (!user) {
-      const id = vault.id || ('usr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
+      const id = vault.id || (`usr_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`);
       user = {
         id,
         email: targetEmail,
@@ -665,7 +666,7 @@ class DataStore {
 
     const salt = await bcrypt.genSalt(10);
     const hash = await bcrypt.hash(password, salt);
-    const id = 'usr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+    const id = `usr_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
 
     const user = {
       id,
@@ -746,9 +747,9 @@ class DataStore {
     }
 
     // Provision new user with default $1,000 cash balance & default watchlist
-    const id = 'usr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+    const id = `usr_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
     const salt = await bcrypt.genSalt(10);
-    const dummyPass = 'OAuthPass_' + Math.random().toString(36).slice(-8) + Date.now();
+    const dummyPass = `OAuthPass_${crypto.randomBytes(24).toString('hex')}`;
     const hash = await bcrypt.hash(dummyPass, salt);
 
     user = {
@@ -807,7 +808,7 @@ class DataStore {
     }
 
     // Generate 6-digit numeric OTP
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = String(crypto.randomInt(100000, 1000000));
     const destinationTarget = channel === 'sms' ? (phone || rawId) : (email || rawId);
     const masked = this.maskDestination(destinationTarget, channel);
 
@@ -1068,7 +1069,7 @@ class DataStore {
   }
 
   async createAlert(userId, { symbol, targetPrice, condition, cooldownMinutes, webhookUrl = '', notifyEmail = false, userEmail = '' }) {
-    const id = 'alt_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+    const id = `alt_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
     const alert = {
       id,
       userId,
@@ -1125,7 +1126,7 @@ class DataStore {
     }
     const list = this.notifications.get(userId);
     const item = {
-      id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      id: `notif_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
       ...notification,
       read: false,
       timestamp: new Date().toISOString()
@@ -1231,7 +1232,7 @@ class DataStore {
     portfolio.cashBalance = parseFloat((portfolio.cashBalance + depositAmt).toFixed(2));
 
     const tx = {
-      id: 'dep_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      id: `dep_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
       type: 'DEPOSIT',
       symbol: 'USD',
       shares: 1,
@@ -1262,7 +1263,7 @@ class DataStore {
     portfolio.cashBalance = parseFloat(Math.max(0, portfolio.cashBalance - withdrawAmt).toFixed(2));
 
     const tx = {
-      id: 'wdr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      id: `wdr_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
       type: 'WITHDRAW',
       symbol: 'USD',
       shares: 1,
@@ -1343,7 +1344,7 @@ class DataStore {
     }
 
     const tx = {
-      id: 'tx_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      id: `tx_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
       type,
       symbol: sym,
       shares: qty,
@@ -1404,7 +1405,7 @@ class DataStore {
     }
 
     const order = {
-      id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      id: `ord_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
       symbol: sym,
       type: side,
       orderKind: kind,
@@ -1582,7 +1583,7 @@ class DataStore {
   recordSecurityEvent({ userId, eventType, summary = '', ip = '', userAgent = '' }) {
     if (!userId || !eventType) return null;
     const evt = {
-      id: 'sec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      id: `sec_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
       userId,
       eventType,
       summary,

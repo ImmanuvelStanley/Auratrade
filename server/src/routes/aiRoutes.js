@@ -4,6 +4,29 @@ const axios = require('axios');
 const aiAdvisorService = require('../services/aiAdvisorService');
 const { optionalAuth } = require('../middleware/authMiddleware');
 
+// Daily AI quota guard (protects server-side Gemini spend from abuse)
+const aiQuotaState = { day: new Date().toISOString().slice(0, 10), globalCount: 0, perActor: new Map() };
+const checkAiQuota = (actorKey) => {
+  const today = new Date().toISOString().slice(0, 10);
+  if (aiQuotaState.day !== today) {
+    aiQuotaState.day = today;
+    aiQuotaState.globalCount = 0;
+    aiQuotaState.perActor.clear();
+  }
+  const userLimit = parseInt(process.env.AI_DAILY_USER_LIMIT, 10) || 40;
+  const globalLimit = parseInt(process.env.AI_DAILY_GLOBAL_LIMIT, 10) || 2000;
+  const current = aiQuotaState.perActor.get(actorKey) || 0;
+  if (current >= userLimit) {
+    return { allowed: false, error: `Daily AI assistant quota reached (${userLimit}/day). Try again tomorrow or add your own Gemini API key.` };
+  }
+  if (aiQuotaState.globalCount >= globalLimit) {
+    return { allowed: false, error: 'Platform daily AI capacity reached. Please try again later or supply your own Gemini API key.' };
+  }
+  aiQuotaState.perActor.set(actorKey, current + 1);
+  aiQuotaState.globalCount += 1;
+  return { allowed: true, remaining: userLimit - (current + 1) };
+};
+
 // Primary AI strategy and trade advice generation (auto-routed by question level)
 router.post('/chat', optionalAuth, async (req, res) => {
   try {
@@ -11,6 +34,16 @@ router.post('/chat', optionalAuth, async (req, res) => {
     const userId = req.user ? req.user.id : null;
     const effectiveApiKey = (apiKey || req.headers['x-gemini-api-key'] || '').trim();
     const effectiveModel = (model || req.headers['x-ai-model'] || 'auto').trim();
+
+    // Enforce server-funded daily quota when user is not supplying their own key
+    let quota = { remaining: null };
+    if (!effectiveApiKey) {
+      const actorKey = userId ? `u:${userId}` : `ip:${req.ip || 'anon'}`;
+      quota = checkAiQuota(actorKey);
+      if (!quota.allowed) {
+        return res.status(429).json({ success: false, error: quota.error, code: 'AI_QUOTA_EXCEEDED' });
+      }
+    }
 
     const response = await aiAdvisorService.generateAdvice({
       message,
@@ -23,7 +56,15 @@ router.post('/chat', optionalAuth, async (req, res) => {
       questionLevel
     });
 
-    res.json({ success: true, data: response });
+    res.json({
+      success: true,
+      data: {
+        ...response,
+        asOf: new Date().toISOString(),
+        disclaimer: 'Educational AI market commentary — not investment advice or a SEBI/SEC registered recommendation.',
+        quotaRemaining: quota.remaining
+      }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const store = require('../models/store');
 const marketDataService = require('../services/marketDataService');
@@ -160,7 +161,7 @@ router.post('/trade', requireAuth, async (req, res) => {
     // If BUY executed with optional Stop-Loss / Take-Profit targets, attach OCO protective SELL brackets
     const createdBrackets = [];
     if (side === 'BUY' && (stopLossPrice || takeProfitPrice)) {
-      const ocoGroupId = 'oco_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+      const ocoGroupId = `oco_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const sl = parseFloat(stopLossPrice);
       const tp = parseFloat(takeProfitPrice);
       if (Number.isFinite(sl) && sl > 0 && sl < livePrice) {
