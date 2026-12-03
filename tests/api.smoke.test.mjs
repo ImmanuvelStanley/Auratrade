@@ -47,6 +47,13 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.ok(body.checks?.store && body.checks?.cache && body.checks?.realtime && body.checks?.marketData);
   });
 
+  it('returns 404 (not index.html) for missing hashed JS/CSS asset chunks', async () => {
+    const res = await fetch(`${baseUrl}/assets/NonExistentChunk-deadbeef.js`);
+    assert.equal(res.status, 404);
+    const ct = res.headers.get('content-type') || '';
+    assert.ok(!ct.includes('text/html'), 'missing JS chunk must never return text/html');
+  });
+
   it('attaches provenance fields to quotes and exposes twelvedata + exchange routes in feed status', async () => {
     const qRes = await fetch(`${baseUrl}/api/stocks/quote/AAPL`);
     assert.equal(qRes.status, 200);

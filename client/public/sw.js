@@ -1,9 +1,10 @@
-const CACHE_NAME = 'auratrade-shell-v1';
-const STATIC_ASSETS = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png'];
+// Bump cache version to purge any previously poisoned chunk caches (v1)
+const CACHE_NAME = 'auratrade-shell-v2';
+const STATIC_ICONS = ['/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ICONS)).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -23,37 +24,43 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache live market API calls or Socket.IO handshakes
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io')) {
+  // Never intercept API calls, WebSockets, or hashed Vite JS/CSS chunks (/assets/*).
+  // Letting the browser & CDN handle /assets/* directly prevents stale-chunk & HTML-in-JS cache poisoning.
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/socket.io') ||
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css')
+  ) {
     return;
   }
 
-  // Network-first for HTML navigation requests, stale-while-revalidate for hashed static assets
+  // Always network-first for HTML navigations so users get the latest index.html & chunk manifest after deploys
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-          return res;
-        })
+      fetch(request, { cache: 'no-store' })
         .catch(() => caches.match('/index.html'))
     );
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
-  );
+  // Only cache static icons/manifest (never cache unexpected text/html responses for non-HTML assets)
+  if (STATIC_ICONS.includes(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const networkFetch = fetch(request)
+          .then((res) => {
+            const ct = res.headers.get('content-type') || '';
+            if (res && res.ok && !ct.includes('text/html')) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
+      })
+    );
+  }
 });

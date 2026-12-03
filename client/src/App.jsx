@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { useAuth } from './context/AuthContext';
 import { useLiveTickerActions } from './context/SocketContext';
 import { useWorkstationPrefs, readWorkstationPrefs } from './utils/workstationPrefs';
@@ -49,24 +50,24 @@ const prefetchTopicChunks = (topicId) => {
   }
 };
 
-const AllCompaniesMarket = lazy(() => loadAllCompaniesMarket().then((m) => ({ default: m.AllCompaniesMarket })));
-const StockChart = lazy(() => loadStockChart().then((m) => ({ default: m.StockChart })));
-const PortfolioView = lazy(() => loadPortfolioView().then((m) => ({ default: m.PortfolioView })));
-const MarketPredictionCard = lazy(() => loadMarketPredictionCard().then((m) => ({ default: m.MarketPredictionCard })));
-const UserProfile = lazy(() => loadUserProfile().then((m) => ({ default: m.UserProfile })));
-const NSEIndiaMarketDesk = lazy(() => loadNSEIndiaMarketDesk().then((m) => ({ default: m.NSEIndiaMarketDesk })));
-const GlobalIndicesDesk = lazy(() => loadGlobalIndicesDesk().then((m) => ({ default: m.GlobalIndicesDesk })));
-const GoldSilverMarketDesk = lazy(() => loadGoldSilverMarketDesk().then((m) => ({ default: m.GoldSilverMarketDesk })));
-const WatchlistAlertsHub = lazy(() => loadWatchlistAlertsHub().then((m) => ({ default: m.WatchlistAlertsHub })));
-const StockDeepRecordModal = lazy(() => loadStockDeepRecord().then((m) => ({ default: m.StockDeepRecordModal })));
-const StockDeepRecordSection = lazy(() => loadStockDeepRecord().then((m) => ({ default: m.StockDeepRecordSection })));
+const AllCompaniesMarket = lazyWithRetry(loadAllCompaniesMarket, 'AllCompaniesMarket');
+const StockChart = lazyWithRetry(loadStockChart, 'StockChart');
+const PortfolioView = lazyWithRetry(loadPortfolioView, 'PortfolioView');
+const MarketPredictionCard = lazyWithRetry(loadMarketPredictionCard, 'MarketPredictionCard');
+const UserProfile = lazyWithRetry(loadUserProfile, 'UserProfile');
+const NSEIndiaMarketDesk = lazyWithRetry(loadNSEIndiaMarketDesk, 'NSEIndiaMarketDesk');
+const GlobalIndicesDesk = lazyWithRetry(loadGlobalIndicesDesk, 'GlobalIndicesDesk');
+const GoldSilverMarketDesk = lazyWithRetry(loadGoldSilverMarketDesk, 'GoldSilverMarketDesk');
+const WatchlistAlertsHub = lazyWithRetry(loadWatchlistAlertsHub, 'WatchlistAlertsHub');
+const StockDeepRecordModal = lazyWithRetry(loadStockDeepRecord, 'StockDeepRecordModal');
+const StockDeepRecordSection = lazyWithRetry(loadStockDeepRecord, 'StockDeepRecordSection');
 
-const AIAssistant = lazy(() => loadAIAssistant().then((m) => ({ default: m.AIAssistant })));
-const AlertModal = lazy(() => loadAlertModal().then((m) => ({ default: m.AlertModal })));
-const TradeModal = lazy(() => loadTradeModal().then((m) => ({ default: m.TradeModal })));
-const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
-const AutoPredictorModal = lazy(() => loadAutoPredictorModal().then((m) => ({ default: m.AutoPredictorModal })));
-const SecurityModal = lazy(() => loadSecurityModal().then((m) => ({ default: m.SecurityModal })));
+const AIAssistant = lazyWithRetry(loadAIAssistant, 'AIAssistant');
+const AlertModal = lazyWithRetry(loadAlertModal, 'AlertModal');
+const TradeModal = lazyWithRetry(loadTradeModal, 'TradeModal');
+const AuthModal = lazyWithRetry(loadAuthModal, 'AuthModal');
+const AutoPredictorModal = lazyWithRetry(loadAutoPredictorModal, 'AutoPredictorModal');
+const SecurityModal = lazyWithRetry(loadSecurityModal, 'SecurityModal');
 
 const VALID_URL_TABS = new Set([
   'all-markets',

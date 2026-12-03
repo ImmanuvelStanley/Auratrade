@@ -7,8 +7,17 @@ import { SocketProvider } from './context/SocketContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initMonitoring } from './utils/monitoring';
+import { recoverFromChunkError } from './utils/lazyWithRetry';
 
 initMonitoring();
+
+// Vite official stale-chunk recovery hook: auto-reloads cleanly once when a new deploy rotates hashed assets
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    recoverFromChunkError();
+  });
+}
 
 import { handleFallbackRequest } from './services/clientFallbackData';
 
@@ -47,7 +56,10 @@ window.fetch = async function (input, init) {
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   });
 }
 

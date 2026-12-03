@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { captureException } from '../utils/monitoring';
+import { isChunkLoadError, recoverFromChunkError } from '../utils/lazyWithRetry';
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -18,6 +19,12 @@ export class ErrorBoundary extends React.Component {
   }
 
   handleReset = () => {
+    if (isChunkLoadError(this.state.error)) {
+      recoverFromChunkError().then((reloaded) => {
+        if (!reloaded) window.location.reload();
+      });
+      return;
+    }
     this.setState({ hasError: false, error: null });
   };
 

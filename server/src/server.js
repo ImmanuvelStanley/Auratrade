@@ -247,6 +247,11 @@ if (hasClientDist) {
 
 // Fallback Route for SPA and Root Path
 app.get('*', (req, res) => {
+  // Never serve index.html for missing hashed JS/CSS assets (prevents browser MIME errors & SW cache poisoning)
+  if (req.path.startsWith('/assets/') || /\.(js|mjs|css|map|png|svg|ico|webp|woff2?)$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Asset not found');
+  }
+
   // If API route was not found, return clean structured JSON 404
   if (req.path.startsWith('/api')) {
     return res.status(404).json({
