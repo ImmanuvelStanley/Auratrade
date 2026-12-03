@@ -342,7 +342,6 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                   {mergedQuote.exchange}
                 </span>
               )}
-              {isLiveMode && <DataSourceBadge quote={mergedQuote} />}
               {!isLiveMode && (
                 <span
                   className="font-mono live-quote-mode-pill"
@@ -500,6 +499,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                   ? `Historical Tape • ${Math.abs(dateSnapshot.daysDiff)}d ago`
                   : `AI Forecast • +${dateSnapshot.daysDiff}d ahead (${dateSnapshot.confidence}% conf.)`}
               </span>
+              {isLiveMode && <DataSourceBadge quote={mergedQuote} compact />}
             </div>
           </div>
 
