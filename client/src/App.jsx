@@ -39,15 +39,60 @@ const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal
 const AutoPredictorModal = lazy(() => loadAutoPredictorModal().then((m) => ({ default: m.AutoPredictorModal })));
 const SecurityModal = lazy(() => loadSecurityModal().then((m) => ({ default: m.SecurityModal })));
 
+const VALID_URL_TABS = new Set([
+  'all-markets',
+  'dashboard',
+  'gold-silver',
+  'nse-india',
+  'global-indices',
+  'watchlist-alerts',
+  'watchlist',
+  'alerts',
+  'portfolio',
+  'profile'
+]);
+
+const SHORTCUT_ITEMS = [
+  { keys: ['/', 'Ctrl + K'], label: 'Focus Global Symbol & Asset Search' },
+  { keys: ['?'], label: 'Toggle Keyboard Shortcuts Guide' },
+  { keys: ['Esc'], label: 'Close Active Modal, Drawer, or Search Dropdown' },
+  { keys: ['Alt + 1'], label: 'Jump to All Companies Market' },
+  { keys: ['Alt + 2'], label: 'Jump to Workstation Terminal' },
+  { keys: ['Alt + 3'], label: 'Jump to NSE Indian Market' },
+  { keys: ['Alt + 4'], label: 'Jump to Global Major Indices' },
+  { keys: ['Alt + 5'], label: 'Jump to Gold & Silver Market' }
+];
+
 export function App() {
   const { user, token } = useAuth();
   const { subscribe, unsubscribe, subscribeBatch } = useLiveTickerActions();
   const workstationPrefs = useWorkstationPrefs(user?.id);
   const lastLandingAppliedUserRef = useRef(null);
+  const isPopstateSyncRef = useRef(false);
 
-  const [activeTab, setActiveTabState] = useState('all-markets'); // 'all-markets' | 'dashboard' | 'gold-silver' | 'watchlist' | 'alerts' | 'portfolio' | 'profile' | 'nse-india' | 'global-indices'
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set(['all-markets']));
+  const [initialUrlParams] = useState(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const rawTab = p.get('tab');
+      const rawSym = p.get('symbol');
+      const hasReset = p.get('action') === 'reset-password' || p.get('token') || p.get('resetToken');
+      return {
+        tab: !hasReset && rawTab && VALID_URL_TABS.has(rawTab) ? rawTab : null,
+        symbol: !hasReset && rawSym ? rawSym.toUpperCase().trim().slice(0, 20) : null
+      };
+    } catch {
+      return { tab: null, symbol: null };
+    }
+  });
+
+  const [activeTab, setActiveTabState] = useState(() => initialUrlParams.tab || (initialUrlParams.symbol ? 'dashboard' : 'all-markets')); // 'all-markets' | 'dashboard' | 'gold-silver' | 'watchlist' | 'alerts' | 'portfolio' | 'profile' | 'nse-india' | 'global-indices'
+  const [visitedTabs, setVisitedTabs] = useState(() => {
+    const startTab = initialUrlParams.tab || (initialUrlParams.symbol ? 'dashboard' : 'all-markets');
+    const normalized = (startTab === 'watchlist' || startTab === 'alerts') ? 'watchlist-alerts' : startTab;
+    return new Set(['all-markets', normalized]);
+  });
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
 
   // Synchronously mark target tab visited on navigation so content renders on Frame 0 with zero empty flash
   const setActiveTab = useCallback((nextTab) => {
@@ -110,17 +155,30 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
 
-  // Close mobile sidebar drawer on Escape
+  // Close mobile sidebar drawer & shortcuts overlay on Escape + global ? / Alt+1..5 shortcuts
   useEffect(() => {
-    if (!isMobileSidebarOpen) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        setIsMobileSidebarOpen(false);
+        if (isShortcutsOpen) setIsShortcutsOpen(false);
+        if (isMobileSidebarOpen) setIsMobileSidebarOpen(false);
+        return;
+      }
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
+      if (isTyping) return;
+
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setIsShortcutsOpen((prev) => !prev);
+      } else if (e.altKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
+        e.preventDefault();
+        const tabMap = { '1': 'all-markets', '2': 'dashboard', '3': 'nse-india', '4': 'global-indices', '5': 'gold-silver' };
+        setActiveTab(tabMap[e.key]);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMobileSidebarOpen]);
+  }, [isMobileSidebarOpen, isShortcutsOpen, setActiveTab]);
 
   const handleToggleMobileSidebar = useCallback(() => {
     setIsMobileSidebarOpen((prev) => !prev);
@@ -135,7 +193,55 @@ export function App() {
     setActiveTab(topicId);
     setIsMobileSidebarOpen(false);
   }, [token]);
-  const [activeSymbol, setActiveSymbol] = useState('AAPL');
+  const [activeSymbol, setActiveSymbol] = useState(() => initialUrlParams.symbol || 'AAPL');
+
+  // Sync URL query params (?tab=...&symbol=...) & honor browser Back/Forward (popstate)
+  useEffect(() => {
+    const handlePopState = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const tabParam = params.get('tab');
+        const symParam = params.get('symbol');
+        isPopstateSyncRef.current = true;
+        if (symParam) setActiveSymbol(symParam.toUpperCase().trim());
+        if (tabParam && VALID_URL_TABS.has(tabParam)) {
+          const gated = ['watchlist-alerts', 'watchlist', 'alerts', 'portfolio', 'profile'].includes(tabParam);
+          setActiveTab(gated && !token ? 'all-markets' : tabParam);
+        } else {
+          setActiveTab('all-markets');
+        }
+      } catch {}
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [token, setActiveTab]);
+
+  useEffect(() => {
+    try {
+      const currentParams = new URLSearchParams(window.location.search);
+      if (currentParams.get('action') === 'reset-password' || currentParams.get('token') || currentParams.get('resetToken')) {
+        return;
+      }
+      const nextParams = new URLSearchParams();
+      if (activeTab && activeTab !== 'all-markets') {
+        nextParams.set('tab', activeTab);
+      }
+      if (activeSymbol && (activeTab === 'dashboard' || activeSymbol !== 'AAPL')) {
+        nextParams.set('symbol', activeSymbol);
+      }
+      const nextSearch = nextParams.toString();
+      const targetUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`;
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash || ''}`;
+      if (targetUrl !== currentUrl) {
+        if (isPopstateSyncRef.current) {
+          window.history.replaceState(null, '', targetUrl);
+        } else {
+          window.history.pushState(null, '', targetUrl);
+        }
+      }
+      isPopstateSyncRef.current = false;
+    } catch {}
+  }, [activeTab, activeSymbol]);
   const [watchlistSymbols, setWatchlistSymbols] = useState(['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMZN']);
   const [watchlistMeta, setWatchlistMeta] = useState({ activeList: 'Core Watchlist', lists: {} });
   const [alerts, setAlerts] = useState([]);
@@ -615,6 +721,9 @@ export function App() {
 
   return (
     <div className="app-container">
+      <a href="#main-content" className="skip-to-content-link">
+        Skip to main content
+      </a>
       {/* Non-blocking Kinetic Split-Horizon Brand Entrance */}
       <OpeningReveal />
 
@@ -624,6 +733,8 @@ export function App() {
         onSelectSymbol={handleSelectSymbolAndGoDashboard}
         onGoHome={handleGoHome}
         onNavigateTab={setActiveTab}
+        activeSymbol={activeSymbol}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
       />
 
       {/* Institutional Shell Body: Fixed Auto-Expanding Hover Sidebar + Full-Width Workspace Column */}
@@ -645,7 +756,7 @@ export function App() {
           <MarketRibbon onSelectSymbol={handleOpenDeepRecord} />
 
           {/* Main Container */}
-          <main className="main-content">
+          <main id="main-content" tabIndex={-1} className="main-content">
             {/* Keep-alive visited desk containers for instant 0ms synchronous switching with isolated ErrorBoundaries */}
             {(activeTab === 'dashboard' || visitedTabs.has('dashboard')) && (
                 <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
@@ -951,6 +1062,79 @@ export function App() {
           onOpenAutoPredictor={() => setIsAutoPredictorOpen(true)}
         />
       </Suspense>
+
+      {isShortcutsOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard Shortcuts"
+          onClick={() => setIsShortcutsOpen(false)}
+        >
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '460px', width: '92vw', padding: '1.25rem 1.4rem' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Keyboard Shortcuts & Hotkeys
+                </h3>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  Navigate markets and launch tools cleanly from your keyboard
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setIsShortcutsOpen(false)}
+                aria-label="Close Keyboard Shortcuts"
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {SHORTCUT_ITEMS.map((item) => (
+                <div
+                  key={item.label}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    padding: '0.52rem 0.7rem',
+                    borderRadius: '8px',
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-subtle)'
+                  }}
+                >
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 500 }}>{item.label}</span>
+                  <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+                    {item.keys.map((k) => (
+                      <kbd
+                        key={k}
+                        style={{
+                          padding: '0.18rem 0.48rem',
+                          borderRadius: '5px',
+                          background: 'var(--bg-card)',
+                          border: '1px solid var(--border-medium)',
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          color: 'var(--text-primary)'
+                        }}
+                      >
+                        {k}
+                      </kbd>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

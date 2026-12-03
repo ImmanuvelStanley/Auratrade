@@ -69,6 +69,12 @@ export const OrderBookDepthWidget = React.memo(function OrderBookDepthWidget({ s
           <span style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--text-primary)' }}>
             Level-2 Order Book • {symbol}
           </span>
+          <span
+            className="modelled-data-tag"
+            title="Synthetic Level-2 market depth modelled around the current quote spread and session tick velocity"
+          >
+            Modelled
+          </span>
         </div>
         <span className="font-mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
           Spread: {currSym}{(spreadStep).toFixed(2)}

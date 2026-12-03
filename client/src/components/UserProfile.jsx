@@ -252,6 +252,7 @@ export function UserProfile({
   const [nameError, setNameError] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
+  const [confirmResetPortfolio, setConfirmResetPortfolio] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
 
   // Contact Phone Inline Editing State
@@ -921,8 +922,6 @@ export function UserProfile({
       setUpdatingName(false);
     }
   };
-
-  const [confirmResetPortfolio, setConfirmResetPortfolio] = useState(false);
 
   const handleReset = async () => {
     setResetting(true);

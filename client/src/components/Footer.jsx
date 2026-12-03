@@ -187,6 +187,9 @@ export function Footer({
             <div className="copyright-sub">
               Patents Pending. AuraTrade™, AuraTrade Pro™, and the Interlocking Delta Monogram are registered trademarks. Direct market access software architecture.
             </div>
+            <div className="copyright-sub" style={{ marginTop: '0.35rem', color: 'var(--text-muted)' }}>
+              Market Data Notice: Quotes use live exchange providers when configured and fall back to quantitative simulation; Level-2 depth, option chains, and forward FY models are simulated for paper trading & educational research.
+            </div>
           </div>
 
           {/* Right: Quick Legal Links */}

@@ -17279,3 +17279,95 @@ a:focus-visible,
     transform: none !important;
   }
 }
+
+
+/* Accessibility Skip Link, Header Data Mode Pill & Modelled Badges */
+.skip-to-content-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 5000;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--shadow-elevated);
+  transition: top 0.14s ease;
+}
+.skip-to-content-link:focus {
+  top: 12px;
+}
+
+.header-feed-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.header-feed-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.header-feed-mode-dot.is-live {
+  background: var(--bull-green);
+  box-shadow: 0 0 8px var(--bull-green);
+}
+.header-feed-mode-dot.is-sim {
+  background: var(--accent2-strong);
+}
+
+.header-shortcuts-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.header-shortcuts-btn:hover {
+  background: var(--bg-subtle-hover);
+  color: var(--text-primary);
+  border-color: var(--border-medium);
+}
+
+.modelled-data-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: rgba(var(--accent2-rgb), 0.11);
+  color: var(--text-cyan);
+  border: 1px solid rgba(var(--accent2-rgb), 0.26);
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .header-feed-mode-pill,
+  .header-shortcuts-btn {
+    display: none;
+  }
+}

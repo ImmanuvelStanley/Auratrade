@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Bell, Menu } from 'lucide-react';
-import { useSocketNotifications } from '../context/SocketContext';
+import { Bell, Menu, Keyboard } from 'lucide-react';
+import { useSocketNotifications, useSocketQuote } from '../context/SocketContext';
 import { NotificationCenter } from './NotificationCenter';
 import { BrandLogo } from './BrandLogo';
 import { StockSearch } from './StockSearch';
@@ -8,12 +8,18 @@ import { StockSearch } from './StockSearch';
 export const Header = React.memo(function Header({
   onToggleSidebar,
   onSelectSymbol,
-  onGoHome
+  onGoHome,
+  activeSymbol = 'AAPL',
+  onOpenShortcuts
 }) {
   const { notifications, markAllNotificationsRead, connectionStatus } = useSocketNotifications();
+  const activeQuote = useSocketQuote(activeSymbol);
   const [showNotifications, setShowNotifications] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read).length;
+  const isExternalFeed = Boolean(
+    activeQuote?.source && /finnhub|alpha|yahoo|webhook|polygon|live_api/i.test(String(activeQuote.source))
+  );
 
   const handleToggleNotifications = () => {
     setShowNotifications((prev) => {
@@ -35,9 +41,9 @@ export const Header = React.memo(function Header({
         {/* Global Live Asset Search */}
         <StockSearch onSelectSymbol={onSelectSymbol} />
 
-        {/* Quick Utility Control Icons (Connection Alert if offline, Notifications, Mobile Topics Drawer) */}
+        {/* Quick Utility Control Icons (Data Mode Pill, Shortcuts, Notifications, Mobile Topics Drawer) */}
         <div className="header-controls-cluster">
-          {connectionStatus && connectionStatus !== 'online' && (
+          {connectionStatus && connectionStatus !== 'online' ? (
             <span
               role="status"
               className="status-pill"
@@ -52,6 +58,30 @@ export const Header = React.memo(function Header({
             >
               {connectionStatus === 'offline' ? 'Offline' : 'Reconnecting'}
             </span>
+          ) : (
+            <span
+              className="header-feed-mode-pill"
+              title={
+                isExternalFeed
+                  ? `Active external quote source: ${activeQuote.source}`
+                  : 'Quantitative simulated streaming feed (connect an exchange API key in Trader Profile for external quotes)'
+              }
+              aria-label={isExternalFeed ? 'External Live Feed' : 'Simulated Quantitative Stream'}
+            >
+              <span className={`header-feed-mode-dot ${isExternalFeed ? 'is-live' : 'is-sim'}`} aria-hidden="true" />
+              <span>{isExternalFeed ? 'Live API' : 'Simulated Stream'}</span>
+            </span>
+          )}
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              className="btn-icon header-shortcuts-btn"
+              onClick={onOpenShortcuts}
+              title="Keyboard Shortcuts (?)"
+              aria-label="Open Keyboard Shortcuts"
+            >
+              <Keyboard size={16} />
+            </button>
           )}
           {/* Notification Bell */}
           <div style={{ position: 'relative' }} className="header-notification-container">

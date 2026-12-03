@@ -546,16 +546,42 @@ export const StockChart = React.memo(function StockChart({
   });
   const [isLogScale, setIsLogScale] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isDrawingTrendline, setIsDrawingTrendline] = useState(false);
+  const [drawTool, setDrawTool] = useState(null); // null | 'trendline' | 'hline' | 'fib'
   const [pendingTrendPoint, setPendingTrendPoint] = useState(null);
-  const [trendlines, setTrendlines] = useState([]);
+  const drawingStorageKey = `auratrade_drawings_${symbol}_${range}`;
+  const [drawings, setDrawings] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`auratrade_drawings_${symbol}_${range}`);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [compareSymbol, setCompareSymbol] = useState('');
   const [compareSeries, setCompareSeries] = useState(null);
 
   useEffect(() => {
-    setTrendlines([]);
+    try {
+      const saved = localStorage.getItem(drawingStorageKey);
+      const parsed = saved ? JSON.parse(saved) : [];
+      setDrawings(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setDrawings([]);
+    }
     setPendingTrendPoint(null);
-  }, [symbol, range]);
+    setDrawTool(null);
+  }, [drawingStorageKey]);
+
+  useEffect(() => {
+    try {
+      if (drawings.length > 0) {
+        localStorage.setItem(drawingStorageKey, JSON.stringify(drawings));
+      } else {
+        localStorage.removeItem(drawingStorageKey);
+      }
+    } catch {}
+  }, [drawings, drawingStorageKey]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -1220,28 +1246,86 @@ export const StockChart = React.memo(function StockChart({
       }
     }
 
-    // Interactive User-Drawn Trendlines
-    if ((trendlines.length > 0 || pendingTrendPoint) && visibleCandles.length >= 2) {
+    // Interactive User-Drawn Annotations (Trendlines, Horizontal S/R Lines, Fibonacci Retracements)
+    if ((drawings.length > 0 || pendingTrendPoint) && visibleCandles.length >= 2) {
       const startIdx = Math.max(0, candles.length - visibleCandles.length - clampedPan);
       const toVisibleX = (globalBarIdx) => getX(globalBarIdx - startIdx);
+      const isDark = theme !== 'light';
       ctx.save();
-      trendlines.forEach((line) => {
-        const x1 = toVisibleX(line.i1);
-        const y1 = getY(line.p1);
-        const x2 = toVisibleX(line.i2);
-        const y2 = getY(line.p2);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        [{ x: x1, y: y1 }, { x: x2, y: y2 }].forEach((pt) => {
-          ctx.fillStyle = '#38bdf8';
+      drawings.forEach((item) => {
+        if (item.type === 'hline') {
+          const hy = getY(item.p);
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = isDark ? '#5ee9cf' : '#0b7d6a';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-          ctx.fill();
-        });
+          ctx.moveTo(padding.left, hy);
+          ctx.lineTo(padding.left + chartW, hy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const label = `S/R ${Number(item.p).toFixed(2)}`;
+          ctx.font = 'bold 10px monospace';
+          const tw = ctx.measureText(label).width + 10;
+          ctx.fillStyle = isDark ? '#0b7d6a' : '#0b7d6a';
+          ctx.fillRect(padding.left + 8, hy - 14, tw, 15);
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'left';
+          ctx.fillText(label, padding.left + 13, hy - 3.5);
+          ctx.restore();
+        } else if (item.type === 'fib') {
+          const x1 = toVisibleX(item.i1);
+          const x2 = toVisibleX(item.i2);
+          const leftX = Math.max(padding.left, Math.min(x1, x2));
+          const rightX = Math.min(padding.left + chartW, Math.max(leftX + 80, Math.max(x1, x2)));
+          const fibLevels = [
+            { r: 0, label: '0.0%', col: '#f59e0b' },
+            { r: 0.236, label: '23.6%', col: '#8475ff' },
+            { r: 0.382, label: '38.2%', col: '#5ee9cf' },
+            { r: 0.5, label: '50.0%', col: '#1fd896' },
+            { r: 0.618, label: '61.8%', col: '#ff6b86' },
+            { r: 1, label: '100.0%', col: '#94a3b8' }
+          ];
+          const topY = getY(Math.max(item.p1, item.p2));
+          const botY = getY(Math.min(item.p1, item.p2));
+          ctx.save();
+          ctx.fillStyle = isDark ? 'rgba(132, 117, 255, 0.06)' : 'rgba(92, 72, 238, 0.05)';
+          ctx.fillRect(leftX, topY, rightX - leftX, botY - topY);
+          fibLevels.forEach((lvl) => {
+            const pLvl = item.p1 + (item.p2 - item.p1) * lvl.r;
+            const fy = getY(pLvl);
+            ctx.strokeStyle = lvl.col;
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash(lvl.r === 0 || lvl.r === 1 ? [] : [4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(leftX, fy);
+            ctx.lineTo(rightX, fy);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.font = 'bold 9.5px monospace';
+            ctx.fillStyle = lvl.col;
+            ctx.textAlign = 'left';
+            ctx.fillText(`${lvl.label} (${pLvl.toFixed(2)})`, leftX + 6, fy - 3);
+          });
+          ctx.restore();
+        } else {
+          const x1 = toVisibleX(item.i1);
+          const y1 = getY(item.p1);
+          const x2 = toVisibleX(item.i2);
+          const y2 = getY(item.p2);
+          ctx.strokeStyle = isDark ? '#7b6bff' : '#5c48ee';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          [{ x: x1, y: y1 }, { x: x2, y: y2 }].forEach((pt) => {
+            ctx.fillStyle = isDark ? '#5ee9cf' : '#5c48ee';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
       });
       if (pendingTrendPoint) {
         const ax = toVisibleX(pendingTrendPoint.i);
@@ -1429,7 +1513,7 @@ export const StockChart = React.memo(function StockChart({
 
       ctx.restore();
     }
-  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, trendlines, pendingTrendPoint, isFullscreen, isActive]);
+  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, drawings, pendingTrendPoint, isFullscreen, isActive]);
 
   // Imperative overlay crosshair renderer: runs in <0.05ms directly inside pointer rAF with zero React delay
   const drawOverlayCrosshair = useCallback((point) => {
@@ -1504,10 +1588,10 @@ export const StockChart = React.memo(function StockChart({
     drawOverlayCrosshair(lastHoverPointRef.current);
   }, [drawOverlayCrosshair, visibleCandles.length, canvasDimensions.width, canvasDimensions.height]);
 
-  // Mouse Down for Drag-to-Pan OR 2-Point Trendline Anchoring
+  // Mouse Down for Drag-to-Pan OR Chart Drawing Annotations (Trendline / H-Line / Fibonacci)
   const handleMouseDown = (e) => {
     if (e.button !== 0) return; // Left mouse button only
-    if (isDrawingTrendline && containerRef.current && boundsRef.current && visibleCandlesRef.current.length > 0) {
+    if (drawTool && containerRef.current && boundsRef.current && visibleCandlesRef.current.length > 0) {
       const rect = containerRef.current.getBoundingClientRect();
       const b = boundsRef.current;
       const relX = e.clientX - rect.left - (b.padding.left + b.plotInsetX);
@@ -1520,12 +1604,19 @@ export const StockChart = React.memo(function StockChart({
         ? Math.exp(Math.log(b.minPrice) + fracY * (Math.log(b.maxPrice) - Math.log(b.minPrice)))
         : b.minPrice + fracY * (b.maxPrice - b.minPrice);
 
-      if (!pendingTrendPoint) {
+      if (drawTool === 'hline') {
+        setDrawings((prev) => [...prev, { type: 'hline', p: priceVal }]);
+        setDrawTool(null);
+        setPendingTrendPoint(null);
+      } else if (!pendingTrendPoint) {
         setPendingTrendPoint({ i: globalIdx, p: priceVal });
       } else {
-        setTrendlines((prev) => [...prev, { i1: pendingTrendPoint.i, p1: pendingTrendPoint.p, i2: globalIdx, p2: priceVal }]);
+        setDrawings((prev) => [
+          ...prev,
+          { type: drawTool, i1: pendingTrendPoint.i, p1: pendingTrendPoint.p, i2: globalIdx, p2: priceVal }
+        ]);
         setPendingTrendPoint(null);
-        setIsDrawingTrendline(false);
+        setDrawTool(null);
       }
       return;
     }
@@ -2383,7 +2474,7 @@ export const StockChart = React.memo(function StockChart({
           maxHeight: isFullscreen ? 'none' : '380px',
           userSelect: 'none',
           overflow: 'hidden',
-          cursor: isDrawingTrendline ? 'cell' : isDragging ? 'grabbing' : 'crosshair'
+          cursor: drawTool ? 'cell' : isDragging ? 'grabbing' : 'crosshair'
         }}
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
@@ -2673,9 +2764,9 @@ export const StockChart = React.memo(function StockChart({
             style={{
               padding: '0.2rem 0.42rem',
               borderRadius: '4px',
-              border: `1px solid ${isDrawingTrendline ? '#f59e0b' : 'var(--border-subtle)'}`,
-              background: isDrawingTrendline ? 'rgba(245, 158, 11, 0.16)' : 'var(--bg-input)',
-              color: isDrawingTrendline ? '#f59e0b' : 'var(--text-secondary)',
+              border: `1px solid ${drawTool === 'trendline' ? '#f59e0b' : 'var(--border-subtle)'}`,
+              background: drawTool === 'trendline' ? 'rgba(245, 158, 11, 0.16)' : 'var(--bg-input)',
+              color: drawTool === 'trendline' ? '#f59e0b' : 'var(--text-secondary)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '3px',
@@ -2683,23 +2774,74 @@ export const StockChart = React.memo(function StockChart({
               fontWeight: 700
             }}
             onClick={() => {
-              setIsDrawingTrendline((d) => !d);
+              setDrawTool((d) => (d === 'trendline' ? null : 'trendline'));
               setPendingTrendPoint(null);
             }}
-            title={isDrawingTrendline ? 'Click two points on the chart to draw trendline' : 'Draw 2-point trendline'}
+            title={drawTool === 'trendline' ? 'Click two points on the chart to draw trendline' : 'Draw 2-point trendline (saved per symbol)'}
           >
-            <Pencil size={10} /> {pendingTrendPoint ? 'Point 2...' : isDrawingTrendline ? 'Point 1...' : 'Trendline'}
+            <Pencil size={10} /> {drawTool === 'trendline' && pendingTrendPoint ? 'Point 2...' : drawTool === 'trendline' ? 'Point 1...' : 'Trendline'}
           </button>
-          {trendlines.length > 0 && (
-            <button
-              type="button"
-              className="btn-icon"
-              style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--bear-red)', fontSize: '0.64rem', fontWeight: 700 }}
-              onClick={() => setTrendlines([])}
-              title="Clear drawn trendlines"
-            >
-              Clear Lines
-            </button>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{
+              padding: '0.2rem 0.42rem',
+              borderRadius: '4px',
+              border: `1px solid ${drawTool === 'hline' ? 'var(--accent2-strong)' : 'var(--border-subtle)'}`,
+              background: drawTool === 'hline' ? 'rgba(var(--accent2-rgb), 0.14)' : 'var(--bg-input)',
+              color: drawTool === 'hline' ? 'var(--text-cyan)' : 'var(--text-secondary)',
+              fontSize: '0.65rem',
+              fontWeight: 700
+            }}
+            onClick={() => {
+              setDrawTool((d) => (d === 'hline' ? null : 'hline'));
+              setPendingTrendPoint(null);
+            }}
+            title={drawTool === 'hline' ? 'Click a price level on the chart' : 'Place horizontal Support / Resistance level'}
+          >
+            {drawTool === 'hline' ? 'Click Level...' : 'H-Line'}
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{
+              padding: '0.2rem 0.42rem',
+              borderRadius: '4px',
+              border: `1px solid ${drawTool === 'fib' ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+              background: drawTool === 'fib' ? 'rgba(var(--accent-rgb), 0.14)' : 'var(--bg-input)',
+              color: drawTool === 'fib' ? 'var(--text-indigo)' : 'var(--text-secondary)',
+              fontSize: '0.65rem',
+              fontWeight: 700
+            }}
+            onClick={() => {
+              setDrawTool((d) => (d === 'fib' ? null : 'fib'));
+              setPendingTrendPoint(null);
+            }}
+            title="Draw 2-point Fibonacci Retracement (0% - 100%)"
+          >
+            {drawTool === 'fib' && pendingTrendPoint ? 'Fib End...' : drawTool === 'fib' ? 'Fib Start...' : 'Fib'}
+          </button>
+          {drawings.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ padding: '0.2rem 0.36rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)', fontSize: '0.64rem', fontWeight: 700 }}
+                onClick={() => setDrawings((prev) => prev.slice(0, -1))}
+                title="Undo last saved chart drawing"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ padding: '0.2rem 0.38rem', borderRadius: '4px', border: '1px solid var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--bear-red)', fontSize: '0.64rem', fontWeight: 700 }}
+                onClick={() => setDrawings([])}
+                title="Clear all saved chart drawings"
+              >
+                Clear ({drawings.length})
+              </button>
+            </>
           )}
           <button
             type="button"

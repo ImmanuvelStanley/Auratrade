@@ -162,9 +162,18 @@ export function AlertManager({
                 const livePrice = liveQuote?.price;
                 const currSym = getCurrencyPrefix(liveQuote?.currency, a.symbol);
                 const isPctMove = a.condition === 'PCT_CHANGE';
+                const isRsiAbove = a.condition === 'RSI_ABOVE';
+                const isRsiBelow = a.condition === 'RSI_BELOW';
+                const isVolSpike = a.condition === 'VOLUME_SPIKE';
                 const targetDisplay = isPctMove
                   ? `±${Number(a.targetPrice || 0).toFixed(2)}%`
-                  : `${currSym}${a.targetPrice?.toFixed(2)}`;
+                  : isRsiAbove
+                    ? `RSI > ${Math.round(Number(a.targetPrice || 70))}`
+                    : isRsiBelow
+                      ? `RSI < ${Math.round(Number(a.targetPrice || 30))}`
+                      : isVolSpike
+                        ? `Vol ≥ ${Number(a.targetPrice || 2).toFixed(1)}×`
+                        : `${currSym}${a.targetPrice?.toFixed(2)}`;
 
                 const isTriggered = a.status === 'TRIGGERED';
                 const isActive = a.status === 'ACTIVE';
@@ -245,6 +254,9 @@ export function AlertManager({
                             <option value="ABOVE">≥</option>
                             <option value="BELOW">≤</option>
                             <option value="PCT_CHANGE">±%</option>
+                            <option value="RSI_ABOVE">RSI &gt;</option>
+                            <option value="RSI_BELOW">RSI &lt;</option>
+                            <option value="VOLUME_SPIKE">Vol ×</option>
                           </select>
                           <input
                             type="number"
@@ -263,16 +275,16 @@ export function AlertManager({
                             fontWeight: 700,
                             padding: '0.2rem 0.45rem',
                             borderRadius: 'var(--radius-sm)',
-                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : a.condition === 'PCT_CHANGE' ? 'rgba(6, 182, 212, 0.14)' : 'var(--bear-red-bg)',
-                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : a.condition === 'PCT_CHANGE' ? 'var(--accent-cyan)' : 'var(--bear-red)',
+                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : (isPctMove || isRsiAbove || isRsiBelow || isVolSpike) ? 'rgba(var(--accent2-rgb), 0.14)' : 'var(--bear-red-bg)',
+                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : (isPctMove || isRsiAbove || isRsiBelow || isVolSpike) ? 'var(--accent-cyan)' : 'var(--bear-red)',
                             fontFamily: 'monospace',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '0.25rem'
                           }}
-                          title={`Trigger: ${isPctMove ? `Intraday move ≥ ±${Number(a.targetPrice || 0).toFixed(2)}%` : `Price ${a.condition === 'ABOVE' ? 'rises above or equals (≥)' : 'drops below or equals (≤)'} ${targetDisplay}`}`}
+                          title={`Trigger: ${targetDisplay}`}
                         >
-                          {a.condition === 'ABOVE' ? '≥' : isPctMove ? 'Δ' : '≤'} {targetDisplay}
+                          {a.condition === 'ABOVE' ? `≥ ${targetDisplay}` : a.condition === 'BELOW' ? `≤ ${targetDisplay}` : isPctMove ? `Δ ${targetDisplay}` : targetDisplay}
                         </span>
                       ) : (
                         <span
@@ -281,11 +293,21 @@ export function AlertManager({
                             fontWeight: 600,
                             padding: '0.2rem 0.5rem',
                             borderRadius: 'var(--radius-sm)',
-                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : isPctMove ? 'rgba(6, 182, 212, 0.14)' : 'var(--bear-red-bg)',
-                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : isPctMove ? 'var(--accent-cyan)' : 'var(--bear-red)'
+                            background: a.condition === 'ABOVE' ? 'var(--bull-green-bg)' : (isPctMove || isRsiAbove || isRsiBelow || isVolSpike) ? 'rgba(var(--accent2-rgb), 0.14)' : 'var(--bear-red-bg)',
+                            color: a.condition === 'ABOVE' ? 'var(--bull-green)' : (isPctMove || isRsiAbove || isRsiBelow || isVolSpike) ? 'var(--accent-cyan)' : 'var(--bear-red)'
                           }}
                         >
-                          {a.condition === 'ABOVE' ? 'Rises Above (≥)' : isPctMove ? 'Intraday Move (±%)' : 'Drops Below (≤)'}
+                          {a.condition === 'ABOVE'
+                            ? 'Rises Above (≥)'
+                            : isPctMove
+                              ? 'Intraday Move (±%)'
+                              : isRsiAbove
+                                ? 'RSI Overbought (>)'
+                                : isRsiBelow
+                                  ? 'RSI Oversold (<)'
+                                  : isVolSpike
+                                    ? 'Volume Spike (×)'
+                                    : 'Drops Below (≤)'}
                         </span>
                       )}
                     </td>

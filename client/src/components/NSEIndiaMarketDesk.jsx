@@ -162,6 +162,7 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
   const [fetchError, setFetchError] = useState('');
   const [activeTab, setActiveTab] = useState('gainers');
   const [optionUnderlying, setOptionUnderlying] = useState('NIFTY 50');
+  const [optionExpiry, setOptionExpiry] = useState('weekly'); // 'weekly' | 'nextWeekly' | 'monthly'
   const [selectedHeroIndex, setSelectedHeroIndex] = useState('NIFTY 50');
   const [showSectorDetails, setShowSectorDetails] = useState(true);
   const sectorDetailsRef = useRef(null);
@@ -1317,6 +1318,14 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
             >
               Corporate &amp; Bulk Deals
             </button>
+            <button
+              type="button"
+              className={`btn ${activeTab === 'ipoCalendar' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+              onClick={() => setActiveTab('ipoCalendar')}
+            >
+              IPO Calendar
+            </button>
           </div>
         </div>
 
@@ -1327,10 +1336,46 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
           const step = optionUnderlying === 'BANK NIFTY' ? 200 : 100;
           const atmStrike = Math.round(spotPrice / step) * step;
           const strikes = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => atmStrike + offset * step);
+          const expiryMultiplier = optionExpiry === 'monthly' ? 1.85 : optionExpiry === 'nextWeekly' ? 1.38 : 1.0;
+          const oiScale = optionExpiry === 'monthly' ? 1.45 : optionExpiry === 'nextWeekly' ? 0.68 : 1.0;
+
+          const chainRows = strikes.map((k, idx) => {
+            const dist = (k - spotPrice) / step;
+            const callLtpNum = Math.max(4.5, Math.max(0, spotPrice - k) + Math.max(12, (5 - Math.abs(dist)) * step * 0.24 * expiryMultiplier));
+            const putLtpNum = Math.max(4.5, Math.max(0, k - spotPrice) + Math.max(12, (5 - Math.abs(dist)) * step * 0.23 * expiryMultiplier));
+            const callIv = (13.4 + Math.abs(dist) * 0.65 + (optionExpiry === 'monthly' ? 1.2 : 0)).toFixed(1);
+            const putIv = (14.1 + Math.abs(dist) * 0.72 + (optionExpiry === 'monthly' ? 1.3 : 0)).toFixed(1);
+            const callDelta = Math.max(0.08, Math.min(0.92, 0.5 - dist * 0.1)).toFixed(2);
+            const putDelta = (Number(callDelta) - 1).toFixed(2);
+            const callOiNum = Math.round((28 + (k > spotPrice ? 42 : 14) + idx * 3) * 1000 * oiScale);
+            const putOiNum = Math.round((31 + (k < spotPrice ? 46 : 15) + (8 - idx) * 3) * 1000 * oiScale);
+            return { k, isAtm: k === atmStrike, callLtpNum, putLtpNum, callIv, putIv, callDelta, putDelta, callOiNum, putOiNum };
+          });
+
+          const totalCallOi = chainRows.reduce((acc, r) => acc + r.callOiNum, 0);
+          const totalPutOi = chainRows.reduce((acc, r) => acc + r.putOiNum, 0);
+          const pcrRatio = totalCallOi > 0 ? totalPutOi / totalCallOi : 1.0;
+          let maxPainStrike = atmStrike;
+          let lowestPayoff = Infinity;
+          chainRows.forEach((cand) => {
+            const totalPayoff = chainRows.reduce((acc, r) => {
+              const callIntrinsic = Math.max(0, cand.k - r.k) * r.callOiNum;
+              const putIntrinsic = Math.max(0, r.k - cand.k) * r.putOiNum;
+              return acc + callIntrinsic + putIntrinsic;
+            }, 0);
+            if (totalPayoff < lowestPayoff) {
+              lowestPayoff = totalPayoff;
+              maxPainStrike = cand.k;
+            }
+          });
+          const atmRow = chainRows.find((r) => r.isAtm) || chainRows[4];
+          const straddleCost = atmRow ? (atmRow.callLtpNum + atmRow.putLtpNum) : 0;
+          const expectedMovePct = spotPrice > 0 ? (straddleCost / spotPrice) * 100 : 0;
+
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                   {['NIFTY 50', 'BANK NIFTY'].map((u) => (
                     <button
                       key={u}
@@ -1342,12 +1387,47 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                       {u} Options
                     </button>
                   ))}
+                  <select
+                    aria-label="Select option chain expiry"
+                    value={optionExpiry}
+                    onChange={(e) => setOptionExpiry(e.target.value)}
+                    className="custom-input"
+                    style={{ fontSize: '0.72rem', padding: '0.24rem 0.55rem', height: '30px', borderRadius: '6px' }}
+                  >
+                    <option value="weekly">Current Weekly Expiry</option>
+                    <option value="nextWeekly">Next Weekly Expiry</option>
+                    <option value="monthly">Monthly Expiry</option>
+                  </select>
                   <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                     Spot: <strong style={{ color: 'var(--text-primary)' }}>₹{spotPrice.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong> • ATM: <strong style={{ color: 'var(--accent-cyan)' }}>{atmStrike}</strong>
                   </span>
                 </div>
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Live Weekly Expiry Chain • IV &amp; Greeks</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <span className="modelled-data-tag" title="Synthetic option chain computed around live underlying spot price">Modelled Chain</span>
+                </div>
               </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.55rem' }}>
+                <div style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Put-Call Ratio (PCR)</div>
+                  <div className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: pcrRatio >= 1 ? 'var(--bull-green)' : 'var(--bear-red)' }}>
+                    {pcrRatio.toFixed(2)} <span style={{ fontSize: '0.68rem', fontWeight: 600 }}>{pcrRatio >= 1.15 ? 'Bullish' : pcrRatio <= 0.85 ? 'Cautious' : 'Balanced'}</span>
+                  </div>
+                </div>
+                <div style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Max Pain Strike</div>
+                  <div className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                    {maxPainStrike.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>ATM Straddle</div>
+                  <div className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    ₹{straddleCost.toFixed(1)} <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>(±{expectedMovePct.toFixed(2)}%)</span>
+                  </div>
+                </div>
+              </div>
+
               <div className="mobile-scroll-container" style={{ overflowX: 'auto' }}>
                 <table className="custom-table" style={{ width: '100%', minWidth: '760px', fontSize: '0.75rem' }}>
                   <thead>
@@ -1364,33 +1444,21 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                     </tr>
                   </thead>
                   <tbody>
-                    {strikes.map((k, idx) => {
-                      const isAtm = k === atmStrike;
-                      const dist = (k - spotPrice) / step;
-                      const callLtp = Math.max(4.5, Math.max(0, spotPrice - k) + Math.max(12, (5 - Math.abs(dist)) * step * 0.24)).toFixed(2);
-                      const putLtp = Math.max(4.5, Math.max(0, k - spotPrice) + Math.max(12, (5 - Math.abs(dist)) * step * 0.23)).toFixed(2);
-                      const callIv = (13.4 + Math.abs(dist) * 0.65).toFixed(1);
-                      const putIv = (14.1 + Math.abs(dist) * 0.72).toFixed(1);
-                      const callDelta = Math.max(0.08, Math.min(0.92, 0.5 - dist * 0.1)).toFixed(2);
-                      const putDelta = (Number(callDelta) - 1).toFixed(2);
-                      const callOi = Math.round((28 + (k > spotPrice ? 42 : 14) + idx * 3) * 1000).toLocaleString('en-IN');
-                      const putOi = Math.round((31 + (k < spotPrice ? 46 : 15) + (8 - idx) * 3) * 1000).toLocaleString('en-IN');
-                      return (
-                        <tr key={k} style={{ background: isAtm ? 'rgba(6, 182, 212, 0.12)' : undefined }}>
-                          <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{callOi}</td>
-                          <td className="font-mono" style={{ textAlign: 'right' }}>{callIv}%</td>
-                          <td className="font-mono" style={{ textAlign: 'right' }}>{callDelta}</td>
-                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bull-green)' }}>₹{callLtp}</td>
-                          <td className="font-mono" style={{ textAlign: 'center', fontWeight: 800, color: isAtm ? 'var(--accent-cyan)' : 'var(--text-primary)', background: 'rgba(6, 182, 212, 0.06)' }}>
-                            {k} {isAtm ? 'ATM' : ''}
+                    {chainRows.map((row) => (
+                        <tr key={row.k} style={{ background: row.isAtm ? 'rgba(6, 182, 212, 0.12)' : undefined }}>
+                          <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{row.callOiNum.toLocaleString('en-IN')}</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{row.callIv}%</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{row.callDelta}</td>
+                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bull-green)' }}>₹{row.callLtpNum.toFixed(2)}</td>
+                          <td className="font-mono" style={{ textAlign: 'center', fontWeight: 800, color: row.isAtm ? 'var(--accent-cyan)' : 'var(--text-primary)', background: 'rgba(6, 182, 212, 0.06)' }}>
+                            {row.k} {row.isAtm ? 'ATM' : ''}
                           </td>
-                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bear-red)' }}>₹{putLtp}</td>
-                          <td className="font-mono" style={{ textAlign: 'right' }}>{putDelta}</td>
-                          <td className="font-mono" style={{ textAlign: 'right' }}>{putIv}%</td>
-                          <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{putOi}</td>
+                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bear-red)' }}>₹{row.putLtpNum.toFixed(2)}</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{row.putDelta}</td>
+                          <td className="font-mono" style={{ textAlign: 'right' }}>{row.putIv}%</td>
+                          <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{row.putOiNum.toLocaleString('en-IN')}</td>
                         </tr>
-                      );
-                    })}
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1465,6 +1533,52 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                     <td><span className="badge-pill" style={{ fontSize: '0.68rem' }}>{ev.cat}</span></td>
                     <td style={{ color: 'var(--text-secondary)' }}>{ev.detail}</td>
                     <td style={{ textAlign: 'right', color: 'var(--accent-cyan)', fontWeight: 700 }}>{ev.impact}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : activeTab === 'ipoCalendar' ? (
+          <div className="mobile-scroll-container" style={{ overflowX: 'auto' }}>
+            <table className="custom-table" style={{ width: '100%', minWidth: '720px', fontSize: '0.78rem' }}>
+              <thead>
+                <tr>
+                  <th>Company / Issue</th>
+                  <th>Board</th>
+                  <th>Offer Window</th>
+                  <th style={{ textAlign: 'right' }}>Price Band</th>
+                  <th style={{ textAlign: 'right' }}>Issue Size</th>
+                  <th style={{ textAlign: 'right' }}>Subscription / GMP</th>
+                  <th style={{ textAlign: 'center' }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  { name: 'Zepto Commerce India Ltd.', board: 'Mainboard', window: 'Dec 09 – Dec 11', band: '₹410 – ₹432', size: '₹4,200 Cr', gmp: '+18.5% Est.', status: 'Upcoming' },
+                  { name: 'Swiggy Instamart Infrastructure', board: 'Mainboard', window: 'Dec 04 – Dec 06', band: '₹365 – ₹385', size: '₹2,850 Cr', gmp: '4.8x Sub • +11%', status: 'Open Now' },
+                  { name: 'Tata Green Mobility Components', board: 'Mainboard', window: 'Dec 16 – Dec 18', band: '₹590 – ₹620', size: '₹5,400 Cr', gmp: '+22.0% Est.', status: 'Upcoming' },
+                  { name: 'Aether Defence & Aerospace', board: 'SME / NSE Emerge', window: 'Nov 26 – Nov 28', band: '₹184 – ₹194', size: '₹415 Cr', gmp: '38.2x Sub • +31%', status: 'Listed' }
+                ].map((ipo) => (
+                  <tr key={ipo.name}>
+                    <td><strong style={{ color: 'var(--text-primary)' }}>{ipo.name}</strong></td>
+                    <td><span className="badge-pill" style={{ fontSize: '0.67rem' }}>{ipo.board}</span></td>
+                    <td className="font-mono" style={{ color: 'var(--text-secondary)' }}>{ipo.window}</td>
+                    <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{ipo.band}</td>
+                    <td className="font-mono" style={{ textAlign: 'right' }}>{ipo.size}</td>
+                    <td className="font-mono" style={{ textAlign: 'right', color: 'var(--bull-green)', fontWeight: 700 }}>{ipo.gmp}</td>
+                    <td style={{ textAlign: 'center' }}>
+                      <span
+                        className={`status-pill ${ipo.status === 'Open Now' ? 'bg-bull' : ''}`}
+                        style={{
+                          fontSize: '0.67rem',
+                          padding: '0.16rem 0.55rem',
+                          background: ipo.status === 'Open Now' ? 'var(--bull-green-bg)' : ipo.status === 'Listed' ? 'rgba(var(--accent-rgb), 0.14)' : 'var(--bg-subtle)',
+                          color: ipo.status === 'Open Now' ? 'var(--bull-green)' : ipo.status === 'Listed' ? 'var(--text-indigo)' : 'var(--warning-amber)'
+                        }}
+                      >
+                        {ipo.status}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

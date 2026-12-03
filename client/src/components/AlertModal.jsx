@@ -37,6 +37,18 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
       if (!targetPrice || Number(targetPrice) > 50) setTargetPrice('3.0');
       return;
     }
+    if (condition === 'RSI_ABOVE') {
+      if (!targetPrice || Number(targetPrice) > 99 || Number(targetPrice) < 50) setTargetPrice('70');
+      return;
+    }
+    if (condition === 'RSI_BELOW') {
+      if (!targetPrice || Number(targetPrice) > 50 || Number(targetPrice) < 1) setTargetPrice('30');
+      return;
+    }
+    if (condition === 'VOLUME_SPIKE') {
+      if (!targetPrice || Number(targetPrice) > 25 || Number(targetPrice) < 1.1) setTargetPrice('2.0');
+      return;
+    }
     if (!targetPrice && currentPrice) {
       setTargetPrice((currentPrice * 1.02).toFixed(2));
     }
@@ -52,7 +64,19 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
       return;
     }
     if (!targetPrice || isNaN(targetPrice) || parseFloat(targetPrice) <= 0) {
-      setError(condition === 'PCT_CHANGE' ? 'Please enter a valid positive percentage threshold.' : 'Please enter a valid positive target price.');
+      setError(
+        condition === 'PCT_CHANGE'
+          ? 'Please enter a valid positive percentage threshold.'
+          : condition === 'RSI_ABOVE' || condition === 'RSI_BELOW'
+            ? 'Please enter a valid RSI threshold between 1 and 99.'
+            : condition === 'VOLUME_SPIKE'
+              ? 'Please enter a valid volume spike multiplier (e.g. 2.0).'
+              : 'Please enter a valid positive target price.'
+      );
+      return;
+    }
+    if ((condition === 'RSI_ABOVE' || condition === 'RSI_BELOW') && (parseFloat(targetPrice) < 1 || parseFloat(targetPrice) > 99)) {
+      setError('RSI threshold must be between 1 and 99.');
       return;
     }
 
@@ -173,22 +197,75 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
               >
                 Move (±%)
               </button>
+              <button
+                type="button"
+                className={`btn ${condition === 'RSI_ABOVE' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  setCondition('RSI_ABOVE');
+                  setTargetPrice('70');
+                }}
+                style={{ fontSize: '0.74rem' }}
+                title="Trigger when 14-period RSI crosses above overbought threshold"
+              >
+                RSI Overbought (&gt;)
+              </button>
+              <button
+                type="button"
+                className={`btn ${condition === 'RSI_BELOW' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  setCondition('RSI_BELOW');
+                  setTargetPrice('30');
+                }}
+                style={{ fontSize: '0.74rem' }}
+                title="Trigger when 14-period RSI drops below oversold threshold"
+              >
+                RSI Oversold (&lt;)
+              </button>
+              <button
+                type="button"
+                className={`btn ${condition === 'VOLUME_SPIKE' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  setCondition('VOLUME_SPIKE');
+                  setTargetPrice('2.0');
+                }}
+                style={{ fontSize: '0.74rem' }}
+                title="Trigger when live session volume exceeds N× average volume"
+              >
+                Volume Spike (×)
+              </button>
             </div>
           </div>
 
           <div className="input-group">
             <label className="input-label">
-              {condition === 'PCT_CHANGE' ? 'Intraday Move Threshold (%)' : `Target Price (${currSym} ${currCode})`}
+              {condition === 'PCT_CHANGE'
+                ? 'Intraday Move Threshold (%)'
+                : condition === 'RSI_ABOVE' || condition === 'RSI_BELOW'
+                  ? 'RSI (14) Threshold (1 – 99)'
+                  : condition === 'VOLUME_SPIKE'
+                    ? 'Volume Surge Multiplier (× Avg Volume)'
+                    : `Target Price (${currSym} ${currCode})`}
             </label>
             <input
               type="number"
               id="alert-target-price-input"
               name="targetPrice"
-              step="0.01"
-              min="0.01"
+              step={condition === 'RSI_ABOVE' || condition === 'RSI_BELOW' ? '1' : '0.01'}
+              min={condition === 'RSI_ABOVE' || condition === 'RSI_BELOW' ? '1' : condition === 'VOLUME_SPIKE' ? '1.1' : '0.01'}
+              max={condition === 'RSI_ABOVE' || condition === 'RSI_BELOW' ? '99' : undefined}
               required
               className="input-field font-mono"
-              placeholder={condition === 'PCT_CHANGE' ? 'e.g. 3.0' : 'e.g. 245.50'}
+              placeholder={
+                condition === 'PCT_CHANGE'
+                  ? 'e.g. 3.0'
+                  : condition === 'RSI_ABOVE'
+                    ? 'e.g. 70'
+                    : condition === 'RSI_BELOW'
+                      ? 'e.g. 30'
+                      : condition === 'VOLUME_SPIKE'
+                        ? 'e.g. 2.0'
+                        : 'e.g. 245.50'
+              }
               value={targetPrice}
               onChange={(e) => setTargetPrice(e.target.value)}
             />

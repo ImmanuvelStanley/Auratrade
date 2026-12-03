@@ -593,11 +593,11 @@ export function handleFallbackRequest(url, options = {}) {
     });
     const filtered =
       filterRegion === 'major' ? liveAll.filter((i) => i.isMajor) :
-      filterRegion === 'commodities' ? liveAll.filter((i) => i.region === 'commodities') :
-      filterRegion === 'americas' ? liveAll.filter((i) => i.region === 'americas') :
-      filterRegion === 'europe' ? liveAll.filter((i) => i.region === 'europe') :
-      filterRegion === 'asia_pacific' ? liveAll.filter((i) => i.region === 'asia_pacific') :
-      liveAll;
+        filterRegion === 'commodities' ? liveAll.filter((i) => i.region === 'commodities') :
+          filterRegion === 'americas' ? liveAll.filter((i) => i.region === 'americas') :
+            filterRegion === 'europe' ? liveAll.filter((i) => i.region === 'europe') :
+              filterRegion === 'asia_pacific' ? liveAll.filter((i) => i.region === 'asia_pacific') :
+                liveAll;
     const pool = filtered.length > 0 ? filtered : liveAll;
     const advancing = pool.filter((i) => i.chg >= 0).length;
     const declining = pool.filter((i) => i.chg < 0).length;

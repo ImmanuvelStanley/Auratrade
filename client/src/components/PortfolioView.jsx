@@ -832,6 +832,20 @@ export const PortfolioView = React.memo(function PortfolioView({
           else if (sym.includes('GOLD') || sym.includes('SILVER') || sym.includes('.L') || sym.includes('.DE') || sym.includes('.T')) regionWeights['Bullion & Global'] += v;
           else regionWeights['North America'] += v;
         });
+        const sectorWeights = {};
+        const classifySector = (sym) => {
+          const s = String(sym || '').toUpperCase();
+          if (/GOLD|SILVER|XAU|XAG|\.MCX/.test(s)) return 'Bullion & Metals';
+          if (/SPY|QQQ|DIA|NIFTY|SENSEX|IWM|VOO/.test(s)) return 'Indices & ETFs';
+          if (/JPM|V$|MA$|HDFC|ICICI|SBIN|BAC|GS|MS$/.test(s)) return 'Financials';
+          if (/NVDA|AAPL|MSFT|GOOGL|META|AMZN|TSLA|TCS|INFY|TSM|AMD/.test(s)) return 'Tech & AI';
+          return 'Broad Equities';
+        };
+        dynamicHoldings.forEach((h) => {
+          const v = Number(h.currentVal || h.currentValue) || (Number(h.shares || 0) * Number(h.livePrice || h.averagePrice || 0));
+          const sec = classifySector(h.symbol);
+          sectorWeights[sec] = (sectorWeights[sec] || 0) + v;
+        });
         const equityShare = 100 - cashShare;
         const estBeta = parseFloat(((equityShare / 100) * 1.12).toFixed(2));
         const estVol = parseFloat((Math.max(1.2, equityShare * 0.19)).toFixed(1));
@@ -915,6 +929,19 @@ export const PortfolioView = React.memo(function PortfolioView({
                 );
               })}
             </div>
+            {Object.keys(sectorWeights).length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', paddingTop: '0.45rem', borderTop: '1px solid var(--border-subtle)', fontSize: '0.71rem' }}>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sector Exposure:</span>
+                {Object.entries(sectorWeights).map(([sec, val]) => {
+                  const pct = currentHoldingsValue > 0 ? (val / currentHoldingsValue) * 100 : 0;
+                  return (
+                    <span key={sec} style={{ padding: '0.2rem 0.5rem', borderRadius: '6px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      {sec}: <strong className="font-mono" style={{ color: 'var(--text-cyan)' }}>{pct.toFixed(1)}%</strong>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })()}

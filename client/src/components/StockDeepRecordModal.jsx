@@ -20,7 +20,9 @@ import {
   Info,
   ArrowUpRight,
   ArrowDownRight,
-  Globe
+  Globe,
+  Newspaper,
+  PieChart
 } from 'lucide-react';
 import { useSocketQuote } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
@@ -43,7 +45,8 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
   const isLight = theme === 'light';
   const socketQuote = useSocketQuote(symbol);
   const [fetchedQuote, setFetchedQuote] = useState(null);
-  const [activeSubTab, setActiveSubTab] = useState('all'); // 'all' | 'trajectory' | 'valuation' | 'calculator' | 'history'
+  const [tickerNews, setTickerNews] = useState([]);
+  const [activeSubTab, setActiveSubTab] = useState('all'); // 'all' | 'trajectory' | 'valuation' | 'calculator' | 'history' | 'news' | 'shareholding'
   const [investAmount, setInvestAmount] = useState(1000);
   const [selectedHorizon, setSelectedHorizon] = useState('ipo'); // 'ipo' | 'y10' | 'y5' | 'y1'
   const [hoveredCursor, setHoveredCursor] = useState(null);
@@ -57,6 +60,15 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
         .then((json) => {
           if (isMounted && json?.success && json?.data) {
             setFetchedQuote(json.data);
+          }
+        })
+        .catch(() => {});
+
+      fetch(`/api/alerts/market-feed?focus=${encodeURIComponent(symbol)}`)
+        .then((r) => r.json())
+        .then((json) => {
+          if (isMounted && json?.success && Array.isArray(json.notifications)) {
+            setTickerNews(json.notifications.slice(0, 6));
           }
         })
         .catch(() => {});
@@ -697,7 +709,9 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
             { id: 'trajectory', label: 'All-Time Trajectory & Eras', icon: TrendingUp },
             { id: 'calculator', label: 'IPO Wealth Calculator', icon: Calculator },
             { id: 'valuation', label: 'True Stock Value & Ratios', icon: ShieldCheck },
-            { id: 'financials', label: 'Financial Statements', icon: BarChart3 },
+            { id: 'financials', label: 'Financials & Quarterly', icon: BarChart3 },
+            { id: 'shareholding', label: 'Shareholding Pattern', icon: PieChart },
+            { id: 'news', label: 'News & Catalysts', icon: Newspaper },
             { id: 'peers', label: 'Peer Comparison', icon: Globe },
             { id: 'history', label: 'Year-by-Year Record Table', icon: History }
           ].map((tab) => {
@@ -1672,12 +1686,13 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
           return (
             <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
-                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                   <BarChart3 size={16} style={{ color: 'var(--accent-cyan)' }} />
-                  <span>Income Statement, Cash Flow &amp; Balance Sheet Summary ({identity.symbol})</span>
+                  <span>Income Statement, Cash Flow, Balance Sheet &amp; Quarterly Results ({identity.symbol})</span>
+                  <span className="modelled-data-tag" title="Projected & modelled from valuation multiples">Modelled</span>
                 </div>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-                  Multi-year institutional fundamental progression modeled from live valuation &amp; sector multiples
+                  Multi-year &amp; trailing 4-quarter fundamental progression modeled from live valuation &amp; sector multiples
                 </div>
               </div>
               <div style={{ overflowX: 'auto' }}>
@@ -1708,6 +1723,175 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
                     ))}
                   </tbody>
                 </table>
+              </div>
+              {/* Quarterly Earnings Progression (Trailing 4 Quarters) */}
+              {(() => {
+                const qBase = revBase / 4;
+                const qRows = [
+                  { q: 'Q1 FY26', rev: qBase * 0.94, profit: qBase * 0.94 * netMargin, eps: (qBase * 0.94 * netMargin) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.055) * 100).toFixed(1) },
+                  { q: 'Q2 FY26', rev: qBase * 0.99, profit: qBase * 0.99 * netMargin, eps: (qBase * 0.99 * netMargin) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.062) * 100).toFixed(1) },
+                  { q: 'Q3 FY26', rev: qBase * 1.05, profit: qBase * 1.05 * (netMargin + 0.005), eps: (qBase * 1.05 * (netMargin + 0.005)) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.071) * 100).toFixed(1) },
+                  { q: 'Q4 FY26E', rev: qBase * 1.12, profit: qBase * 1.12 * (netMargin + 0.01), eps: (qBase * 1.12 * (netMargin + 0.01)) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.08) * 100).toFixed(1) }
+                ];
+                return (
+                  <div style={{ marginTop: '0.35rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.45rem' }}>
+                      Quarterly Results Trajectory (Trailing 4 Quarters)
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
+                        <thead>
+                          <tr>
+                            <th>Quarter</th>
+                            <th style={{ textAlign: 'right' }}>Revenue</th>
+                            <th style={{ textAlign: 'right' }}>Net Profit</th>
+                            <th style={{ textAlign: 'right' }}>OPM %</th>
+                            <th style={{ textAlign: 'right' }}>Est. EPS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {qRows.map((qr) => (
+                            <tr key={qr.q}>
+                              <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{qr.q}</td>
+                              <td className="font-mono" style={{ textAlign: 'right' }}>{fmtB(qr.rev)}</td>
+                              <td className="font-mono" style={{ textAlign: 'right', color: 'var(--bull-green)', fontWeight: 700 }}>{fmtB(qr.profit)}</td>
+                              <td className="font-mono" style={{ textAlign: 'right' }}>{qr.opm}%</td>
+                              <td className="font-mono" style={{ textAlign: 'right' }}>{curr}{qr.eps.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          );
+        })()}
+
+        {/* SECTION: SHAREHOLDING & INSTITUTIONAL OWNERSHIP BREAKDOWN */}
+        {(activeSubTab === 'all' || activeSubTab === 'shareholding') && (() => {
+          const isIndia = /\.(NS|BO|MCX)$/i.test(identity.symbol) || identity.country === 'India';
+          const isCommodityOrIndex = /Index|ETF|Precious|Commodity|Digital/i.test(identity.sector || '');
+          const slices = isCommodityOrIndex
+            ? [
+                { label: 'Institutional & Sovereign Reserves', pct: 46.5, color: 'var(--accent-primary)' },
+                { label: 'ETF & Physical Custodians', pct: 28.4, color: 'var(--accent-cyan)' },
+                { label: 'Commercial / Hedgers', pct: 15.6, color: 'var(--warning-amber)' },
+                { label: 'Retail & Direct Holders', pct: 9.5, color: 'var(--bull-green)' }
+              ]
+            : isIndia
+              ? [
+                  { label: 'Promoters & Founding Group', pct: 48.6, color: 'var(--accent-primary)' },
+                  { label: 'FII / Foreign Portfolio Investors', pct: 21.4, color: 'var(--accent-cyan)' },
+                  { label: 'DII / Mutual Funds & Insurance', pct: 18.2, color: 'var(--bull-green)' },
+                  { label: 'Public & Retail Shareholders', pct: 11.8, color: 'var(--warning-amber)' }
+                ]
+              : [
+                  { label: 'Institutional Asset Managers', pct: 64.2, color: 'var(--accent-primary)' },
+                  { label: 'Mutual Funds & Index ETFs', pct: 19.4, color: 'var(--accent-cyan)' },
+                  { label: 'Insiders & Executive Ownership', pct: 6.1, color: 'var(--bull-green)' },
+                  { label: 'Public Float & Retail', pct: 10.3, color: 'var(--warning-amber)' }
+                ];
+          return (
+            <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <PieChart size={16} style={{ color: 'var(--accent-cyan)' }} />
+                  <span>Shareholding Pattern &amp; Ownership Structure ({identity.symbol})</span>
+                </div>
+                <span className="modelled-data-tag">Modelled</span>
+              </div>
+              <div style={{ height: '10px', borderRadius: '999px', overflow: 'hidden', display: 'flex', background: 'var(--bg-input)' }}>
+                {slices.map((s) => (
+                  <div key={s.label} style={{ width: `${s.pct}%`, background: s.color }} title={`${s.label}: ${s.pct}%`} />
+                ))}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.6rem' }}>
+                {slices.map((s) => (
+                  <div key={s.label} style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: s.color, flexShrink: 0 }} />
+                      <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{s.label}</span>
+                    </div>
+                    <strong className="font-mono" style={{ fontSize: '0.82rem', color: 'var(--text-primary)', flexShrink: 0 }}>{s.pct.toFixed(1)}%</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* SECTION: TICKER NEWS & CATALYSTS FEED */}
+        {(activeSubTab === 'all' || activeSubTab === 'news') && (() => {
+          const fallbackItems = [
+            {
+              id: 'cat-1',
+              title: `${identity.name || identity.symbol} institutional volume momentum & sector rotation watch`,
+              source: 'AuraTrade Market Desk',
+              timestamp: new Date().toISOString(),
+              impact: priceRecord.changePercent >= 0 ? 'BULLISH' : 'WATCH'
+            },
+            {
+              id: 'cat-2',
+              title: `${identity.sector || 'Equity'} valuation multiples & upcoming earnings guidance tracker`,
+              source: 'Quantitative Research',
+              timestamp: new Date(Date.now() - 3600000 * 3).toISOString(),
+              impact: 'NEUTRAL'
+            }
+          ];
+          const items = tickerNews.length > 0 ? tickerNews : fallbackItems;
+          return (
+            <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <Newspaper size={16} style={{ color: 'var(--accent-indigo)' }} />
+                  <span>Latest News &amp; Catalyst Headlines ({identity.symbol})</span>
+                </div>
+                <span className="modelled-data-tag">{tickerNews.length > 0 ? 'Live Feed' : 'Desk Brief'}</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {items.map((item, idx) => (
+                  <div
+                    key={item.id || idx}
+                    style={{
+                      padding: '0.68rem 0.85rem',
+                      borderRadius: '8px',
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.75rem',
+                      flexWrap: 'wrap'
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.35 }}>
+                        {item.title || item.message || `${identity.symbol} Session Update`}
+                      </div>
+                      <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)', marginTop: '0.18rem' }}>
+                        {item.source || item.category || 'Market Intelligence'} • {item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
+                      </div>
+                    </div>
+                    {item.impact && (
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.65rem',
+                          fontWeight: 800,
+                          padding: '0.18rem 0.5rem',
+                          borderRadius: '999px',
+                          background: item.impact === 'BULLISH' ? 'var(--bull-green-bg)' : 'var(--bg-subtle)',
+                          color: item.impact === 'BULLISH' ? 'var(--bull-green)' : 'var(--text-secondary)',
+                          border: '1px solid var(--border-subtle)'
+                        }}
+                      >
+                        {item.impact}
+                      </span>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           );

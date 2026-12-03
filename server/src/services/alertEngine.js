@@ -87,6 +87,25 @@ class AlertEngine {
           triggered = true;
           reason = `${symbol} experienced a ${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}% intraday move`;
         }
+      } else if (alert.condition === 'RSI_ABOVE' || alert.condition === 'RSI_BELOW') {
+        const estRsi = typeof quote.rsi === 'number'
+          ? quote.rsi
+          : Math.max(12, Math.min(88, 50 + (Number(changePercent) || 0) * 6.5));
+        if (alert.condition === 'RSI_ABOVE' && estRsi >= alert.targetPrice) {
+          triggered = true;
+          reason = `${symbol} RSI(14) entered overbought zone (${estRsi.toFixed(1)} ≥ ${alert.targetPrice})`;
+        } else if (alert.condition === 'RSI_BELOW' && estRsi <= alert.targetPrice) {
+          triggered = true;
+          reason = `${symbol} RSI(14) entered oversold zone (${estRsi.toFixed(1)} ≤ ${alert.targetPrice})`;
+        }
+      } else if (alert.condition === 'VOLUME_SPIKE') {
+        const curVol = Number(quote.volume) || 0;
+        const avgVol = Number(quote.avgVolume) || Math.max(1, curVol * 0.72);
+        const volRatio = avgVol > 0 ? (curVol / avgVol) : 1;
+        if (curVol > 0 && volRatio >= Number(alert.targetPrice || 2)) {
+          triggered = true;
+          reason = `${symbol} triggered a ${volRatio.toFixed(1)}x volume surge above baseline`;
+        }
       }
 
       if (triggered) {

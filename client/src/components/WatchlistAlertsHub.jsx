@@ -50,6 +50,28 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
   const [showNewListInput, setShowNewListInput] = useState(false);
   const [renamingList, setRenamingList] = useState(null);
   const [renameValue, setRenameValue] = useState('');
+  const [pushStatus, setPushStatus] = useState(() => {
+    try {
+      if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+      return window.Notification.permission;
+    } catch {
+      return 'unsupported';
+    }
+  });
+
+  const handleEnableBrowserPush = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await window.Notification.requestPermission();
+      setPushStatus(perm);
+      if (perm === 'granted') {
+        new window.Notification('AuraTrade Desktop Alerts Active', {
+          body: 'You will receive instant browser notifications when price or technical alerts trigger.',
+          icon: '/favicon.ico'
+        });
+      }
+    } catch {}
+  };
 
   React.useEffect(() => {
     setViewMode(initialViewMode);
@@ -164,6 +186,34 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
 
           {/* Right Action Buttons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            {pushStatus !== 'unsupported' && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleEnableBrowserPush}
+                disabled={pushStatus === 'denied'}
+                style={{
+                  padding: '0.5rem 0.85rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.38rem',
+                  borderColor: pushStatus === 'granted' ? 'rgba(var(--accent2-rgb), 0.45)' : undefined,
+                  color: pushStatus === 'granted' ? 'var(--bull-green)' : undefined
+                }}
+                title={
+                  pushStatus === 'granted'
+                    ? 'Desktop browser alerts are enabled'
+                    : pushStatus === 'denied'
+                      ? 'Notifications blocked in browser settings'
+                      : 'Enable real-time desktop browser push notifications'
+                }
+              >
+                <Bell size={14} />
+                <span>{pushStatus === 'granted' ? 'Desktop Push On' : pushStatus === 'denied' ? 'Push Blocked' : 'Enable Desktop Push'}</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary"

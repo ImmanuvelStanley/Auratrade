@@ -37,12 +37,17 @@ router.post('/', requireAuth, async (req, res) => {
       safeWebhookUrl = candidate;
     }
 
+    const allowedConditions = ['ABOVE', 'BELOW', 'PCT_CHANGE', 'RSI_ABOVE', 'RSI_BELOW', 'VOLUME_SPIKE'];
+    const safeCondition = allowedConditions.includes(String(condition || '').toUpperCase())
+      ? String(condition).toUpperCase()
+      : 'ABOVE';
+
     const userRecord = await store.findUserById(userId);
     const sym = symbol.toUpperCase().trim();
     const alert = await store.createAlert(userId, {
       symbol: sym,
       targetPrice: parseFloat(targetPrice),
-      condition: condition || 'ABOVE',
+      condition: safeCondition,
       cooldownMinutes: cooldownMinutes || 30,
       webhookUrl: safeWebhookUrl,
       notifyEmail: Boolean(notifyEmail),

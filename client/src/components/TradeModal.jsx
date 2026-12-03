@@ -87,6 +87,7 @@ export function TradeModal({
   const [executedTrade, setExecutedTrade] = useState(null);
   const [queuedOrder, setQueuedOrder] = useState(null);
   const [latestCashBalance, setLatestCashBalance] = useState(null);
+  const [includeFeesPreview, setIncludeFeesPreview] = useState(true);
 
   // Read extended trader profile for PDF statement personalization (user-scoped)
   const traderProfile = (() => {
@@ -1636,6 +1637,38 @@ export function TradeModal({
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '0.73rem',
+                  color: 'var(--text-secondary)',
+                  paddingTop: '0.25rem'
+                }}
+              >
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={includeFeesPreview}
+                    onChange={(e) => setIncludeFeesPreview(e.target.checked)}
+                    style={{ accentColor: 'var(--accent-primary)' }}
+                  />
+                  <span>Est. Brokerage &amp; Regulatory Fees</span>
+                </label>
+                {(() => {
+                  const isIndianAsset = /\.(NS|BO|MCX)$/i.test(String(symbol || ''));
+                  const brokerageFee = isIndianAsset ? Math.min(20, totalCost * 0.0003) : Math.max(0.01, Math.min(4.95, numShares * 0.005));
+                  const statutoryTax = isIndianAsset ? totalCost * 0.001 : (orderType === 'SELL' ? totalCost * 0.0000278 : 0);
+                  const totalEstFees = includeFeesPreview ? (brokerageFee + statutoryTax) : 0;
+                  return (
+                    <span className="font-mono" style={{ color: includeFeesPreview ? 'var(--warning-amber)' : 'var(--text-muted)', fontWeight: 700 }}>
+                      {includeFeesPreview ? `+${currSym}${totalEstFees.toFixed(2)}` : `${currSym}0.00 (Waived)`}
+                    </span>
+                  );
+                })()}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
                   alignItems: 'baseline',
                   fontWeight: 800,
                   fontSize: '0.96rem',
@@ -1644,7 +1677,7 @@ export function TradeModal({
                   borderTop: '1px solid var(--border-subtle)'
                 }}
               >
-                <span style={{ color: 'var(--text-primary)' }}>Estimated Value:</span>
+                <span style={{ color: 'var(--text-primary)' }}>Estimated Value{includeFeesPreview ? ' (incl. est. fees)' : ''}:</span>
                 <span
                   className="font-mono"
                   style={{
@@ -1653,7 +1686,13 @@ export function TradeModal({
                     color: orderType === 'BUY' ? 'var(--bull-green)' : 'var(--accent-cyan)'
                   }}
                 >
-                  {currSym}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {(() => {
+                    const isIndianAsset = /\.(NS|BO|MCX)$/i.test(String(symbol || ''));
+                    const brokerageFee = isIndianAsset ? Math.min(20, totalCost * 0.0003) : Math.max(0.01, Math.min(4.95, numShares * 0.005));
+                    const statutoryTax = isIndianAsset ? totalCost * 0.001 : (orderType === 'SELL' ? totalCost * 0.0000278 : 0);
+                    const totalWithFees = totalCost + (includeFeesPreview ? (brokerageFee + statutoryTax) : 0);
+                    return `${currSym}${totalWithFees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                  })()}
                 </span>
               </div>
             </div>
