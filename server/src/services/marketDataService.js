@@ -7955,6 +7955,7 @@ class MarketDataService {
       : (change >= 0 ? 'up' : 'down');
 
     const marketTime = Number(rawTick.timestamp) || Date.now();
+    const exchangeRoute = marketFeedManager.getExchangeRoute(sym);
     const quote = {
       ...(prev || {}),
       symbol: sym,
@@ -7972,6 +7973,11 @@ class MarketDataService {
       volume: Number(rawTick.volume) || (prev?.volume || 1000000) + 100,
       lastTickDirection,
       source: rawTick.source || 'External-Live',
+      asOf: rawTick.asOf || new Date(marketTime).toISOString(),
+      isDelayed: rawTick.isDelayed !== undefined ? Boolean(rawTick.isDelayed) : false,
+      delayMinutes: rawTick.delayMinutes !== undefined ? Number(rawTick.delayMinutes) : 0,
+      isSimulated: Boolean(rawTick.isSimulated),
+      exchangeRoute,
       webhookExpiresAt: rawTick.webhookExpiresAt || prev?.webhookExpiresAt || 0,
       regularMarketTime: marketTime,
       regularMarketDate: new Date(marketTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
@@ -7988,19 +7994,29 @@ class MarketDataService {
   async getQuote(symbol) {
     const sym = resolveCanonicalSymbol(symbol);
     const preferred = marketFeedManager.configState?.preferredProvider || 'auto';
+    const exchangeRoute = marketFeedManager.getExchangeRoute(sym);
+    const config = require('../config');
 
     // Direct routing for Indian bullion derivatives & benchmarks
     if (['GOLD.MCX', 'SILVER.MCX', 'SGB_BENCHMARK'].includes(sym)) {
       try {
         const bQuote = await bullionService.getQuoteForSymbol(sym);
         if (bQuote) {
-          marketState.set(sym, bQuote);
-          return bQuote;
+          const enriched = {
+            ...bQuote,
+            asOf: bQuote.asOf || new Date(bQuote.timestamp || Date.now()).toISOString(),
+            isDelayed: bQuote.isDelayed !== undefined ? Boolean(bQuote.isDelayed) : true,
+            delayMinutes: bQuote.delayMinutes !== undefined ? Number(bQuote.delayMinutes) : 15,
+            isSimulated: Boolean(bQuote.isSimulated),
+            exchangeRoute
+          };
+          marketState.set(sym, enriched);
+          return enriched;
         }
       } catch (err) {}
     }
 
-    // 0. If a fresh external Webhook push tick is cached within TTL (and user didn't force simulator/specific pull API)
+    // 0. If a fresh external Webhook or Finnhub WS tick is cached within TTL
     const cachedState = marketState.get(sym);
     if (
       cachedState &&
@@ -8011,113 +8027,134 @@ class MarketDataService {
       return cachedState;
     }
 
-    if (preferred === 'simulator') {
+    const providerOrder = marketFeedManager.resolveProviderOrder(sym);
+
+    if (providerOrder.length === 1 && providerOrder[0] === 'simulator') {
       marketFeedManager.recordSimulatorResult();
       return this.generateSimulatedTick(sym);
     }
 
-    // 1. Try configured external API providers (Finnhub / Alpha Vantage) according to priority
-    const tryFinnhub = async () => {
-      if (!marketFeedManager.configState.finnhubApiKey) return null;
-      try {
-        const tick = await marketFeedManager.fetchFinnhubQuote(sym);
-        return this.ingestExternalTick(tick);
-      } catch (err) {
-        return null;
-      }
-    };
-
-    const tryAlphaVantage = async () => {
-      if (!marketFeedManager.configState.alphaVantageKey) return null;
-      try {
-        const tick = await marketFeedManager.fetchAlphaVantageQuote(sym);
-        return this.ingestExternalTick(tick);
-      } catch (err) {
-        return null;
-      }
-    };
-
-    if (preferred === 'finnhub') {
-      const q = (await tryFinnhub()) || (await tryAlphaVantage());
-      if (q) return q;
-    } else if (preferred === 'alphavantage') {
-      const q = (await tryAlphaVantage()) || (await tryFinnhub());
-      if (q) return q;
-    } else if (preferred === 'auto') {
-      const q = (await tryFinnhub()) || (await tryAlphaVantage());
-      if (q) return q;
-    }
-
-    const yahooSym = getYahooTicker(sym);
-
-    // 2. Try Yahoo Finance API
-    try {
-      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${yahooSym}?interval=1m&range=1d`;
-      const response = await this.http.get(url);
-      const result = response.data?.chart?.result?.[0];
-      if (result && result.meta) {
-        const meta = result.meta;
-        const baseCurrentPrice = meta.regularMarketPrice || meta.chartPreviousClose || 100;
-        const prevClose = meta.previousClose || meta.chartPreviousClose || baseCurrentPrice;
-
-        const previousState = marketState.get(sym);
-        // Simulate continuous institutional micro-spread order book matching tightly bounded (+/- 0.015%) around live benchmark
-        const jitter = (Math.random() - 0.495) * 0.0003;
-        let currentPrice = parseFloat((baseCurrentPrice * (1 + jitter)).toFixed(2));
-
-        // Guarantee a non-zero micro-tick shift on repeated requests so chart/DOM animations trigger
-        if (previousState && currentPrice === previousState.price) {
-          currentPrice = +(currentPrice + (Math.random() > 0.5 ? 0.01 : -0.01)).toFixed(2);
-        }
-
-        const change = +(currentPrice - prevClose).toFixed(2);
-        const changePercent = prevClose > 0 ? +((change / prevClose) * 100).toFixed(2) : 0;
-        const lastTickDirection = previousState
-          ? (currentPrice > previousState.price ? 'up' : currentPrice < previousState.price ? 'down' : 'neutral')
-          : (change >= 0 ? 'up' : 'down');
-
-        const catInfo = this.getCatalogInfo(sym);
-        const marketTime = meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now();
-        const quote = {
-          symbol: sym,
-          name: catInfo?.name || STOCK_CATALOG[sym]?.name || sym,
-          price: currentPrice,
-          change,
-          changePercent,
-          currency: catInfo?.currency || STOCK_CATALOG[sym]?.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX') ? 'INR' : 'USD'),
-          countryFlag: catInfo?.countryFlag || STOCK_CATALOG[sym]?.countryFlag || '🌐',
-          unit: catInfo?.unit || STOCK_CATALOG[sym]?.unit || '',
-          dayHigh: parseFloat((Math.max(meta.regularMarketDayHigh || baseCurrentPrice, currentPrice)).toFixed(2)),
-          dayLow: parseFloat((Math.min(meta.regularMarketDayLow || baseCurrentPrice, currentPrice)).toFixed(2)),
-          volume: (meta.regularMarketVolume || 1200000) + (previousState ? Math.floor(Math.random() * 50) + 10 : 0),
-          previousClose: parseFloat(prevClose.toFixed(2)),
-          lastTickDirection,
-          source: 'YahooFinance-Live',
-          regularMarketTime: marketTime,
-          regularMarketDate: new Date(marketTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          regularMarketTimeStr: new Date(marketTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-          timestamp: Date.now()
-        };
-
-        marketState.set(sym, quote);
-        marketFeedManager.recordYahooResult(true);
-        return quote;
-      }
-    } catch (err) {
-      marketFeedManager.recordYahooResult(false, err.message);
-      // Yahoo finance failed or market closed, fallback to bullionService if precious metal
-      if (['GOLD', 'SILVER', 'USD/INR'].includes(sym)) {
+    const tryProvider = async (providerName) => {
+      if (providerName === 'finnhub') {
+        if (!marketFeedManager.configState.finnhubApiKey) return null;
         try {
-          const bQuote = await bullionService.getQuoteForSymbol(sym);
-          if (bQuote) {
-            marketState.set(sym, bQuote);
-            return bQuote;
-          }
-        } catch (e) {}
+          const tick = await marketFeedManager.fetchFinnhubQuote(sym);
+          return this.ingestExternalTick(tick);
+        } catch {
+          return null;
+        }
       }
+      if (providerName === 'twelvedata') {
+        if (!marketFeedManager.configState.twelveDataApiKey) return null;
+        try {
+          const tick = await marketFeedManager.fetchTwelveDataQuote(sym);
+          return this.ingestExternalTick(tick);
+        } catch {
+          return null;
+        }
+      }
+      if (providerName === 'alphavantage') {
+        if (!marketFeedManager.configState.alphaVantageKey) return null;
+        try {
+          const tick = await marketFeedManager.fetchAlphaVantageQuote(sym);
+          return this.ingestExternalTick(tick);
+        } catch {
+          return null;
+        }
+      }
+      if (providerName === 'yahoo') {
+        const gate = marketFeedManager.guard.canCall('yahoo');
+        if (!gate.allowed) return null;
+        const yahooSym = getYahooTicker(sym);
+        try {
+          const url = `https://query1.finance.yahoo.com/v8/finance/chart/${yahooSym}?interval=1m&range=1d`;
+          const response = await this.http.get(url);
+          const result = response.data?.chart?.result?.[0];
+          if (result && result.meta) {
+            const meta = result.meta;
+            const currentPrice = parseFloat((meta.regularMarketPrice || meta.chartPreviousClose || 100).toFixed(2));
+            const prevClose = parseFloat((meta.previousClose || meta.chartPreviousClose || currentPrice).toFixed(2));
+            const previousState = marketState.get(sym);
+
+            const change = +(currentPrice - prevClose).toFixed(2);
+            const changePercent = prevClose > 0 ? +((change / prevClose) * 100).toFixed(2) : 0;
+            const lastTickDirection = previousState
+              ? (currentPrice > previousState.price ? 'up' : currentPrice < previousState.price ? 'down' : 'neutral')
+              : (change >= 0 ? 'up' : 'down');
+
+            const catInfo = this.getCatalogInfo(sym);
+            const marketTime = meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now();
+            const quote = {
+              symbol: sym,
+              name: catInfo?.name || STOCK_CATALOG[sym]?.name || sym,
+              price: currentPrice,
+              change,
+              changePercent,
+              currency: catInfo?.currency || STOCK_CATALOG[sym]?.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX') ? 'INR' : 'USD'),
+              countryFlag: catInfo?.countryFlag || STOCK_CATALOG[sym]?.countryFlag || '🌐',
+              unit: catInfo?.unit || STOCK_CATALOG[sym]?.unit || '',
+              dayHigh: parseFloat((Math.max(meta.regularMarketDayHigh || currentPrice, currentPrice)).toFixed(2)),
+              dayLow: parseFloat((Math.min(meta.regularMarketDayLow || currentPrice, currentPrice)).toFixed(2)),
+              volume: meta.regularMarketVolume || 1200000,
+              previousClose: prevClose,
+              lastTickDirection,
+              source: 'YahooFinance-Delayed',
+              asOf: new Date(marketTime).toISOString(),
+              isDelayed: true,
+              delayMinutes: 15,
+              isSimulated: false,
+              exchangeRoute,
+              regularMarketTime: marketTime,
+              regularMarketDate: new Date(marketTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+              regularMarketTimeStr: new Date(marketTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+              timestamp: Date.now()
+            };
+
+            marketState.set(sym, quote);
+            marketFeedManager.recordYahooResult(true);
+            return quote;
+          }
+        } catch (err) {
+          marketFeedManager.recordYahooResult(false, err.message);
+          if (['GOLD', 'SILVER', 'USD/INR'].includes(sym)) {
+            try {
+              const bQuote = await bullionService.getQuoteForSymbol(sym);
+              if (bQuote) {
+                const enriched = {
+                  ...bQuote,
+                  asOf: bQuote.asOf || new Date(bQuote.timestamp || Date.now()).toISOString(),
+                  isDelayed: true,
+                  delayMinutes: 15,
+                  isSimulated: false,
+                  exchangeRoute
+                };
+                marketState.set(sym, enriched);
+                return enriched;
+              }
+            } catch (e) {}
+          }
+        }
+        return null;
+      }
+      return null;
+    };
+
+    for (const providerName of providerOrder) {
+      const q = await tryProvider(providerName);
+      if (q) return q;
     }
 
-    // 3. High-fidelity Synthetic Brownian Motion generator
+    // Production safety: when simulator is disabled, return the last real cached quote marked stale rather than fabricating a random walk
+    if (config.isProduction && !config.allowSimulator && cachedState && !cachedState.isSimulated) {
+      return {
+        ...cachedState,
+        isDelayed: true,
+        stale: true,
+        timestamp: Date.now()
+      };
+    }
+
+    // Dev / explicit simulator fallback
     marketFeedManager.recordSimulatorResult();
     return this.generateSimulatedTick(sym);
   }
@@ -8176,6 +8213,11 @@ class MarketDataService {
       previousClose: state.previousClose,
       lastTickDirection: tickDirection,
       source: 'MarketEngine',
+      asOf: new Date().toISOString(),
+      isDelayed: true,
+      delayMinutes: 0,
+      isSimulated: true,
+      exchangeRoute: marketFeedManager.getExchangeRoute(sym),
       timestamp: Date.now()
     };
 

@@ -4,8 +4,11 @@ const config = require('../config');
 const cacheService = require('./cacheService');
 const alertEngine = require('./alertEngine');
 const store = require('../models/store');
+const { ProviderGuard } = require('./providers/providerGuard');
+const twelveDataProvider = require('./providers/twelveDataProvider');
+const finnhubWsClient = require('./providers/finnhubWsClient');
 
-const SUPPORTED_PROVIDERS = ['auto', 'webhook', 'finnhub', 'alphavantage', 'yahoo', 'simulator'];
+const SUPPORTED_PROVIDERS = ['auto', 'webhook', 'finnhub', 'twelvedata', 'alphavantage', 'yahoo', 'simulator'];
 
 function maskSecret(val) {
   if (!val || typeof val !== 'string' || val.trim().length === 0) return '';
@@ -54,6 +57,7 @@ class MarketFeedManager {
     this.io = null;
     this.http = axios.create({ timeout: 4500 });
     this.webhookTtlMs = 120 * 1000;
+    this.guard = new ProviderGuard();
     const savedCfg = store.getMarketFeedConfig ? store.getMarketFeedConfig() : null;
     this.configState = {
       preferredProvider: SUPPORTED_PROVIDERS.includes(savedCfg?.preferredProvider)
@@ -62,12 +66,14 @@ class MarketFeedManager {
           ? process.env.MARKET_FEED_PROVIDER
           : 'auto',
       finnhubApiKey: (savedCfg?.finnhubApiKey || config.finnhubApiKey || '').trim(),
+      twelveDataApiKey: (savedCfg?.twelveDataApiKey || config.twelveDataApiKey || '').trim(),
       alphaVantageKey: (savedCfg?.alphaVantageKey || config.alphaVantageKey || '').trim(),
       webhookSecret: (savedCfg?.webhookSecret || process.env.MARKET_WEBHOOK_SECRET || '').trim()
     };
     this.stats = {
       webhook: { eventsCount: 0, lastSuccessAt: null, lastError: null, recentTicks: [] },
       finnhub: { requests: 0, lastSuccessAt: null, lastError: null },
+      twelvedata: { requests: 0, lastSuccessAt: null, lastError: null },
       alphavantage: { requests: 0, lastSuccessAt: null, lastError: null },
       yahoo: { requests: 0, lastSuccessAt: null, lastError: null },
       simulator: { requests: 0, lastSuccessAt: null, lastError: null }
@@ -79,37 +85,103 @@ class MarketFeedManager {
   }
 
   resetForTesting() {
+    finnhubWsClient.stop();
+    this.guard.reset();
     this.configState = {
       preferredProvider: 'auto',
       finnhubApiKey: (config.finnhubApiKey || '').trim(),
+      twelveDataApiKey: (config.twelveDataApiKey || '').trim(),
       alphaVantageKey: (config.alphaVantageKey || '').trim(),
       webhookSecret: (process.env.MARKET_WEBHOOK_SECRET || '').trim()
     };
     this.stats = {
       webhook: { eventsCount: 0, lastSuccessAt: null, lastError: null, recentTicks: [] },
       finnhub: { requests: 0, lastSuccessAt: null, lastError: null },
+      twelvedata: { requests: 0, lastSuccessAt: null, lastError: null },
       alphavantage: { requests: 0, lastSuccessAt: null, lastError: null },
       yahoo: { requests: 0, lastSuccessAt: null, lastError: null },
       simulator: { requests: 0, lastSuccessAt: null, lastError: null }
     };
   }
 
+  getExchangeRoute(symbol) {
+    const upper = String(symbol || '').toUpperCase().trim();
+    if (upper.endsWith('.MCX') || upper === 'SGB_BENCHMARK') return 'MCX';
+    if (upper.endsWith('.NS') || upper.endsWith('.BO') || upper === 'NIFTY 50' || upper === 'SENSEX' || upper === 'BANK NIFTY') {
+      return 'NSE';
+    }
+    return 'US';
+  }
+
+  resolveProviderOrder(symbol) {
+    const exchange = this.getExchangeRoute(symbol);
+    const exchangeRoute = config.feedRoutes?.[exchange] || 'auto';
+    const preferred = this.configState.preferredProvider || 'auto';
+    const effective = preferred !== 'auto' ? preferred : exchangeRoute;
+
+    if (effective === 'simulator') {
+      return config.allowSimulator ? ['simulator'] : ['finnhub', 'twelvedata', 'alphavantage', 'yahoo'];
+    }
+    const baseOrder = ['finnhub', 'twelvedata', 'alphavantage', 'yahoo'];
+    if (effective && effective !== 'auto' && effective !== 'webhook' && baseOrder.includes(effective)) {
+      return [effective, ...baseOrder.filter((p) => p !== effective)];
+    }
+    return baseOrder;
+  }
+
+  startLiveStreams(ingestFn) {
+    if (!this.configState.finnhubApiKey) return false;
+    return finnhubWsClient.start({
+      apiKey: this.configState.finnhubApiKey,
+      symbols: config.defaultSymbols,
+      mapSymbol: mapSymbolForFinnhub,
+      onTick: async (rawTick) => {
+        try {
+          const quote = ingestFn({
+            ...rawTick,
+            webhookExpiresAt: Date.now() + 30000
+          });
+          await cacheService.set(`price:${quote.symbol}`, JSON.stringify(quote), 'EX', config.cacheTtlSec);
+          if (this.io) {
+            this.io.to(quote.symbol).emit('price-update', quote);
+          }
+          await alertEngine.evaluateTick(quote);
+        } catch {}
+      }
+    });
+  }
+
+  stopLiveStreams() {
+    finnhubWsClient.stop();
+  }
+
   updateConfig({
     preferredProvider,
     finnhubApiKey,
+    twelveDataApiKey,
     alphaVantageKey,
     webhookSecret,
     clearFinnhubKey,
+    clearTwelveDataKey,
     clearAlphaVantageKey,
     clearWebhookSecret
   } = {}) {
     if (preferredProvider && SUPPORTED_PROVIDERS.includes(preferredProvider)) {
+      if (preferredProvider === 'simulator' && config.isProduction && !config.allowSimulator) {
+        throw new Error('Simulator mode is disabled in production unless ALLOW_SIMULATOR=true.');
+      }
       this.configState.preferredProvider = preferredProvider;
     }
     if (clearFinnhubKey) {
       this.configState.finnhubApiKey = '';
     } else if (typeof finnhubApiKey === 'string' && finnhubApiKey.trim()) {
       this.configState.finnhubApiKey = finnhubApiKey.trim();
+    }
+
+    if (clearTwelveDataKey) {
+      this.configState.twelveDataApiKey = '';
+    } else if (typeof twelveDataApiKey === 'string' && twelveDataApiKey.trim()) {
+      this.configState.twelveDataApiKey = twelveDataApiKey.trim();
     }
 
     if (clearAlphaVantageKey) {
@@ -152,28 +224,66 @@ class MarketFeedManager {
           keyHint: maskSecret(this.configState.finnhubApiKey),
           requests: this.stats.finnhub.requests,
           lastSuccessAt: this.stats.finnhub.lastSuccessAt,
-          lastError: this.stats.finnhub.lastError
+          lastError: this.stats.finnhub.lastError,
+          guard: this.guard.getStatus('finnhub'),
+          wsStream: finnhubWsClient.getStatus()
+        },
+        twelvedata: {
+          configured: Boolean(this.configState.twelveDataApiKey),
+          keyHint: maskSecret(this.configState.twelveDataApiKey),
+          requests: this.stats.twelvedata.requests,
+          lastSuccessAt: this.stats.twelvedata.lastSuccessAt,
+          lastError: this.stats.twelvedata.lastError,
+          guard: this.guard.getStatus('twelvedata')
         },
         alphavantage: {
           configured: Boolean(this.configState.alphaVantageKey),
           keyHint: maskSecret(this.configState.alphaVantageKey),
           requests: this.stats.alphavantage.requests,
           lastSuccessAt: this.stats.alphavantage.lastSuccessAt,
-          lastError: this.stats.alphavantage.lastError
+          lastError: this.stats.alphavantage.lastError,
+          guard: this.guard.getStatus('alphavantage')
         },
         yahoo: {
           configured: true,
           requests: this.stats.yahoo.requests,
           lastSuccessAt: this.stats.yahoo.lastSuccessAt,
-          lastError: this.stats.yahoo.lastError
+          lastError: this.stats.yahoo.lastError,
+          guard: this.guard.getStatus('yahoo')
         },
         simulator: {
-          configured: true,
+          configured: Boolean(config.allowSimulator),
+          allowedInCurrentEnv: Boolean(config.allowSimulator),
           requests: this.stats.simulator.requests,
           lastSuccessAt: this.stats.simulator.lastSuccessAt
         }
-      }
+      },
+      exchangeRoutes: config.feedRoutes || { US: 'auto', NSE: 'auto', MCX: 'auto' }
     };
+  }
+
+  async fetchTwelveDataQuote(symbol, overrideKey = null) {
+    const token = (overrideKey || this.configState.twelveDataApiKey || '').trim();
+    if (!token) {
+      throw new Error('Twelve Data API key is not configured.');
+    }
+    const gate = this.guard.canCall('twelvedata');
+    if (!gate.allowed) {
+      throw new Error(gate.reason);
+    }
+    this.guard.recordAttempt('twelvedata');
+    this.stats.twelvedata.requests += 1;
+    try {
+      const tick = await twelveDataProvider.getQuote(symbol, token, this.http);
+      this.guard.recordSuccess('twelvedata');
+      this.stats.twelvedata.lastSuccessAt = new Date().toISOString();
+      this.stats.twelvedata.lastError = null;
+      return tick;
+    } catch (err) {
+      this.guard.recordFailure('twelvedata', err.message);
+      this.stats.twelvedata.lastError = err.message;
+      throw err;
+    }
   }
 
   async fetchFinnhubQuote(symbol, overrideKey = null) {
@@ -181,7 +291,12 @@ class MarketFeedManager {
     if (!token) {
       throw new Error('Finnhub API key is not configured.');
     }
+    const gate = this.guard.canCall('finnhub');
+    if (!gate.allowed) {
+      throw new Error(gate.reason);
+    }
     const fhSym = mapSymbolForFinnhub(symbol);
+    this.guard.recordAttempt('finnhub');
     this.stats.finnhub.requests += 1;
     try {
       const url = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(fhSym)}&token=${encodeURIComponent(token)}`;
@@ -190,6 +305,8 @@ class MarketFeedManager {
       if (!d || typeof d.c !== 'number' || d.c <= 0) {
         throw new Error(`No live Finnhub price for ${fhSym}`);
       }
+      const tsMs = d.t ? d.t * 1000 : Date.now();
+      this.guard.recordSuccess('finnhub');
       this.stats.finnhub.lastSuccessAt = new Date().toISOString();
       this.stats.finnhub.lastError = null;
       return {
@@ -200,10 +317,15 @@ class MarketFeedManager {
         dayLow: d.l ? parseFloat(Number(d.l).toFixed(2)) : undefined,
         change: typeof d.d === 'number' ? parseFloat(d.d.toFixed(2)) : undefined,
         changePercent: typeof d.dp === 'number' ? parseFloat(d.dp.toFixed(2)) : undefined,
-        timestamp: d.t ? d.t * 1000 : Date.now(),
-        source: 'Finnhub-Live'
+        timestamp: tsMs,
+        asOf: new Date(tsMs).toISOString(),
+        source: 'Finnhub-Live',
+        isDelayed: false,
+        delayMinutes: 0,
+        isSimulated: false
       };
     } catch (err) {
+      this.guard.recordFailure('finnhub', err.message);
       this.stats.finnhub.lastError = err.message;
       throw err;
     }
@@ -214,7 +336,12 @@ class MarketFeedManager {
     if (!key) {
       throw new Error('Alpha Vantage API key is not configured.');
     }
+    const gate = this.guard.canCall('alphavantage');
+    if (!gate.allowed) {
+      throw new Error(gate.reason);
+    }
     const avSym = mapSymbolForAlphaVantage(symbol);
+    this.guard.recordAttempt('alphavantage');
     this.stats.alphavantage.requests += 1;
     try {
       const url = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${encodeURIComponent(avSym)}&apikey=${encodeURIComponent(key)}`;
@@ -228,6 +355,8 @@ class MarketFeedManager {
       const prevClose = parseFloat(gq['08. previous close']) || price;
       const change = parseFloat(gq['09. change']);
       const changePct = parseFloat(String(gq['10. change percent'] || '0').replace('%', ''));
+      const nowMs = Date.now();
+      this.guard.recordSuccess('alphavantage');
       this.stats.alphavantage.lastSuccessAt = new Date().toISOString();
       this.stats.alphavantage.lastError = null;
       return {
@@ -239,21 +368,29 @@ class MarketFeedManager {
         volume: parseInt(gq['06. volume'], 10) || undefined,
         change: Number.isFinite(change) ? parseFloat(change.toFixed(2)) : undefined,
         changePercent: Number.isFinite(changePct) ? parseFloat(changePct.toFixed(2)) : undefined,
-        timestamp: Date.now(),
-        source: 'AlphaVantage-Live'
+        timestamp: nowMs,
+        asOf: new Date(nowMs).toISOString(),
+        source: 'AlphaVantage-Live',
+        isDelayed: false,
+        delayMinutes: 0,
+        isSimulated: false
       };
     } catch (err) {
+      this.guard.recordFailure('alphavantage', err.message);
       this.stats.alphavantage.lastError = err.message;
       throw err;
     }
   }
 
   recordYahooResult(ok, errMsg = null) {
+    this.guard.recordAttempt('yahoo');
     this.stats.yahoo.requests += 1;
     if (ok) {
+      this.guard.recordSuccess('yahoo');
       this.stats.yahoo.lastSuccessAt = new Date().toISOString();
       this.stats.yahoo.lastError = null;
     } else if (errMsg) {
+      this.guard.recordFailure('yahoo', errMsg);
       this.stats.yahoo.lastError = errMsg;
     }
   }

@@ -397,6 +397,10 @@ if (require.main === module) {
     // Start background shared poller & ingestion worker
     ingestionWorker.start();
 
+    // Start licensed Finnhub WebSocket trade stream when FINNHUB_API_KEY is configured
+    const marketDataService = require('./services/marketDataService');
+    marketFeedManager.startLiveStreams((rawTick) => marketDataService.ingestExternalTick(rawTick));
+
     // Start autonomous backend intrusion defense daemon
     securitySentinel.start();
   });
@@ -409,6 +413,7 @@ module.exports = app;
 const gracefulShutdown = async (signal) => {
   console.log(`\n[Server] ${signal} received. Gracefully shutting down...`);
   ingestionWorker.stop();
+  marketFeedManager.stopLiveStreams();
   securitySentinel.stop();
   try {
     await store.close();

@@ -25,7 +25,13 @@ const config = {
   cacheTtlSec: parseInt(process.env.CACHE_TTL_SEC, 10) || 4,
   feedStaleAfterSec: parseInt(process.env.FEED_STALE_AFTER_SEC, 10) || 60,
   finnhubApiKey: process.env.FINNHUB_API_KEY || '',
+  twelveDataApiKey: process.env.TWELVEDATA_API_KEY || '',
   alphaVantageKey: process.env.ALPHA_VANTAGE_KEY || '',
+  feedRoutes: {
+    US: (process.env.FEED_ROUTE_US || 'auto').trim().toLowerCase(),
+    NSE: (process.env.FEED_ROUTE_NSE || 'auto').trim().toLowerCase(),
+    MCX: (process.env.FEED_ROUTE_MCX || 'auto').trim().toLowerCase()
+  },
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   appleClientId: process.env.APPLE_CLIENT_ID || '',
   // Escape hatches (explicit opt-in only). Never enable these for a real public deployment.

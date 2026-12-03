@@ -47,6 +47,25 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.ok(body.checks?.store && body.checks?.cache && body.checks?.realtime && body.checks?.marketData);
   });
 
+  it('attaches provenance fields to quotes and exposes twelvedata + exchange routes in feed status', async () => {
+    const qRes = await fetch(`${baseUrl}/api/stocks/quote/AAPL`);
+    assert.equal(qRes.status, 200);
+    const qBody = await qRes.json();
+    const quote = qBody.quote || qBody.data || qBody;
+    assert.ok(typeof quote.source === 'string' && quote.source.length > 0);
+    assert.ok(typeof quote.asOf === 'string' && quote.asOf.length > 0);
+    assert.equal(typeof quote.isDelayed, 'boolean');
+    assert.equal(typeof quote.isSimulated, 'boolean');
+    assert.equal(quote.exchangeRoute, 'US');
+
+    const statusRes = await fetch(`${baseUrl}/api/market-feed/status`);
+    assert.equal(statusRes.status, 200);
+    const statusBody = await statusRes.json();
+    assert.ok(statusBody.data?.providers?.twelvedata, 'twelvedata provider status must exist');
+    assert.ok(statusBody.data?.providers?.finnhub?.guard, 'finnhub provider guard status must exist');
+    assert.ok(statusBody.data?.exchangeRoutes?.US && statusBody.data?.exchangeRoutes?.NSE);
+  });
+
   it('returns 300+ companies in /api/stocks/all-markets', async () => {
     const res = await fetch(`${baseUrl}/api/stocks/all-markets?region=all&tier=all&sector=all&sortBy=marketCap&order=desc&search=`);
     assert.equal(res.status, 200);

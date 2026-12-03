@@ -35,6 +35,8 @@ router.post('/test-provider', requireAuth, async (req, res) => {
     let rawTick = null;
     if (provider === 'finnhub') {
       rawTick = await marketFeedManager.fetchFinnhubQuote(symbol, apiKey || null);
+    } else if (provider === 'twelvedata') {
+      rawTick = await marketFeedManager.fetchTwelveDataQuote(symbol, apiKey || null);
     } else if (provider === 'alphavantage') {
       rawTick = await marketFeedManager.fetchAlphaVantageQuote(symbol, apiKey || null);
     } else if (provider === 'yahoo') {
