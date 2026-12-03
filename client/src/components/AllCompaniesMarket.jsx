@@ -202,7 +202,7 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
         {/* Header */}
         <div className="comparison-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
-            <div style={{ width: '38px', height: '38px', borderRadius: '8px', background: 'rgba(37, 99, 235, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60a5fa', flexShrink: 0 }}>
+            <div style={{ width: '38px', height: '38px', borderRadius: '8px', background: 'rgba(var(--accent-rgb), 0.15)', border: '1px solid rgba(var(--accent-rgb), 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60a5fa', flexShrink: 0 }}>
               <Scale size={20} />
             </div>
             <div style={{ minWidth: 0 }}>
@@ -344,7 +344,7 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                     <span>52W High: {currSym}{c.high52}</span>
                   </div>
                   <div style={{ width: '100%', height: '5px', background: 'var(--bg-track)', borderRadius: '3px', position: 'relative' }}>
-                    <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${posPercent}%`, background: 'linear-gradient(90deg, #2563eb, #0ecb81)', borderRadius: '3px' }} />
+                    <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${posPercent}%`, background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))', borderRadius: '3px' }} />
                   </div>
                 </div>
 
@@ -369,7 +369,7 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                   <button
                     type="button"
                     className="btn btn-primary"
-                    style={{ flex: 1, padding: '0.4rem', fontSize: '0.75rem', justifyContent: 'center', background: '#2563eb', border: '1px solid #3b82f6', color: '#ffffff' }}
+                    style={{ flex: 1, padding: '0.4rem', fontSize: '0.75rem', justifyContent: 'center', background: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', color: '#ffffff' }}
                     onClick={() => {
                       onClose();
                       onOpenTradeModal(c.symbol);
@@ -437,7 +437,7 @@ const MarketTableRow = React.memo(
             checked={isCompared}
             onChange={() => onToggleCompare(c.symbol)}
             title="Select to compare (max 4 assets)"
-            style={{ cursor: 'pointer', accentColor: '#3b82f6', width: '15px', height: '15px' }}
+            style={{ cursor: 'pointer', accentColor: 'var(--accent-primary)', width: '15px', height: '15px' }}
           />
         </td>
 
@@ -589,7 +589,7 @@ const MarketTableRow = React.memo(
                       top: 0,
                       bottom: 0,
                       width: `${posPercent}%`,
-                      background: 'linear-gradient(90deg, #2563eb, #0ecb81)',
+                      background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))',
                       borderRadius: '3px'
                     }}
                   />
@@ -612,7 +612,7 @@ const MarketTableRow = React.memo(
                       top: 0,
                       bottom: 0,
                       width: `${dayPosPercent}%`,
-                      background: 'linear-gradient(90deg, #3b82f6, #0ecb81)',
+                      background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))',
                       borderRadius: '2px'
                     }}
                   />
@@ -839,7 +839,7 @@ const MarketTableRow = React.memo(
             </button>
             <button
               className="btn btn-primary"
-              style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem', background: '#2563eb', border: '1px solid #3b82f6', color: '#ffffff' }}
+              style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem', background: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', color: '#ffffff' }}
               title="Execute Paper Trade"
               onClick={() => onOpenTradeModal(c.symbol)}
             >
@@ -990,7 +990,7 @@ const MarketInvestorCard = React.memo(
                   name={`compare_card_${c.symbol}`}
                   checked={isCompared}
                   onChange={() => onToggleCompare(c.symbol)}
-                  style={{ cursor: 'pointer', accentColor: '#3b82f6' }}
+                  style={{ cursor: 'pointer', accentColor: 'var(--accent-primary)' }}
                 />
                 <span>Compare</span>
               </label>
@@ -1103,7 +1103,7 @@ const MarketInvestorCard = React.memo(
                     top: 0,
                     bottom: 0,
                     width: `${dayPosPercent}%`,
-                    background: 'linear-gradient(90deg, #3b82f6, #0ecb81)',
+                    background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))',
                     borderRadius: '2px'
                   }}
                 />
@@ -1123,7 +1123,7 @@ const MarketInvestorCard = React.memo(
                     top: 0,
                     bottom: 0,
                     width: `${posPercent}%`,
-                      background: 'linear-gradient(90deg, #2563eb, #0ecb81)',
+                      background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))',
                     borderRadius: '2px'
                   }}
                 />
@@ -2406,7 +2406,7 @@ function QuantMatrixView({ companies = [], onSelectSymbol, onToggleCompare, comp
                     checked={Boolean(isComp)}
                     onChange={() => onToggleCompare && onToggleCompare(item.symbol)}
                     title="Compare asset"
-                    style={{ cursor: 'pointer', accentColor: '#3b82f6' }}
+                    style={{ cursor: 'pointer', accentColor: 'var(--accent-primary)' }}
                   />
                 </div>
               </div>
