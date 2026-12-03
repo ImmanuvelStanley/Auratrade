@@ -733,8 +733,6 @@ export function App() {
         onSelectSymbol={handleSelectSymbolAndGoDashboard}
         onGoHome={handleGoHome}
         onNavigateTab={setActiveTab}
-        activeSymbol={activeSymbol}
-        onOpenShortcuts={() => setIsShortcutsOpen(true)}
       />
 
       {/* Institutional Shell Body: Fixed Auto-Expanding Hover Sidebar + Full-Width Workspace Column */}
