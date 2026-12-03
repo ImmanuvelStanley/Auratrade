@@ -953,14 +953,14 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
             </div>
 
             {/* Analyst Pill Breakdown */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.72rem', fontWeight: 700 }}>
-              <span style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.72rem', fontWeight: 700, flexWrap: 'wrap' }}>
+              <span style={{ background: 'rgba(16, 185, 129, 0.14)', color: 'var(--text-bull)', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.32)' }}>
                 {ws.buyAnalysts} BUY ({buyPct}%)
               </span>
-              <span style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+              <span style={{ background: 'rgba(245, 158, 11, 0.14)', color: 'var(--text-amber)', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(245, 158, 11, 0.32)' }}>
                 {ws.holdAnalysts} HOLD ({holdPct}%)
               </span>
-              <span style={{ background: 'rgba(244, 63, 94, 0.15)', color: '#f87171', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(244, 63, 94, 0.3)' }}>
+              <span style={{ background: 'rgba(244, 63, 94, 0.14)', color: 'var(--text-bear)', padding: '2px 7px', borderRadius: '4px', border: '1px solid rgba(244, 63, 94, 0.32)' }}>
                 {ws.sellAnalysts} SELL ({sellPct}%)
               </span>
             </div>
@@ -974,41 +974,54 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
           </div>
 
           {/* Target Spectrum Comparison */}
-          <div className="prediction-target-spectrum font-mono">
-            <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '0.66rem', color: '#94a3b8' }}>Wall St Low Target</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f87171' }}>
-                {predCurr}{ws.lowTarget.toFixed(2)}
-              </div>
-            </div>
+          {(() => {
+            const spotBase = Number(prediction.currentPrice) || 0;
+            const lowDelta = spotBase > 0 ? ((ws.lowTarget - spotBase) / spotBase) * 100 : null;
+            const highDelta = spotBase > 0 ? ((ws.highTarget - spotBase) / spotBase) * 100 : null;
+            return (
+              <div className="prediction-target-spectrum font-mono">
+                <div className="prediction-target-tile">
+                  <div className="prediction-target-tile-label">Wall St Low Target</div>
+                  <div className="prediction-target-tile-value" style={{ color: 'var(--text-bear)' }}>
+                    {predCurr}{ws.lowTarget.toFixed(2)}
+                  </div>
+                  <div className="prediction-target-tile-meta" style={{ color: lowDelta !== null && lowDelta >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
+                    {lowDelta !== null ? `${lowDelta >= 0 ? '+' : ''}${lowDelta.toFixed(1)}% vs Spot` : 'Bear Floor'}
+                  </div>
+                </div>
 
-            <div style={{ textAlign: 'center', padding: '0.35rem 0.85rem', background: 'rgba(6, 182, 212, 0.14)', borderRadius: '6px', border: '1px solid rgba(6, 182, 212, 0.4)' }}>
-              <div style={{ fontSize: '0.66rem', color: 'var(--accent-cyan)', fontWeight: 800 }}>AuraTrade 30D Target</div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#38bdf8' }}>
-                {predCurr}{prediction.target30D.toFixed(2)}
-              </div>
-              <div style={{ fontSize: '0.68rem', color: '#34d399', fontWeight: 700 }}>
-                {prediction.target30DUpside >= 0 ? '+' : ''}{prediction.target30DUpside}% Expected
-              </div>
-            </div>
+                <div className="prediction-target-tile is-featured">
+                  <div className="prediction-target-tile-label">AuraTrade 30D Target</div>
+                  <div className="prediction-target-tile-value" style={{ color: 'var(--text-cyan)' }}>
+                    {predCurr}{prediction.target30D.toFixed(2)}
+                  </div>
+                  <div className="prediction-target-tile-meta" style={{ color: prediction.target30DUpside >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
+                    {prediction.target30DUpside >= 0 ? '+' : ''}{prediction.target30DUpside}% Expected
+                  </div>
+                </div>
 
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '0.66rem', color: '#94a3b8' }}>Wall St 12M Mean</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {predCurr}{ws.averageTarget.toFixed(2)}
-              </div>
-              <div style={{ fontSize: '0.68rem', color: ws.upsidePercent >= 0 ? '#34d399' : '#f87171' }}>
-                +{ws.upsidePercent}% 12M Return
-              </div>
-            </div>
+                <div className="prediction-target-tile">
+                  <div className="prediction-target-tile-label">Wall St 12M Mean</div>
+                  <div className="prediction-target-tile-value" style={{ color: 'var(--text-primary)' }}>
+                    {predCurr}{ws.averageTarget.toFixed(2)}
+                  </div>
+                  <div className="prediction-target-tile-meta" style={{ color: ws.upsidePercent >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
+                    {ws.upsidePercent >= 0 ? '+' : ''}{ws.upsidePercent}% 12M Return
+                  </div>
+                </div>
 
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.66rem', color: '#94a3b8' }}>Wall St High Target</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#34d399' }}>
-                {predCurr}{ws.highTarget.toFixed(2)}
+                <div className="prediction-target-tile">
+                  <div className="prediction-target-tile-label">Wall St High Target</div>
+                  <div className="prediction-target-tile-value" style={{ color: 'var(--text-bull)' }}>
+                    {predCurr}{ws.highTarget.toFixed(2)}
+                  </div>
+                  <div className="prediction-target-tile-meta" style={{ color: highDelta !== null && highDelta >= 0 ? 'var(--text-bull)' : 'var(--text-bear)' }}>
+                    {highDelta !== null ? `${highDelta >= 0 ? '+' : ''}${highDelta.toFixed(1)}% vs Spot` : 'Bull Ceiling'}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.65rem', lineHeight: 1.5 }}>
             * Wall Street price targets are often revised on a 3-to-6-month lag. AuraTrade Pro continuously recalculates short-term dynamic Monte Carlo corridors to provide actionable trade horizons without relying on delayed analyst revisions.
@@ -1018,7 +1031,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
         {/* SECTION 3: INSTITUTIONAL VALUATION MULTIPLES */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
-            <BarChart2 size={17} style={{ color: 'var(--accent-cyan)' }} />
+            <BarChart2 size={17} style={{ color: 'var(--text-cyan)' }} />
             <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-primary)' }}>
               Institutional Valuation Multiples & Fundamental Risk Telemetry
             </span>
@@ -1026,53 +1039,53 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
             <div className="prediction-multiple-item">
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>P/E (Trailing / Forward)</div>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>P/E (Trailing / Forward)</div>
               <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
                 {prediction.trailingPe}x / {prediction.forwardPe}x
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Earnings Multiplier</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Earnings Multiplier</div>
             </div>
 
             <div className="prediction-multiple-item">
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>PEG Ratio (Growth-Adjusted)</div>
-              <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: prediction.pegRatio < 1.5 ? '#34d399' : '#f59e0b', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>PEG Ratio (Growth-Adjusted)</div>
+              <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: prediction.pegRatio < 1.5 ? 'var(--text-bull)' : 'var(--text-amber)', marginTop: '2px' }}>
                 {prediction.pegRatio}x
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#64748b' }}>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
                 {prediction.pegRatio < 1.5 ? 'Attractive Growth Value' : 'Premium Growth Ratio'}
               </div>
             </div>
 
             <div className="prediction-multiple-item">
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Enterprise Value / EBITDA</div>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Enterprise Value / EBITDA</div>
               <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
                 {prediction.evToEbitda}x
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Operational Valuation</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Operational Valuation</div>
             </div>
 
             <div className="prediction-multiple-item">
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Price-to-Book (P/B)</div>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Price-to-Book (P/B)</div>
               <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
                 {prediction.priceToBook}x
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Net Tangible Assets</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Net Tangible Assets</div>
             </div>
 
             <div className="prediction-multiple-item">
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Systematic Beta (Market Risk)</div>
-              <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Systematic Beta (Market Risk)</div>
+              <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-cyan)', marginTop: '2px' }}>
                 {prediction.beta}
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Relative to S&P 500</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Relative to S&P 500</div>
             </div>
 
             <div className="prediction-multiple-item">
-              <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Institutional Ownership</div>
-              <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--bull-green)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Institutional Ownership</div>
+              <div className="font-mono" style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-bull)', marginTop: '2px' }}>
                 {audit.institutionalOwnership}
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Tier-1 Fund Conviction</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Tier-1 Fund Conviction</div>
             </div>
           </div>
         </div>
