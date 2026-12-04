@@ -49,10 +49,14 @@ function AppleSvg() {
 }
 
 export function AuthModal({ onClose, closable = true, initialResetData = null }) {
-  const { login, register, forgotPassword, resetPassword, loginWithOAuthToken } = useAuth();
+  const { login, register, sendOtp, verifyOtp, forgotPassword, resetPassword, loginWithOAuthToken } = useAuth();
 
   // Mode: 'signin' | 'register' | 'forgot'
   const [mode, setMode] = useState('signin');
+  const [signInMethod, setSignInMethod] = useState('password'); // 'password' | 'otp'
+  const [signInOtpSent, setSignInOtpSent] = useState(false);
+  const [signInOtpCode, setSignInOtpCode] = useState('');
+  const [signInOtpToken, setSignInOtpToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState(null); // 'google' | 'apple' | null
   const [error, setError] = useState('');
@@ -106,28 +110,70 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
     }
   }, [initialResetData]);
 
-  // Listen for OAuth completion from official popup window
+  // Listen for OAuth completion from popup window (postMessage + BroadcastChannel + storage bridge)
   useEffect(() => {
-    const handleOAuthMessage = (event) => {
-      const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-      const allowedOrigins = new Set([window.location.origin]);
-      if (apiBase) {
-        try { allowedOrigins.add(new URL(apiBase).origin); } catch {}
-      }
-      if (!allowedOrigins.has(event.origin)) return;
-      if (event.data && event.data.type === 'AURATRADE_OAUTH_SUCCESS') {
-        const { user, token, vaultToken, provider } = event.data;
-        if (user && token) {
-          loginWithOAuthToken(user, token, vaultToken);
-          setSuccessMsg(`Welcome back, ${user.name || 'Trader'}! Authenticated with ${provider === 'apple' ? 'Apple ID' : 'Google'}.`);
-          setTimeout(() => {
-            if (onClose) onClose();
-          }, 350);
-        }
-      }
+    let handledToken = '';
+    const acceptOAuthPayload = (payload) => {
+      if (!payload || payload.type !== 'AURATRADE_OAUTH_SUCCESS') return;
+      const { user, token, vaultToken, provider } = payload;
+      if (!user || !token || token === handledToken) return;
+      handledToken = token;
+      loginWithOAuthToken(user, token, vaultToken);
+      try { localStorage.removeItem('auratrade_oauth_bridge'); } catch {}
+      setSuccessMsg(`Welcome back, ${user.name || 'Trader'}! Authenticated with ${provider === 'apple' ? 'Apple ID' : 'Google'}.`);
+      setTimeout(() => {
+        if (onClose) onClose();
+      }, 350);
     };
+
+    const isTrustedOrigin = (originStr) => {
+      if (!originStr) return false;
+      try {
+        const incoming = new URL(originStr);
+        const current = new URL(window.location.origin);
+        const sameApexHost = incoming.protocol === current.protocol &&
+          incoming.hostname.replace(/^www\./, '') === current.hostname.replace(/^www\./, '') &&
+          incoming.port === current.port;
+        if (sameApexHost) return true;
+        const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+        if (apiBase) {
+          const apiUrl = new URL(apiBase);
+          return incoming.origin === apiUrl.origin;
+        }
+      } catch {}
+      return false;
+    };
+
+    const handleOAuthMessage = (event) => {
+      if (!isTrustedOrigin(event.origin)) return;
+      acceptOAuthPayload(event.data);
+    };
+
+    const handleStorageBridge = (event) => {
+      if (event.key !== 'auratrade_oauth_bridge' || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        if (parsed && Date.now() - (parsed.ts || 0) < 60000) {
+          acceptOAuthPayload(parsed.payload);
+        }
+      } catch {}
+    };
+
+    let bc = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('auratrade_auth');
+        bc.onmessage = (ev) => acceptOAuthPayload(ev.data);
+      }
+    } catch {}
+
     window.addEventListener('message', handleOAuthMessage);
-    return () => window.removeEventListener('message', handleOAuthMessage);
+    window.addEventListener('storage', handleStorageBridge);
+    return () => {
+      window.removeEventListener('message', handleOAuthMessage);
+      window.removeEventListener('storage', handleStorageBridge);
+      if (bc) try { bc.close(); } catch {}
+    };
   }, [loginWithOAuthToken, onClose]);
 
   // Mode switcher helper
@@ -135,22 +181,68 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
     setMode(newMode);
     setError('');
     setSuccessMsg('');
+    setSignInOtpSent(false);
+    setSignInOtpCode('');
+    setSignInOtpToken('');
     if (newMode === 'forgot' && signInEmail && signInEmail.includes('@')) {
       setForgotEmail(signInEmail.trim());
     }
+    if (newMode === 'register' && signInEmail && signInEmail.includes('@') && !regEmail) {
+      setRegEmail(signInEmail.trim());
+    }
+    if (newMode === 'signin' && regEmail && regEmail.includes('@') && !signInEmail) {
+      setSignInEmail(regEmail.trim());
+    }
   };
 
-  // 1. Standard Sign In Handler
+  // 1. Standard Sign In Handler (Password OR Email OTP)
   const handleSignIn = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setError('');
     setSuccessMsg('');
 
     const email = signInEmail.trim().toLowerCase();
-    if (!email) {
-      setError('Please enter your email address.');
+    if (!email || !email.includes('@')) {
+      setError('Please enter a valid email address.');
       return;
     }
+
+    if (signInMethod === 'otp') {
+      if (!signInOtpSent) {
+        setLoading(true);
+        try {
+          const resp = await sendOtp({ identifier: email, email, channel: 'email', purpose: 'login' });
+          setSignInOtpToken(resp.otpToken || '');
+          setSignInOtpSent(true);
+          setSuccessMsg(`Verification code sent to ${email}. Check your inbox (or spam folder) and enter the 6-digit code below.`);
+        } catch (err) {
+          setError(err.message || 'Could not send verification code.');
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      const cleanCode = signInOtpCode.replace(/\s+/g, '').trim();
+      if (!cleanCode || cleanCode.length < 4) {
+        setError('Please enter the 6-digit code sent to your email.');
+        return;
+      }
+      setLoading(true);
+      try {
+        await verifyOtp({ identifier: email, code: cleanCode, otpToken: signInOtpToken });
+        setSuccessMsg('Verified and signed in! Loading workstation...');
+        setTimeout(() => {
+          if (onClose) onClose();
+        }, 300);
+      } catch (err) {
+        setError(err.message || 'Invalid or expired verification code.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!signInPassword) {
       setError('Please enter your account password.');
       return;
@@ -252,8 +344,8 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
       setError('Please enter the 6-digit verification code from your email.');
       return;
     }
-    if (!newPassword || newPassword.length < 8) {
-      setError('New password must be at least 8 characters long.');
+    if (!newPassword || newPassword.length < 6) {
+      setError('New password must be at least 6 characters long.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -540,71 +632,152 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
                   </div>
                 </div>
 
-                {/* Password */}
+                {/* Password OR 6-Digit Email Code */}
                 <div className="input-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.22rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.22rem', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <label className="input-label" style={{ fontSize: '0.74rem', color: 'var(--text-secondary, #94a3b8)' }}>
-                      Password
+                      {signInMethod === 'otp' ? 'Email Verification Code' : 'Password'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchMode('forgot')}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--accent-cyan, #06b6d4)',
-                        fontSize: '0.74rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        padding: 0
-                      }}
-                      id="auth-forgot-password-link"
-                    >
-                      Forgot password?
-                    </button>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setSuccessMsg('');
+                          setSignInOtpSent(false);
+                          setSignInOtpCode('');
+                          setSignInMethod((m) => (m === 'password' ? 'otp' : 'password'));
+                        }}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-indigo, var(--accent-primary))',
+                          fontSize: '0.74rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                        id="auth-toggle-otp-signin-btn"
+                      >
+                        {signInMethod === 'otp' ? 'Use Password' : 'Sign in with Email Code'}
+                      </button>
+                      {signInMethod === 'password' && (
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchMode('forgot')}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: 'var(--accent-cyan, #06b6d4)',
+                            fontSize: '0.74rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            padding: 0
+                          }}
+                          id="auth-forgot-password-link"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="auth-input-wrapper">
-                    <Lock size={15} className="auth-input-icon" />
-                    <input
-                      type={showSignInPassword ? 'text' : 'password'}
-                      id="auth-signin-password"
-                      name="password"
-                      autoComplete="current-password"
-                      required
-                      className="auth-input-field"
-                      placeholder="Enter your password"
-                      value={signInPassword}
-                      onChange={(e) => setSignInPassword(e.target.value)}
-                      style={{ paddingRight: '2.5rem' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowSignInPassword(!showSignInPassword)}
-                      style={{
-                        position: 'absolute',
-                        right: '0.75rem',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--text-muted, #64748b)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: 0
-                      }}
-                      title={showSignInPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showSignInPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                    </button>
-                  </div>
+
+                  {signInMethod === 'password' ? (
+                    <div className="auth-input-wrapper">
+                      <Lock size={15} className="auth-input-icon" />
+                      <input
+                        type={showSignInPassword ? 'text' : 'password'}
+                        id="auth-signin-password"
+                        name="password"
+                        autoComplete="current-password"
+                        required
+                        className="auth-input-field"
+                        placeholder="Enter your password"
+                        value={signInPassword}
+                        onChange={(e) => setSignInPassword(e.target.value)}
+                        style={{ paddingRight: '2.5rem' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSignInPassword(!showSignInPassword)}
+                        style={{
+                          position: 'absolute',
+                          right: '0.75rem',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-muted, #64748b)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          padding: 0
+                        }}
+                        title={showSignInPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showSignInPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                  ) : signInOtpSent ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      <div className="auth-input-wrapper">
+                        <KeyRound size={15} className="auth-input-icon" />
+                        <input
+                          type="text"
+                          id="auth-signin-otp-code"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={8}
+                          required
+                          className="auth-input-field font-mono"
+                          placeholder="Enter 6-digit code"
+                          value={signInOtpCode}
+                          onChange={(e) => setSignInOtpCode(e.target.value)}
+                          autoFocus
+                        />
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError('');
+                            setLoading(true);
+                            try {
+                              const email = signInEmail.trim().toLowerCase();
+                              const resp = await sendOtp({ identifier: email, email, channel: 'email', purpose: 'login' });
+                              setSignInOtpToken(resp.otpToken || '');
+                              setSuccessMsg(`New 6-digit code sent to ${email}.`);
+                            } catch (err) {
+                              setError(err.message || 'Please wait before requesting another code.');
+                            } finally {
+                              setLoading(false);
+                            }
+                          }}
+                          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-cyan)', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          Resend code
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setSignInOtpSent(false); setSignInOtpCode(''); setSignInOtpToken(''); setError(''); setSuccessMsg(''); }}
+                          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--text-muted)', cursor: 'pointer' }}
+                        >
+                          Change email
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      We'll email you a 6-digit one-time verification code — no password needed.
+                    </p>
+                  )}
                 </div>
 
                 {/* Submit Sign In Button */}
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={loading || !signInEmail.trim() || !signInPassword.trim()}
+                  disabled={loading || !signInEmail.trim() || (signInMethod === 'password' ? !signInPassword.trim() : (signInOtpSent && !signInOtpCode.trim()))}
                   style={{
                     width: '100%',
                     padding: '0.65rem',
@@ -621,12 +794,12 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
                   {loading ? (
                     <>
                       <RefreshCw size={14} className="spin" />
-                      <span>Signing In...</span>
+                      <span>{signInMethod === 'otp' && !signInOtpSent ? 'Sending Code...' : 'Signing In...'}</span>
                     </>
                   ) : (
                     <>
                       <LogIn size={15} />
-                      <span>Sign In</span>
+                      <span>{signInMethod === 'otp' ? (signInOtpSent ? 'Verify Code & Sign In' : 'Send 6-Digit Code') : 'Sign In'}</span>
                     </>
                   )}
                 </button>

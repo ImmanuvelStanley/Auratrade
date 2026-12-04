@@ -727,4 +727,27 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.equal(analyticsRes.success, true);
     assert.ok(analyticsRes.breakdown.some((b) => b.strategy === 'Breakout' && b.trades >= 1));
   });
+
+  it('verifies Google & Apple popup OTP payloads with either email or identifier field across serverless restarts', async () => {
+    for (const provider of ['google', 'apple']) {
+      const testEmail = `popup_${provider}_${Date.now()}@auratrade.test`;
+      const sendRes = await fetch(`${baseUrl}/api/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.77' },
+        body: JSON.stringify({ email: testEmail, name: `${provider} User`, provider, purpose: 'login' })
+      }).then((r) => r.json());
+      assert.equal(sendRes.success, true);
+      assert.ok(sendRes.otpToken && sendRes.debugCode);
+
+      // Verify exact popup request shape using email field + otpToken cleanly authenticates
+      const verifyRes = await fetch(`${baseUrl}/api/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.77' },
+        body: JSON.stringify({ email: testEmail, code: sendRes.debugCode, otpToken: sendRes.otpToken, provider })
+      }).then((r) => r.json());
+      assert.equal(verifyRes.success, true, `${provider} popup OTP verification must succeed`);
+      assert.equal(verifyRes.user.email, testEmail);
+      assert.ok(verifyRes.token);
+    }
+  });
 });

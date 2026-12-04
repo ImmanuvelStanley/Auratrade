@@ -35,14 +35,31 @@ export function AuthProvider({ children }) {
     initAuth();
   }, []);
 
+  const parseJsonSafe = async (res) => {
+    try {
+      return await res.json();
+    } catch {
+      return { success: false, error: `Server returned status ${res.status}. Please try again.` };
+    }
+  };
+
   // Request 6-Digit OTP via SMS or Email
   const sendOtp = async ({ identifier, channel = 'email', purpose = 'login', name = '', email = '', phone = '', password = '' }) => {
+    const dest = (identifier || email || phone || '').trim();
     const res = await fetch('/api/auth/send-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, channel, purpose, name, email, phone, password })
+      body: JSON.stringify({
+        identifier: dest,
+        channel,
+        purpose,
+        name,
+        email: email || (channel === 'email' ? dest : ''),
+        phone: phone || (channel === 'sms' ? dest : ''),
+        password
+      })
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!data.success) {
       throw new Error(data.error || 'Failed to dispatch verification code.');
     }
@@ -52,12 +69,13 @@ export function AuthProvider({ children }) {
   // Verify 6-Digit OTP and Establish Authenticated Session
   const verifyOtp = async ({ identifier, code, otpToken, name, phone, password, provider }) => {
     const cleanId = identifier ? identifier.trim().toLowerCase() : '';
+    const cleanCode = String(code || '').replace(/\s+/g, '').trim();
     const res = await fetch('/api/auth/verify-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: cleanId, code, otpToken, password, provider, name })
+      body: JSON.stringify({ identifier: cleanId, email: cleanId, code: cleanCode, otpToken, password, provider, name })
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!data.success) {
       throw new Error(data.error || 'Verification failed. Please check the 6-digit code.');
     }
@@ -99,7 +117,7 @@ export function AuthProvider({ children }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: cleanId, email: cleanId, password, vaultToken })
     });
-    let data = await res.json();
+    let data = await parseJsonSafe(res);
 
     // If serverless container restarted and lost in-memory state (without MongoDB),
     // automatically re-provision the account if registered from this client
@@ -169,7 +187,7 @@ export function AuthProvider({ children }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: cleanEmail, password, name, initialBalance, phone, emailVerifiedToken })
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!data.success) throw new Error(data.error || 'Registration failed');
 
     if (data.vaultToken && cleanEmail) {

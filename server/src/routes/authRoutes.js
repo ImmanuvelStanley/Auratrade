@@ -127,9 +127,12 @@ router.post('/send-otp', async (req, res) => {
 // Verify OTP
 router.post('/verify-otp', async (req, res) => {
   try {
-    const { identifier, code, otpToken, password, provider, name } = req.body;
+    const { otpToken, password, provider, name } = req.body;
+    const identifier = (req.body.identifier || req.body.email || req.body.phone || '').toString().trim();
+    const rawCode = req.body.code !== undefined && req.body.code !== null ? String(req.body.code) : '';
+    const code = rawCode.replace(/\s+/g, '').trim();
     if (!identifier || !code) {
-      return res.status(400).json({ success: false, error: 'Destination and 6-digit OTP code are required.' });
+      return res.status(400).json({ success: false, error: 'Email/phone and 6-digit OTP code are required.' });
     }
 
     let user;
@@ -234,13 +237,14 @@ router.post('/verify-otp', async (req, res) => {
 // Verify Email OTP Code Only (Step 1 of Registration — verifies email ownership before advancing to next step)
 router.post('/verify-email-only', async (req, res) => {
   try {
-    const { identifier, code, otpToken } = req.body;
-    if (!identifier || !code) {
+    const { otpToken } = req.body;
+    const identifier = (req.body.identifier || req.body.email || '').toString().trim();
+    const cleanCode = String(req.body.code || '').replace(/\s+/g, '').trim();
+    if (!identifier || !cleanCode) {
       return res.status(400).json({ success: false, error: 'Email address and verification code are required.' });
     }
 
-    const cleanEmail = identifier.toString().trim().toLowerCase();
-    const cleanCode = code.toString().trim();
+    const cleanEmail = identifier.toLowerCase();
 
     let isValid = false;
     const record = store.otps.get(cleanEmail);
@@ -461,6 +465,14 @@ router.post('/login', async (req, res) => {
     }
 
     if (!isMatch) {
+      if (user.authProvider === 'google' || user.authProvider === 'apple') {
+        const providerName = user.authProvider === 'apple' ? 'Apple' : 'Google';
+        return res.status(401).json({
+          success: false,
+          canOtpVerify: true,
+          error: `This account was created with ${providerName}. Click "Continue with ${providerName}", use Email Verification Code below, or click "Forgot password?" to set a password.`
+        });
+      }
       return res.status(401).json({
         success: false,
         error: 'Incorrect email or password. Click "Forgot password?" to reset your password.'
@@ -746,7 +758,7 @@ router.get('/oauth/google/callback', async (req, res) => {
     const scriptData = JSON.stringify({ type: 'AURATRADE_OAUTH_SUCCESS', provider: 'google', token, vaultToken, user: userPayload });
     const safeOrigin = JSON.stringify(openerOrigin);
     res.setHeader('Content-Type', 'text/html');
-    res.send(`<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:2rem;">Authenticating...<script>if(window.opener){window.opener.postMessage(${scriptData},${safeOrigin});setTimeout(()=>window.close(),150);}else{window.location.href='/';}</script></body></html>`);
+    res.send(`<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:2rem;">Authenticating...<script>(function(){var p=${scriptData};try{localStorage.setItem('auratrade_oauth_bridge',JSON.stringify({ts:Date.now(),payload:p}));}catch(e){}try{if(typeof BroadcastChannel!=='undefined'){var ch=new BroadcastChannel('auratrade_auth');ch.postMessage(p);ch.close();}}catch(e){}if(window.opener){try{window.opener.postMessage(p,${safeOrigin});}catch(e){try{window.opener.postMessage(p,'*');}catch(e2){}}setTimeout(function(){window.close();},180);}else{window.location.href='/';}})();</script></body></html>`);
   } catch (err) {
     console.error('Google OAuth callback error:', err.message);
     res.status(400).send(`Google Sign-In failed: ${err.message}`);
@@ -988,6 +1000,7 @@ router.get('/oauth/popup', async (req, res) => {
     <p class="subtitle">to continue to <strong>AuraTrade Workstation</strong></p>
 
     <div id="errorBox" class="error-box"></div>
+    <div id="infoBox" style="display:none;padding:0.6rem 0.75rem;margin-bottom:0.9rem;border-radius:6px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:${isGoogle ? '#047857' : '#34d399'};font-size:0.8rem;text-align:left;"></div>
 
     ${!isRegister && accounts && accounts.length > 0 ? `
       <div class="account-list">
@@ -1015,7 +1028,11 @@ router.get('/oauth/popup', async (req, res) => {
       </div>
       <div class="form-group" id="otpCodeGroup" style="display:none;">
         <label for="otpCodeInput">6-Digit Email Verification Code</label>
-        <input type="text" id="otpCodeInput" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code sent to your inbox" />
+        <input type="text" id="otpCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Enter 6-digit code sent to your inbox" />
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0.45rem;font-size:0.75rem;">
+          <button type="button" id="resendOtpBtn" onclick="resendOtpCode()" style="background:none;border:none;padding:0;color:${isGoogle ? '#1a73e8' : '#38bdf8'};font-weight:600;cursor:pointer;">Resend code</button>
+          <button type="button" onclick="resetToEmailStep()" style="background:none;border:none;padding:0;color:${isGoogle ? '#5f6368' : '#86868b'};cursor:pointer;">Change email</button>
+        </div>
       </div>
       <button type="submit" id="submitBtn" class="btn-submit">
         ${requireOtpVerification ? 'Send Verification Code' : headingText}
@@ -1025,10 +1042,10 @@ router.get('/oauth/popup', async (req, res) => {
     <div style="margin-top: 1rem; font-size: 0.8rem; text-align: center;">
       ${isRegister ? `
         <span style="color: ${isGoogle ? '#5f6368' : '#86868b'};">Already have an account?</span>
-        <a href="/api/auth/oauth/popup?provider=${provider}&mode=signin" style="color: ${isGoogle ? '#1a73e8' : '#0071e3'}; font-weight: 600; text-decoration: none; margin-left: 4px;">Sign in &rarr;</a>
+        <a href="/api/auth/oauth/popup?provider=${provider}&mode=signin&origin=${encodeURIComponent(openerOrigin)}" style="color: ${isGoogle ? '#1a73e8' : '#0071e3'}; font-weight: 600; text-decoration: none; margin-left: 4px;">Sign in &rarr;</a>
       ` : `
         <span style="color: ${isGoogle ? '#5f6368' : '#86868b'};">Don't have an account?</span>
-        <a href="/api/auth/oauth/popup?provider=${provider}&mode=register" style="color: ${isGoogle ? '#1a73e8' : '#0071e3'}; font-weight: 600; text-decoration: none; margin-left: 4px;">Create one &rarr;</a>
+        <a href="/api/auth/oauth/popup?provider=${provider}&mode=register&origin=${encodeURIComponent(openerOrigin)}" style="color: ${isGoogle ? '#1a73e8' : '#0071e3'}; font-weight: 600; text-decoration: none; margin-left: 4px;">Create one &rarr;</a>
       `}
     </div>
 
@@ -1042,24 +1059,66 @@ router.get('/oauth/popup', async (req, res) => {
     const targetOpenerOrigin = ${JSON.stringify(openerOrigin || '')} || window.location.origin;
     let pendingOtpToken = '';
 
+    function resetToEmailStep() {
+      pendingOtpToken = '';
+      document.getElementById('otpCodeGroup').style.display = 'none';
+      document.getElementById('emailInput').readOnly = false;
+      document.getElementById('otpCodeInput').required = false;
+      document.getElementById('otpCodeInput').value = '';
+      var infoBox = document.getElementById('infoBox');
+      var errorBox = document.getElementById('errorBox');
+      if (infoBox) infoBox.style.display = 'none';
+      if (errorBox) errorBox.style.display = 'none';
+      var submitBtn = document.getElementById('submitBtn');
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = requireOtp ? 'Send Verification Code' : '${headingText}';
+      }
+      document.getElementById('emailInput').focus();
+    }
+
+    async function resendOtpCode() {
+      const email = document.getElementById('emailInput').value;
+      const name = document.getElementById('nameInput').value;
+      pendingOtpToken = '';
+      await submitAuth(email, name);
+    }
+
     async function completePopupLogin(data, submitBtn) {
+      const msg = {
+        type: 'AURATRADE_OAUTH_SUCCESS',
+        provider: '${provider}',
+        token: data.token,
+        vaultToken: data.vaultToken,
+        user: data.user
+      };
+      try { localStorage.setItem('auratrade_oauth_bridge', JSON.stringify({ ts: Date.now(), payload: msg })); } catch (e) {}
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('auratrade_auth');
+          ch.postMessage(msg);
+          ch.close();
+        }
+      } catch (e) {}
+
       if (window.opener) {
-        window.opener.postMessage({
-          type: 'AURATRADE_OAUTH_SUCCESS',
-          provider: '${provider}',
-          token: data.token,
-          vaultToken: data.vaultToken,
-          user: data.user
-        }, targetOpenerOrigin);
+        try {
+          window.opener.postMessage(msg, targetOpenerOrigin);
+        } catch (e) {}
+        try {
+          window.opener.postMessage(msg, '*');
+        } catch (e) {}
         if (submitBtn) submitBtn.textContent = 'Success! Returning to app...';
-        setTimeout(() => window.close(), 150);
+        setTimeout(() => window.close(), 180);
       } else {
+        try { localStorage.setItem('auratrade_token', data.token); } catch (e) {}
         window.location.href = '/';
       }
     }
 
     async function submitAuth(email, name) {
       const errorBox = document.getElementById('errorBox');
+      const infoBox = document.getElementById('infoBox');
       const submitBtn = document.getElementById('submitBtn');
       if (errorBox) errorBox.style.display = 'none';
       if (submitBtn) {
@@ -1073,6 +1132,7 @@ router.get('/oauth/popup', async (req, res) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              identifier: email.trim(),
               email: email.trim(),
               name: name ? name.trim() : undefined,
               provider: '${provider}',
@@ -1088,6 +1148,10 @@ router.get('/oauth/popup', async (req, res) => {
           document.getElementById('emailInput').readOnly = true;
           document.getElementById('otpCodeInput').required = true;
           document.getElementById('otpCodeInput').focus();
+          if (infoBox) {
+            infoBox.textContent = 'A 6-digit verification code was sent to ' + email.trim() + '. Check your inbox (or spam folder) and enter it below.';
+            infoBox.style.display = 'block';
+          }
           if (submitBtn) {
             submitBtn.disabled = false;
             submitBtn.textContent = 'Verify Code & Continue';
@@ -1096,7 +1160,7 @@ router.get('/oauth/popup', async (req, res) => {
         }
 
         if (requireOtp && pendingOtpToken) {
-          const codeVal = (document.getElementById('otpCodeInput').value || '').trim();
+          const codeVal = (document.getElementById('otpCodeInput').value || '').replace(/\s+/g, '').trim();
           if (!codeVal || codeVal.length < 4) {
             throw new Error('Please enter the 6-digit verification code sent to your email.');
           }
@@ -1104,7 +1168,9 @@ router.get('/oauth/popup', async (req, res) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              identifier: email.trim(),
               email: email.trim(),
+              name: name ? name.trim() : undefined,
               code: codeVal,
               otpToken: pendingOtpToken,
               provider: '${provider}',
@@ -1138,7 +1204,7 @@ router.get('/oauth/popup', async (req, res) => {
       } catch (err) {
         if (errorBox) {
           if (err.message && err.message.toLowerCase().includes('not found')) {
-            errorBox.innerHTML = '<span>' + (err.message || 'User account not found.') + '</span><div style="margin-top: 6px;"><a href="/api/auth/oauth/popup?provider=${provider}&mode=register" style="color: ${isGoogle ? '#1a73e8' : '#38bdf8'}; font-weight: 600; text-decoration: underline;">Switch to Create Account &rarr;</a></div>';
+            errorBox.innerHTML = '<span>' + (err.message || 'User account not found.') + '</span><div style="margin-top: 6px;"><a href="/api/auth/oauth/popup?provider=${provider}&mode=register&origin=' + encodeURIComponent(targetOpenerOrigin) + '" style="color: ${isGoogle ? '#1a73e8' : '#38bdf8'}; font-weight: 600; text-decoration: underline;">Switch to Create Account &rarr;</a></div>';
           } else {
             errorBox.textContent = err.message || 'Authentication failed.';
           }
@@ -1168,10 +1234,13 @@ router.get('/oauth/popup', async (req, res) => {
   }
 });
 
-// Search database for created accounts (searched and filtered on backend)
+// Search database for created accounts (disabled in public production to prevent email enumeration)
 router.get('/oauth/accounts', async (req, res) => {
   try {
     const provider = (req.query.provider || 'google').toLowerCase();
+    if (!config.allowUnverifiedOAuth) {
+      return res.json({ success: true, provider, total: 0, accounts: [] });
+    }
     const query = (req.query.q || req.query.query || '').trim();
     const limit = parseInt(req.query.limit, 10) || 12;
 
