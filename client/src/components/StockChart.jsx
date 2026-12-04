@@ -2122,10 +2122,11 @@ export const StockChart = React.memo(function StockChart({
             {['1D', '1W', '1M', '1Y', '5Y', '10Y'].map((t) => (
               <button
                 key={t}
+                className={`chart-tf-btn${range === t ? ' is-active' : ''}`}
                 onClick={() => setRange(t)}
                 style={{
-                  background: range === t ? 'linear-gradient(135deg, var(--accent-cyan), var(--accent-indigo))' : 'transparent',
-                  color: range === t ? '#fff' : 'var(--text-secondary)',
+                  background: range === t ? undefined : 'transparent',
+                  color: range === t ? undefined : 'var(--text-secondary)',
                   border: 'none',
                   padding: '0.28rem 0.55rem',
                   borderRadius: 'var(--radius-sm)',

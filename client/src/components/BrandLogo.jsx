@@ -69,23 +69,24 @@ export function BrandLogo({
         >
           <defs>
             <linearGradient id="stealthPlatinum" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="100%" stopColor="#94a3b8" />
+              <stop offset="0%" stopColor="#fff3c4" />
+              <stop offset="55%" stopColor="#efc66d" />
+              <stop offset="100%" stopColor="#bd8d36" />
             </linearGradient>
             <linearGradient id="stealthEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#34d399" />
-              <stop offset="50%" stopColor="#10b981" />
-              <stop offset="100%" stopColor="#059669" />
+              <stop offset="0%" stopColor="#ffe2a0" />
+              <stop offset="50%" stopColor="#d9a64b" />
+              <stop offset="100%" stopColor="#9d6d20" />
             </linearGradient>
           </defs>
 
-          {/* Precision Interlocking Delta Monogram: Left Platinum Blade */}
+          {/* Precision Interlocking Delta Monogram: Left Champagne Gold Blade */}
           <path
             d="M6 21 L13 5 L16.5 13 L10.5 21 Z"
             fill="url(#stealthPlatinum)"
           />
 
-          {/* Right Emerald Facet Blade */}
+          {/* Right Burnished Gold Facet Blade */}
           <path
             d="M13 5 L20 21 L15.5 21 L13 15 Z"
             fill="url(#stealthEmerald)"
@@ -94,13 +95,13 @@ export function BrandLogo({
           {/* Center Geometric Core Diamond */}
           <polygon
             points="13,10 15,14 13,18 11,14"
-            fill="#0b1322"
-            stroke="rgba(255, 255, 255, 0.2)"
+            fill="#0a0f12"
+            stroke="rgba(255, 226, 160, 0.35)"
             strokeWidth="0.8"
           />
 
           {/* Apex Micro-Gem Jewel */}
-          <circle cx="13" cy="5" r="1.5" fill="#34d399" />
+          <circle cx="13" cy="5" r="1.45" fill="#fff0b3" />
         </svg>
       </div>
 

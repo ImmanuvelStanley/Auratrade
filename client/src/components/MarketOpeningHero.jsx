@@ -204,6 +204,26 @@ export const MarketOpeningHero = React.memo(function MarketOpeningHero({
       <div className="opening-ambient-sheen" aria-hidden="true" />
       <div className="opening-aurora-glow opening-aurora-glow--emerald" aria-hidden="true" />
       <div className="opening-aurora-glow opening-aurora-glow--cyan" aria-hidden="true" />
+      <svg className="opening-hero-wave" viewBox="0 0 700 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="auraHeroWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#bd8d36" />
+            <stop offset="45%" stopColor="#37dda0" />
+            <stop offset="75%" stopColor="#efc66d" />
+            <stop offset="100%" stopColor="#1fb9a0" />
+          </linearGradient>
+        </defs>
+        {Array.from({ length: 18 }, (_, i) => (
+          <path
+            key={i}
+            d={`M0 ${172 + i * 1.4} C120 ${214 - i * 2.2} 175 ${54 + i * 3.1} 300 ${116 + i * 2.9} S430 ${206 - i * 2.5} 520 ${142 + i * 1.1} S635 ${38 + i * 3.5} 700 ${102 + i * 2.7}`}
+            fill="none"
+            stroke="url(#auraHeroWaveGrad)"
+            strokeWidth="0.75"
+            opacity={0.22 + i * 0.025}
+          />
+        ))}
+      </svg>
 
       <div className="opening-bento-main">
         {/* LEFT CHAMBER: Minimalist Editorial Command Canvas */}

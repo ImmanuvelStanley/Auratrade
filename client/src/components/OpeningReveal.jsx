@@ -36,18 +36,19 @@ export function OpeningReveal() {
           >
             <defs>
               <linearGradient id="revealPlatinum" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#ffffff" />
-                <stop offset="100%" stopColor="#94a3b8" />
+                <stop offset="0%" stopColor="#fff3c4" />
+                <stop offset="55%" stopColor="#efc66d" />
+                <stop offset="100%" stopColor="#bd8d36" />
               </linearGradient>
               <linearGradient id="revealEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#34d399" />
-                <stop offset="50%" stopColor="#10b981" />
-                <stop offset="100%" stopColor="#059669" />
+                <stop offset="0%" stopColor="#ffe2a0" />
+                <stop offset="50%" stopColor="#d9a64b" />
+                <stop offset="100%" stopColor="#9d6d20" />
               </linearGradient>
             </defs>
             <path d="M6 21 L13 5 L16.5 13 L10.5 21 Z" fill="url(#revealPlatinum)" />
             <path d="M13 5 L20 21 L15.5 21 L13 15 Z" fill="url(#revealEmerald)" />
-            <polygon points="13,10 15,14 13,18 11,14" fill="#090d16" />
+            <polygon points="13,10 15,14 13,18 11,14" fill="#080c0e" />
           </svg>
         </div>
         <div className="opening-reveal-wordmark">

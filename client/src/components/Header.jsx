@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Bell, Menu } from 'lucide-react';
+import { Bell, Menu, Sun, Moon } from 'lucide-react';
 import { useSocketNotifications } from '../context/SocketContext';
+import { useTheme } from '../context/ThemeContext';
 import { NotificationCenter } from './NotificationCenter';
 import { BrandLogo } from './BrandLogo';
 import { StockSearch } from './StockSearch';
@@ -11,6 +12,7 @@ export const Header = React.memo(function Header({
   onGoHome
 }) {
   const { notifications, markAllNotificationsRead } = useSocketNotifications();
+  const { theme, toggleTheme } = useTheme();
   const [showNotifications, setShowNotifications] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -35,8 +37,20 @@ export const Header = React.memo(function Header({
         {/* Global Live Asset Search */}
         <StockSearch onSelectSymbol={onSelectSymbol} />
 
-        {/* Quick Utility Control Icons (Notifications, Mobile Topics Drawer) */}
+        {/* Quick Utility Control Icons (Theme Toggle, Notifications, Mobile Topics Drawer) */}
         <div className="header-controls-cluster">
+          {/* Quick Dark / Light Theme Switcher */}
+          <button
+            type="button"
+            className="header-theme-toggle-btn"
+            onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to Warm Ivory Light Theme' : 'Switch to Obsidian & Gold Dark Theme'}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            id="header-theme-toggle-btn"
+          >
+            {theme === 'dark' ? <Sun size={16} strokeWidth={2.1} /> : <Moon size={16} strokeWidth={2.1} />}
+          </button>
+
           {/* Notification Bell */}
           <div style={{ position: 'relative' }} className="header-notification-container">
             <button
