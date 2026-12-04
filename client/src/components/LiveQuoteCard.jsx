@@ -314,24 +314,22 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
   return (
     <div className="glass-card live-quote-banner-card">
       <div className="glass-card-body live-quote-card-body">
-        {/* Upper Stage: Left (Identity + Price + Session) & Right (Actions + Day Range Gauge) */}
-        <div className="live-quote-upper-zone">
-          {/* Left Block: Identity, Pricing & Calendar Session */}
-          <div className="live-quote-left-block">
-            {/* Identity Row */}
-            <div className="live-quote-identity-row">
-              <h1 className="live-quote-symbol-heading">
-                {mergedQuote.symbol}
-              </h1>
-              <span className="live-quote-company-name" title={mergedQuote.name}>
-                {mergedQuote.name}
-              </span>
+        {/* Band 1: Full-Width Company Identity, Metadata Pills & Feed Provenance */}
+        <div className="live-quote-topbar">
+          <div className="live-quote-identity-row">
+            <h1 className="live-quote-symbol-heading">
+              {mergedQuote.symbol}
+            </h1>
+            <span className="live-quote-company-name" title={mergedQuote.name}>
+              {mergedQuote.name}
+            </span>
+            <div className="live-quote-meta-chips">
               <CountryFlag
                 country={mergedQuote.country}
                 countryCode={mergedQuote.countryCode}
                 symbol={mergedQuote.symbol}
                 countryFlag={mergedQuote.countryFlag}
-                size="md"
+                size="sm"
                 showName={true}
               />
               <span className="status-pill live-quote-sector-pill">
@@ -356,6 +354,19 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                 </span>
               )}
             </div>
+          </div>
+
+          {isLiveMode && (
+            <div className="live-quote-topbar-badge">
+              <DataSourceBadge quote={mergedQuote} />
+            </div>
+          )}
+        </div>
+
+        {/* Band 2: Left (Hero Price + Session Date/Tick) & Right (Actions + Day Range Gauge) */}
+        <div className="live-quote-upper-zone">
+          {/* Left Block: Pricing & Calendar Session */}
+          <div className="live-quote-left-block">
 
             {/* Price Hero Row - Fixed Layout Rock Solid Zero Jitter */}
             <div className="live-quote-price-hero">
@@ -499,7 +510,6 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
                   ? `Historical Tape • ${Math.abs(dateSnapshot.daysDiff)}d ago`
                   : `AI Forecast • +${dateSnapshot.daysDiff}d ahead (${dateSnapshot.confidence}% conf.)`}
               </span>
-              {isLiveMode && <DataSourceBadge quote={mergedQuote} compact />}
             </div>
           </div>
 
