@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const axios = require('axios');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -7,6 +8,7 @@ const config = require('../config');
 const store = require('../models/store');
 const { requireAuth } = require('../middleware/authMiddleware');
 const notificationService = require('../services/notificationService');
+const { verifyGoogleIdToken, verifyAppleIdentityToken } = require('../utils/oauthVerifier');
 
 // --- OTP Authentication Routes (Mobile SMS & Email) ---
 
@@ -514,36 +516,72 @@ router.post('/login', async (req, res) => {
 async function handleSocialOAuth(req, res, forceProvider = null) {
   try {
     const provider = (forceProvider || req.body.provider || 'google').toLowerCase();
-    const { idToken, credential, identityToken, profile = {}, email, name, avatar, sub } = req.body;
+    const { idToken, credential, identityToken, emailVerifiedToken, profile = {}, email, name, avatar, sub } = req.body;
 
-    let verifiedEmail = email;
-    let verifiedName = name;
-    let verifiedSub = sub;
-    let verifiedAvatar = avatar;
+    let verifiedEmail = '';
+    let verifiedName = name || '';
+    let verifiedSub = sub || '';
+    let verifiedAvatar = avatar || null;
+    let isCryptographicallyVerified = false;
 
-    // Check token if provided
     const rawToken = idToken || credential || identityToken;
     if (rawToken && typeof rawToken === 'string') {
-      try {
-        const parts = rawToken.split('.');
-        if (parts.length === 3) {
-          const payloadJson = Buffer.from(parts[1], 'base64').toString('utf8');
-          const decoded = JSON.parse(payloadJson);
-          if (decoded.email) verifiedEmail = decoded.email;
-          if (decoded.name) verifiedName = decoded.name;
-          if (decoded.sub) verifiedSub = decoded.sub;
-          if (decoded.picture) verifiedAvatar = decoded.picture;
-        }
-      } catch (tokenParseErr) {
-        // Fallback to body fields
+      if (provider === 'google' && (config.googleClientId || !config.allowUnverifiedOAuth)) {
+        const g = await verifyGoogleIdToken(rawToken, config.googleClientId);
+        verifiedEmail = g.email;
+        if (g.name) verifiedName = g.name;
+        if (g.sub) verifiedSub = g.sub;
+        if (g.avatar) verifiedAvatar = g.avatar;
+        isCryptographicallyVerified = true;
+      } else if (provider === 'apple' && (config.appleClientId || !config.allowUnverifiedOAuth)) {
+        const a = await verifyAppleIdentityToken(rawToken, config.appleClientId);
+        verifiedEmail = a.email;
+        if (a.sub) verifiedSub = a.sub;
+        isCryptographicallyVerified = true;
+      } else if (config.allowUnverifiedOAuth) {
+        try {
+          const parts = rawToken.split('.');
+          if (parts.length === 3) {
+            const payloadJson = Buffer.from(parts[1], 'base64').toString('utf8');
+            const decoded = JSON.parse(payloadJson);
+            if (decoded.email) verifiedEmail = decoded.email;
+            if (decoded.name) verifiedName = decoded.name;
+            if (decoded.sub) verifiedSub = decoded.sub;
+            if (decoded.picture) verifiedAvatar = decoded.picture;
+          }
+        } catch {}
       }
     }
 
-    if (profile && typeof profile === 'object') {
-      if (!verifiedEmail && profile.email) verifiedEmail = profile.email;
-      if (!verifiedName && profile.name) verifiedName = profile.name;
-      if (!verifiedSub && profile.id) verifiedSub = profile.id;
-      if (!verifiedAvatar && profile.picture) verifiedAvatar = profile.picture;
+    // Allow signed server-side email verification token (issued after OTP confirmation)
+    if (!isCryptographicallyVerified && emailVerifiedToken && typeof emailVerifiedToken === 'string') {
+      try {
+        const dec = jwt.verify(emailVerifiedToken, config.jwtSecret);
+        if (dec && dec.emailVerified === true && dec.email) {
+          verifiedEmail = String(dec.email).trim().toLowerCase();
+          if (dec.name) verifiedName = dec.name;
+          isCryptographicallyVerified = true;
+        }
+      } catch {
+        return res.status(401).json({ success: false, error: 'Email verification token is invalid or expired.' });
+      }
+    }
+
+    if (!isCryptographicallyVerified && config.allowUnverifiedOAuth) {
+      if (!verifiedEmail && email) verifiedEmail = email;
+      if (profile && typeof profile === 'object') {
+        if (!verifiedEmail && profile.email) verifiedEmail = profile.email;
+        if (!verifiedName && profile.name) verifiedName = profile.name;
+        if (!verifiedSub && profile.id) verifiedSub = profile.id;
+        if (!verifiedAvatar && profile.picture) verifiedAvatar = profile.picture;
+      }
+    }
+
+    if (!config.allowUnverifiedOAuth && !isCryptographicallyVerified) {
+      return res.status(401).json({
+        success: false,
+        error: `Verified ${provider === 'apple' ? 'Apple' : 'Google'} sign-in or email OTP verification is required.`
+      });
     }
 
     // Require a valid email address for social authentication
@@ -634,14 +672,108 @@ router.post('/oauth', (req, res) => handleSocialOAuth(req, res));
 router.post('/google', (req, res) => handleSocialOAuth(req, res, 'google'));
 router.post('/apple', (req, res) => handleSocialOAuth(req, res, 'apple'));
 
+// Real Google OAuth 2.0 Authorization Code Callback (active when GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET are set)
+router.get('/oauth/google/callback', async (req, res) => {
+  try {
+    const { code, state, error: oauthErr } = req.query;
+    if (oauthErr) {
+      return res.status(400).send(`Google authentication cancelled or failed: ${String(oauthErr)}`);
+    }
+    if (!code || !state || !config.googleClientId || !config.googleClientSecret) {
+      return res.status(400).send('Google OAuth callback missing required parameters or server credentials.');
+    }
+
+    const statePayload = jwt.verify(String(state), config.jwtSecret);
+    const openerOrigin = statePayload.origin || '*';
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const redirectUri = `${proto}://${host}/api/auth/oauth/google/callback`;
+
+    const tokenRes = await axios.post('https://oauth2.googleapis.com/token', new URLSearchParams({
+      code: String(code),
+      client_id: config.googleClientId,
+      client_secret: config.googleClientSecret,
+      redirect_uri: redirectUri,
+      grant_type: 'authorization_code'
+    }).toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 6000
+    });
+
+    const verified = await verifyGoogleIdToken(tokenRes.data?.id_token, config.googleClientId);
+    const { user } = await store.findOrCreateOAuthUser({
+      provider: 'google',
+      providerId: verified.sub || `google_${verified.email}`,
+      email: verified.email,
+      name: verified.name || verified.email.split('@')[0],
+      avatar: verified.avatar
+    });
+
+    const token = jwt.sign({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone || '',
+      minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      authProvider: 'google',
+      createdAt: user.createdAt
+    }, config.jwtSecret, { expiresIn: '7d' });
+
+    const vaultToken = jwt.sign({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone || '',
+      authProvider: 'google',
+      minBalance: user.minBalance,
+      createdAt: user.createdAt
+    }, config.jwtSecret, { expiresIn: '90d' });
+
+    const portfolio = await store.getPortfolio(user.id);
+    const userPayload = {
+      id: user.id,
+      email: user.email,
+      phone: user.phone || '',
+      name: user.name,
+      authProvider: 'google',
+      avatar: user.avatar || null,
+      minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      cashBalance: portfolio ? portfolio.cashBalance : 1000.00,
+      traderProfile: user.traderProfile || null,
+      createdAt: user.createdAt
+    };
+
+    const scriptData = JSON.stringify({ type: 'AURATRADE_OAUTH_SUCCESS', provider: 'google', token, vaultToken, user: userPayload });
+    const safeOrigin = JSON.stringify(openerOrigin);
+    res.setHeader('Content-Type', 'text/html');
+    res.send(`<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:2rem;">Authenticating...<script>if(window.opener){window.opener.postMessage(${scriptData},${safeOrigin});setTimeout(()=>window.close(),150);}else{window.location.href='/';}</script></body></html>`);
+  } catch (err) {
+    console.error('Google OAuth callback error:', err.message);
+    res.status(400).send(`Google Sign-In failed: ${err.message}`);
+  }
+});
+
 // Authentic OAuth 2.0 Popup Window (Google & Apple)
 router.get('/oauth/popup', async (req, res) => {
   try {
     const provider = (req.query.provider || 'google').toLowerCase();
     const authMode = (req.query.mode || 'signin').toLowerCase();
+    const openerOrigin = String(req.query.origin || '');
     const isGoogle = provider !== 'apple';
     const isRegister = authMode === 'register';
-    const accounts = await store.searchUserAccounts({ provider, limit: 5 });
+
+    // If real Google OAuth credentials are set on the server, redirect directly to Google's official consent screen
+    if (isGoogle && config.googleClientId && config.googleClientSecret) {
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+      const host = req.headers['x-forwarded-host'] || req.get('host');
+      const redirectUri = `${proto}://${host}/api/auth/oauth/google/callback`;
+      const state = jwt.sign({ origin: openerOrigin || '*', mode: authMode, provider: 'google' }, config.jwtSecret, { expiresIn: '10m' });
+      const googleUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(config.googleClientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent('openid email profile')}&state=${encodeURIComponent(state)}&prompt=select_account`;
+      return res.redirect(googleUrl);
+    }
+
+    const requireOtpVerification = !config.allowUnverifiedOAuth;
+    const accounts = config.allowUnverifiedOAuth ? await store.searchUserAccounts({ provider, limit: 5 }) : [];
 
     const pageTitle = isRegister
       ? (isGoogle ? 'Create your Google Account - AuraTrade' : 'Create an Apple ID - AuraTrade')
@@ -877,12 +1009,16 @@ router.get('/oauth/popup', async (req, res) => {
         <label for="emailInput">${isGoogle ? 'Google Email Address' : 'Apple ID / Email'}</label>
         <input type="email" id="emailInput" required placeholder="${isGoogle ? 'name@gmail.com' : 'name@icloud.com'}" autofocus />
       </div>
-      <div class="form-group">
+      <div class="form-group" id="nameGroup">
         <label for="nameInput">Full Name (Optional)</label>
         <input type="text" id="nameInput" placeholder="Your Name" />
       </div>
+      <div class="form-group" id="otpCodeGroup" style="display:none;">
+        <label for="otpCodeInput">6-Digit Email Verification Code</label>
+        <input type="text" id="otpCodeInput" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code sent to your inbox" />
+      </div>
       <button type="submit" id="submitBtn" class="btn-submit">
-        ${headingText}
+        ${requireOtpVerification ? 'Send Verification Code' : headingText}
       </button>
     </form>
 
@@ -902,16 +1038,86 @@ router.get('/oauth/popup', async (req, res) => {
   </div>
 
   <script>
+    const requireOtp = ${requireOtpVerification ? 'true' : 'false'};
+    const targetOpenerOrigin = ${JSON.stringify(openerOrigin || '')} || window.location.origin;
+    let pendingOtpToken = '';
+
+    async function completePopupLogin(data, submitBtn) {
+      if (window.opener) {
+        window.opener.postMessage({
+          type: 'AURATRADE_OAUTH_SUCCESS',
+          provider: '${provider}',
+          token: data.token,
+          vaultToken: data.vaultToken,
+          user: data.user
+        }, targetOpenerOrigin);
+        if (submitBtn) submitBtn.textContent = 'Success! Returning to app...';
+        setTimeout(() => window.close(), 150);
+      } else {
+        window.location.href = '/';
+      }
+    }
+
     async function submitAuth(email, name) {
       const errorBox = document.getElementById('errorBox');
       const submitBtn = document.getElementById('submitBtn');
       if (errorBox) errorBox.style.display = 'none';
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = 'Authenticating...';
+        submitBtn.textContent = requireOtp && !pendingOtpToken ? 'Sending code...' : 'Authenticating...';
       }
 
       try {
+        if (requireOtp && !pendingOtpToken) {
+          const otpRes = await fetch('/api/auth/send-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: email.trim(),
+              name: name ? name.trim() : undefined,
+              provider: '${provider}',
+              purpose: '${authMode}' === 'register' ? 'register' : 'login'
+            })
+          });
+          const otpJson = await otpRes.json();
+          if (!otpJson.success) {
+            throw new Error(otpJson.error || 'Could not send verification code.');
+          }
+          pendingOtpToken = otpJson.otpToken;
+          document.getElementById('otpCodeGroup').style.display = 'block';
+          document.getElementById('emailInput').readOnly = true;
+          document.getElementById('otpCodeInput').required = true;
+          document.getElementById('otpCodeInput').focus();
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Verify Code & Continue';
+          }
+          return;
+        }
+
+        if (requireOtp && pendingOtpToken) {
+          const codeVal = (document.getElementById('otpCodeInput').value || '').trim();
+          if (!codeVal || codeVal.length < 4) {
+            throw new Error('Please enter the 6-digit verification code sent to your email.');
+          }
+          const verRes = await fetch('/api/auth/verify-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: email.trim(),
+              code: codeVal,
+              otpToken: pendingOtpToken,
+              provider: '${provider}',
+              purpose: '${authMode}' === 'register' ? 'register' : 'login'
+            })
+          });
+          const verJson = await verRes.json();
+          if (!verJson.success) {
+            throw new Error(verJson.error || 'Invalid or expired verification code.');
+          }
+          return completePopupLogin(verJson, submitBtn);
+        }
+
         const res = await fetch('/api/auth/oauth', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -928,19 +1134,7 @@ router.get('/oauth/popup', async (req, res) => {
           throw new Error(data.error || 'Authentication failed.');
         }
 
-        if (window.opener) {
-          window.opener.postMessage({
-            type: 'AURATRADE_OAUTH_SUCCESS',
-            provider: '${provider}',
-            token: data.token,
-            vaultToken: data.vaultToken,
-            user: data.user
-          }, window.location.origin);
-          if (submitBtn) submitBtn.textContent = 'Success! Returning to app...';
-          setTimeout(() => window.close(), 150);
-        } else {
-          window.location.href = '/';
-        }
+        return completePopupLogin(data, submitBtn);
       } catch (err) {
         if (errorBox) {
           if (err.message && err.message.toLowerCase().includes('not found')) {
@@ -952,7 +1146,7 @@ router.get('/oauth/popup', async (req, res) => {
         }
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '${headingText}';
+          submitBtn.textContent = (requireOtp && !pendingOtpToken) ? 'Send Verification Code' : (requireOtp ? 'Verify Code & Continue' : '${headingText}');
         }
       }
     }
@@ -1526,6 +1720,40 @@ router.post('/refresh', async (req, res) => {
 router.post('/logout', (_req, res) => {
   res.setHeader('Set-Cookie', 'auratrade_rt=; HttpOnly; Path=/api/auth; SameSite=Lax; Max-Age=0');
   res.json({ success: true, message: 'Signed out cleanly.' });
+});
+
+// =========================================================
+// Cloud-Synced Custom Screener Presets (per user account)
+// =========================================================
+router.get('/screener-presets', requireAuth, async (req, res) => {
+  try {
+    const presets = await store.getScreenerPresets(req.user.id);
+    res.json({ success: true, presets });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/screener-presets', requireAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (!body.name || !String(body.name).trim()) {
+      return res.status(400).json({ success: false, error: 'Preset name is required.' });
+    }
+    const presets = await store.saveScreenerPreset(req.user.id, body);
+    res.json({ success: true, presets });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/screener-presets/:presetId', requireAuth, async (req, res) => {
+  try {
+    const presets = await store.deleteScreenerPreset(req.user.id, req.params.presetId);
+    res.json({ success: true, presets });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
 });
 
 module.exports = router;

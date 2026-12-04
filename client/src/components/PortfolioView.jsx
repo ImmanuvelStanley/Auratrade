@@ -1568,9 +1568,16 @@ export const PortfolioView = React.memo(function PortfolioView({
                         </div>
                       </td>
                       <td>
-                        <span className="font-mono" style={{ fontWeight: 700 }}>
-                          {tx.symbol}
-                        </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                          <span className="font-mono" style={{ fontWeight: 700 }}>
+                            {tx.symbol}
+                          </span>
+                          {(tx.strategyTag || tx.note) && (
+                            <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                              {tx.strategyTag ? `[${tx.strategyTag}] ` : ''}{tx.note || ''}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <span className="font-mono">{isDeposit ? '—' : formatSharesQty(tx.shares)}</span>

@@ -31,9 +31,12 @@ import {
   Target,
   Award,
   Compass,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Download,
+  Share2
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { defaultAllCompanies } from '../data/defaultAllCompanies';
 import { CountryFlag } from './CountryFlag';
@@ -2435,12 +2438,22 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   isActive = true
 }) {
   const { quotes, subscribeBatch, unsubscribeBatch } = useSocket();
+  const { token } = useAuth();
   const [marketData, setMarketData] = useState(allMarketMemoryCache || defaultAllCompanies);
   const [loading, setLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedRegion, setSelectedRegion] = useState('all');
-  const [selectedTier, setSelectedTier] = useState('all');
-  const [selectedSector, setSelectedSector] = useState('all');
+  const readUrlFilter = (key, fallback = '') => {
+    try {
+      if (typeof window === 'undefined') return fallback;
+      const v = new URLSearchParams(window.location.search).get(key);
+      return v !== null ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const [searchQuery, setSearchQuery] = useState(() => readUrlFilter('sq', ''));
+  const [selectedRegion, setSelectedRegion] = useState(() => readUrlFilter('region', 'all'));
+  const [selectedTier, setSelectedTier] = useState(() => readUrlFilter('tier', 'all'));
+  const [selectedSector, setSelectedSector] = useState(() => readUrlFilter('sector', 'all'));
   const readScreenerPrefs = () => {
     try {
       const k = Object.keys(localStorage).find((key) => key.startsWith('trader_workstation_prefs_'));
@@ -2468,18 +2481,18 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   }, []);
 
   // Strategy Presets & Quantitative/Technical Multi-Factor Filters
-  const [activePreset, setActivePreset] = useState('all'); // 'all' | 'ai_upside' | 'top_gainers' | 'breakout_momentum' | 'high_dividend' | 'strong_buy' | 'oversold_rebound' | 'near_52w_low'
-  const [showNumericFilters, setShowNumericFilters] = useState(false);
-  const [maxPe, setMaxPe] = useState('');
-  const [minDiv, setMinDiv] = useState('');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [perfFilter, setPerfFilter] = useState('all'); // 'all' | 'pos' | 'gainers' | 'breakout' | 'pullback'
-  const [range52Filter, setRange52Filter] = useState('all'); // 'all' | 'near_high' | 'mid' | 'near_low' | 'deep_low'
-  const [rsiFilter, setRsiFilter] = useState('all'); // 'all' | 'oversold' | 'neutral' | 'momentum'
-  const [minUpside, setMinUpside] = useState(''); // '' | '5' | '10' | '15'
-  const [ratingFilter, setRatingFilter] = useState('all'); // 'all' | 'STRONG BUY' | 'BUY' | 'HOLD'
-  const [riskFilter, setRiskFilter] = useState('all'); // 'all' | 'low' | 'moderate' | 'high'
+  const [activePreset, setActivePreset] = useState(() => readUrlFilter('preset', 'all')); // 'all' | 'ai_upside' | 'top_gainers' | 'breakout_momentum' | 'high_dividend' | 'strong_buy' | 'oversold_rebound' | 'near_52w_low'
+  const [showNumericFilters, setShowNumericFilters] = useState(() => Boolean(readUrlFilter('maxPe', '') || readUrlFilter('minDiv', '') || readUrlFilter('rsi', '')));
+  const [maxPe, setMaxPe] = useState(() => readUrlFilter('maxPe', ''));
+  const [minDiv, setMinDiv] = useState(() => readUrlFilter('minDiv', ''));
+  const [minPrice, setMinPrice] = useState(() => readUrlFilter('minPx', ''));
+  const [maxPrice, setMaxPrice] = useState(() => readUrlFilter('maxPx', ''));
+  const [perfFilter, setPerfFilter] = useState(() => readUrlFilter('perf', 'all')); // 'all' | 'pos' | 'gainers' | 'breakout' | 'pullback'
+  const [range52Filter, setRange52Filter] = useState(() => readUrlFilter('r52', 'all')); // 'all' | 'near_high' | 'mid' | 'near_low' | 'deep_low'
+  const [rsiFilter, setRsiFilter] = useState(() => readUrlFilter('rsi', 'all')); // 'all' | 'oversold' | 'neutral' | 'momentum'
+  const [minUpside, setMinUpside] = useState(() => readUrlFilter('minUp', '')); // '' | '5' | '10' | '15'
+  const [ratingFilter, setRatingFilter] = useState(() => readUrlFilter('rating', 'all')); // 'all' | 'STRONG BUY' | 'BUY' | 'HOLD'
+  const [riskFilter, setRiskFilter] = useState(() => readUrlFilter('risk', 'all')); // 'all' | 'low' | 'moderate' | 'high'
   const [savedPresetExists, setSavedPresetExists] = useState(() => {
     try { return Boolean(localStorage.getItem('auratrade_screener_saved_preset')); } catch (e) { return false; }
   });
@@ -2961,20 +2974,51 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     } catch (e) {}
   }, []);
 
+  // Sync custom screener presets with cloud account when signed in
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    fetch('/api/auth/screener-presets', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active || !json?.success || !Array.isArray(json.presets)) return;
+        if (json.presets.length > 0) {
+          setNamedPresets(json.presets);
+          try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(json.presets)); } catch {}
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [token]);
+
   const handleSaveNamedPreset = useCallback((customName) => {
     const clean = String(customName || '').trim().slice(0, 28);
     if (!clean) return;
     const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
     setNamedPresets((prev) => {
-      const next = [payload, ...prev.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      const next = [payload, ...prev.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())].slice(0, 12);
       try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
       return next;
     });
+    if (token) {
+      fetch('/api/auth/screener-presets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json?.success && Array.isArray(json.presets)) {
+            setNamedPresets(json.presets);
+          }
+        })
+        .catch(() => {});
+    }
     setPresetNameDraft('');
     setShowPresetNameInput(false);
-    setScreenerToast(`Saved preset "${clean}".`);
+    setScreenerToast(token ? `Saved "${clean}" to your account.` : `Saved preset "${clean}".`);
     setTimeout(() => setScreenerToast(''), 2500);
-  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
+  }, [token, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleApplyNamedPreset = useCallback((p) => {
     if (!p) return;
@@ -3007,7 +3051,68 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
       return next;
     });
-  }, []);
+    if (token) {
+      fetch(`/api/auth/screener-presets/${encodeURIComponent(presetId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      }).catch(() => {});
+    }
+  }, [token]);
+
+  const handleShareScreenLink = useCallback(() => {
+    try {
+      const params = new URLSearchParams();
+      params.set('tab', 'all-markets');
+      if (selectedRegion !== 'all') params.set('region', selectedRegion);
+      if (selectedTier !== 'all') params.set('tier', selectedTier);
+      if (selectedSector !== 'all') params.set('sector', selectedSector);
+      if (activePreset !== 'all') params.set('preset', activePreset);
+      if (searchQuery) params.set('sq', searchQuery);
+      if (maxPe) params.set('maxPe', maxPe);
+      if (minDiv) params.set('minDiv', minDiv);
+      if (minPrice) params.set('minPx', minPrice);
+      if (maxPrice) params.set('maxPx', maxPrice);
+      if (perfFilter !== 'all') params.set('perf', perfFilter);
+      if (range52Filter !== 'all') params.set('r52', range52Filter);
+      if (rsiFilter !== 'all') params.set('rsi', rsiFilter);
+      if (minUpside) params.set('minUp', minUpside);
+      if (ratingFilter !== 'all') params.set('rating', ratingFilter);
+      if (riskFilter !== 'all') params.set('risk', riskFilter);
+      const url = `${window.location.origin}/?${params.toString()}`;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      window.history.replaceState({}, '', `?${params.toString()}`);
+      setScreenerToast('Shareable screener URL copied.');
+      setTimeout(() => setScreenerToast(''), 2500);
+    } catch {}
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, searchQuery, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
+
+  const handleExportScreenerCsv = useCallback(() => {
+    try {
+      const list = filteredRawCompanies || [];
+      if (list.length === 0) return;
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const headers = ['Symbol', 'Name', 'Sector', 'Country', 'Exchange', 'Currency', 'Price', 'Change%', 'MarketCap', 'PE', 'DividendYield%', '52WHigh', '52WLow', 'TargetGain%'];
+      const rows = list.map((c) => [
+        esc(c.symbol), esc(c.name), esc(c.sector), esc(c.country), esc(c.exchange), esc(c.currency),
+        Number(c.price || 0).toFixed(2), Number(c.changePercent || 0).toFixed(2), esc(c.marketCapFormatted || c.marketCap),
+        c.peRatio || '', c.dividendYield || '', c.fiftyTwoWeekHigh || '', c.fiftyTwoWeekLow || '', c.forecastGainPercent || ''
+      ].join(','));
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `auratrade-screener-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setScreenerToast(`Exported ${list.length} screened assets (CSV).`);
+      setTimeout(() => setScreenerToast(''), 2500);
+    } catch {}
+  }, [filteredRawCompanies]);
 
   // Paginated companies slice calculation on raw filtered data
   const totalItems = filteredRawCompanies.length;
@@ -3649,14 +3754,32 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             )}
           </div>
 
-          <button
-            type="button"
-            className={`btn ${showScreenerGuide ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
-            onClick={() => setShowScreenerGuide((p) => !p)}
-            title="Show how Filter Studio, Presets, Telemetry & Quick Actions work"
-          >
-            <HelpCircle size={12} /> {showScreenerGuide ? 'Hide Guide' : 'How It Works'}
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary screener-dock-btn"
+              onClick={handleExportScreenerCsv}
+              title="Export filtered screener table to CSV"
+            >
+              <Download size={12} /> CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary screener-dock-btn"
+              onClick={handleShareScreenLink}
+              title="Copy shareable link to this custom screen"
+            >
+              <Share2 size={12} /> Share
+            </button>
+            <button
+              type="button"
+              className={`btn ${showScreenerGuide ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
+              onClick={() => setShowScreenerGuide((p) => !p)}
+              title="Show how Filter Studio, Presets, Telemetry & Quick Actions work"
+            >
+              <HelpCircle size={12} /> {showScreenerGuide ? 'Hide Guide' : 'How It Works'}
+            </button>
+          </div>
         </div>
 
         {showScreenerGuide && (

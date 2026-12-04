@@ -28,6 +28,31 @@ async function requireAuth(req, res, next) {
   }
 }
 
+function isUserAdmin(user) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  const email = String(user.email || '').trim().toLowerCase();
+  return Boolean(email && Array.isArray(config.adminEmails) && config.adminEmails.includes(email));
+}
+
+/**
+ * Protects shared infrastructure endpoints in public production deployments.
+ * Allows all authenticated users in local dev/test unless ADMIN_EMAILS is configured.
+ */
+function requireAdminInProd(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: 'Authentication required.' });
+  }
+  const enforce = config.isProduction || (Array.isArray(config.adminEmails) && config.adminEmails.length > 0);
+  if (enforce && !isUserAdmin(req.user)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Administrator privileges required to modify shared server market feed settings.'
+    });
+  }
+  next();
+}
+
 async function optionalAuth(req, res, next) {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -49,4 +74,4 @@ async function optionalAuth(req, res, next) {
   next();
 }
 
-module.exports = { requireAuth, optionalAuth };
+module.exports = { requireAuth, optionalAuth, requireAdminInProd, isUserAdmin };

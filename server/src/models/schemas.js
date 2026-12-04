@@ -13,6 +13,7 @@ const UserSchema = new mongoose.Schema({
   avatar: { type: String, default: null },
   minBalance: { type: Number, default: 100 },
   traderProfile: { type: mongoose.Schema.Types.Mixed, default: null },
+  screenerPresets: { type: [mongoose.Schema.Types.Mixed], default: [] },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { timestamps: true });
 
@@ -38,6 +39,8 @@ const PortfolioSchema = new mongoose.Schema({
     status: { type: String, default: 'PENDING' }, // PENDING | FILLED | CANCELLED | REJECTED
     fillPrice: { type: Number, default: null },
     rejectReason: { type: String, default: null },
+    strategyTag: { type: String, default: '' },
+    note: { type: String, default: '' },
     createdAt: { type: String, default: () => new Date().toISOString() },
     filledAt: { type: String, default: null }
   }],
@@ -49,6 +52,8 @@ const PortfolioSchema = new mongoose.Schema({
     price: { type: Number, required: true },
     executionMode: { type: String, default: 'MARKET' },
     realizedPnL: { type: Number, default: null },
+    strategyTag: { type: String, default: '' },
+    note: { type: String, default: '' },
     timestamp: { type: String, default: () => new Date().toISOString() }
   }]
 }, { timestamps: true });

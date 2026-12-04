@@ -85,4 +85,34 @@ describe('Production Readiness Unit Suite', () => {
     assert.equal(store.isUserDeleted(created.id), true);
     assert.equal(await store.findUserById(created.id), null);
   });
+
+  it('requireAdminInProd restricts shared feed edits to ADMIN_EMAILS in production', () => {
+    const { requireAdminInProd } = require('../server/src/middleware/authMiddleware');
+    const origAdmins = config.adminEmails;
+    const origProd = config.isProduction;
+    try {
+      config.isProduction = true;
+      config.adminEmails = ['owner@auratrade.in'];
+
+      let nextCalled = false;
+      let statusCode = 200;
+      const resMock = {
+        status(code) { statusCode = code; return this; },
+        json() { return this; }
+      };
+
+      requireAdminInProd({ user: { id: 'u1', email: 'random@user.com', role: 'user' } }, resMock, () => { nextCalled = true; });
+      assert.equal(nextCalled, false);
+      assert.equal(statusCode, 403);
+
+      nextCalled = false;
+      statusCode = 200;
+      requireAdminInProd({ user: { id: 'u2', email: 'owner@auratrade.in', role: 'user' } }, resMock, () => { nextCalled = true; });
+      assert.equal(nextCalled, true);
+      assert.equal(statusCode, 200);
+    } finally {
+      config.adminEmails = origAdmins;
+      config.isProduction = origProd;
+    }
+  });
 });

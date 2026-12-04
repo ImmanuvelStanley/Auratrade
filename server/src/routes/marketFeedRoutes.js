@@ -3,18 +3,19 @@ const router = express.Router();
 const marketFeedManager = require('../services/marketFeedManager');
 const marketDataService = require('../services/marketDataService');
 const alertEngine = require('../services/alertEngine');
-const { requireAuth } = require('../middleware/authMiddleware');
+const { requireAuth, optionalAuth, requireAdminInProd, isUserAdmin } = require('../middleware/authMiddleware');
 
 // Public status (secrets & API keys are strictly masked)
-router.get('/status', (req, res) => {
+router.get('/status', optionalAuth, (req, res) => {
   res.json({
     success: true,
+    isAdmin: isUserAdmin(req.user) || (!require('../config').isProduction && (require('../config').adminEmails || []).length === 0),
     data: marketFeedManager.getPublicStatus()
   });
 });
 
-// Update feed provider priority, API keys, or webhook secret (authenticated)
-router.post('/config', requireAuth, (req, res) => {
+// Update feed provider priority, API keys, or webhook secret (admin in production)
+router.post('/config', requireAuth, requireAdminInProd, (req, res) => {
   try {
     const status = marketFeedManager.updateConfig(req.body || {});
     res.json({
@@ -98,7 +99,7 @@ router.post('/webhook', async (req, res) => {
 });
 
 // Signed-in UI Helper: Push a sample live webhook tick into the pipeline
-router.post('/webhook/simulate', requireAuth, async (req, res) => {
+router.post('/webhook/simulate', requireAuth, requireAdminInProd, async (req, res) => {
   try {
     const { symbol = 'AAPL', deltaPercent = 0.45, price } = req.body || {};
     const currentQuote = await marketDataService.getQuote(symbol);

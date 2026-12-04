@@ -677,4 +677,54 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     const postDelExport = await fetch(`${baseUrl}/api/auth/me/export`, { headers });
     assert.equal(postDelExport.status, 401);
   });
+
+  it('persists cloud screener presets and portfolio trade journal notes + analytics per user', async () => {
+    const email = `screener_journal_${Date.now()}@auratrade.test`;
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.55' },
+      body: JSON.stringify({ name: 'Screener Journal Trader', email, password: 'Password123!' })
+    }).then((r) => r.json());
+    assert.equal(reg.success, true);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}`, 'X-Forwarded-For': '10.20.30.55' };
+
+    // Cloud screener preset save/list/delete
+    const savedRes = await fetch(`${baseUrl}/api/auth/screener-presets`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: 'pre_smoke_1', name: 'Value Leaders', maxPe: '25', selectedRegion: 'us' })
+    }).then((r) => r.json());
+    assert.equal(savedRes.success, true);
+    assert.ok(savedRes.presets.some((p) => p.name === 'Value Leaders'));
+
+    const listRes = await fetch(`${baseUrl}/api/auth/screener-presets`, { headers }).then((r) => r.json());
+    assert.equal(listRes.success, true);
+    assert.ok(listRes.presets.some((p) => p.name === 'Value Leaders'));
+
+    const delPresetRes = await fetch(`${baseUrl}/api/auth/screener-presets/pre_smoke_1`, { method: 'DELETE', headers }).then((r) => r.json());
+    assert.equal(delPresetRes.success, true);
+    assert.equal(delPresetRes.presets.some((p) => p.id === 'pre_smoke_1'), false);
+
+    // Trade with journal tag & note + update + analytics
+    const buyRes = await fetch(`${baseUrl}/api/portfolio/trade`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'AAPL', type: 'BUY', shares: 1, strategyTag: 'Breakout', note: 'Initial volume thrust' })
+    }).then((r) => r.json());
+    assert.equal(buyRes.success, true);
+    assert.equal(buyRes.trade.strategyTag, 'Breakout');
+    assert.equal(buyRes.trade.note, 'Initial volume thrust');
+
+    const patchTx = await fetch(`${baseUrl}/api/portfolio/transactions/${encodeURIComponent(buyRes.trade.id)}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ note: 'Updated journal thesis' })
+    }).then((r) => r.json());
+    assert.equal(patchTx.success, true);
+    assert.equal(patchTx.transaction.note, 'Updated journal thesis');
+
+    const analyticsRes = await fetch(`${baseUrl}/api/portfolio/journal-analytics`, { headers }).then((r) => r.json());
+    assert.equal(analyticsRes.success, true);
+    assert.ok(analyticsRes.breakdown.some((b) => b.strategy === 'Breakout' && b.trades >= 1));
+  });
 });

@@ -111,7 +111,7 @@ router.get('/', optionalAuth, async (req, res) => {
 router.post('/trade', requireAuth, async (req, res) => {
   try {
     const userId = req.user.id;
-    const { symbol, type, shares, allowReserveBreach, orderKind = 'MARKET', limitPrice, stopLossPrice, takeProfitPrice } = req.body;
+    const { symbol, type, shares, allowReserveBreach, orderKind = 'MARKET', limitPrice, stopLossPrice, takeProfitPrice, strategyTag = '', note = '' } = req.body;
     if (!symbol || !type || !shares) {
       return res.status(400).json({ success: false, error: 'Symbol, trade type (BUY/SELL), and shares are required.' });
     }
@@ -138,7 +138,9 @@ router.post('/trade', requireAuth, async (req, res) => {
         orderKind: kind,
         shares: qty,
         targetPrice: targetPx,
-        allowReserveBreach: Boolean(allowReserveBreach)
+        allowReserveBreach: Boolean(allowReserveBreach),
+        strategyTag,
+        note
       });
       return res.json({
         success: true,
@@ -155,7 +157,9 @@ router.post('/trade', requireAuth, async (req, res) => {
       shares: qty,
       price: livePrice,
       allowReserveBreach: Boolean(allowReserveBreach),
-      executionMode: 'MARKET'
+      executionMode: 'MARKET',
+      strategyTag,
+      note
     });
 
     // If BUY executed with optional Stop-Loss / Take-Profit targets, attach OCO protective SELL brackets
@@ -204,7 +208,7 @@ router.post('/trade', requireAuth, async (req, res) => {
 router.post('/orders', requireAuth, async (req, res) => {
   try {
     const userId = req.user.id;
-    const { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct, allowReserveBreach } = req.body;
+    const { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct, allowReserveBreach, strategyTag = '', note = '' } = req.body;
     const result = await store.createPendingOrder(userId, {
       symbol,
       type,
@@ -212,7 +216,9 @@ router.post('/orders', requireAuth, async (req, res) => {
       shares,
       targetPrice,
       trailingPct,
-      allowReserveBreach
+      allowReserveBreach,
+      strategyTag,
+      note
     });
     res.json({
       success: true,
@@ -313,6 +319,45 @@ router.post('/reset', requireAuth, async (req, res) => {
         transactions: []
       }
     });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Update trade journal tag / note on an executed transaction
+router.patch('/transactions/:txId', requireAuth, async (req, res) => {
+  try {
+    const tx = await store.updateTransactionJournal(req.user.id, req.params.txId, req.body || {});
+    res.json({ success: true, transaction: tx });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Aggregated strategy performance analytics across the trader's journaled executions
+router.get('/journal-analytics', requireAuth, async (req, res) => {
+  try {
+    const portfolio = await store.getPortfolio(req.user.id);
+    const byStrategy = {};
+    for (const tx of portfolio.transactions || []) {
+      if (tx.type !== 'BUY' && tx.type !== 'SELL') continue;
+      const tag = tx.strategyTag || 'Untagged';
+      if (!byStrategy[tag]) {
+        byStrategy[tag] = { strategy: tag, trades: 0, closedTrades: 0, wins: 0, realizedPnL: 0 };
+      }
+      byStrategy[tag].trades += 1;
+      if (tx.type === 'SELL' && tx.realizedPnL !== null && tx.realizedPnL !== undefined) {
+        const pnl = Number(tx.realizedPnL) || 0;
+        byStrategy[tag].closedTrades += 1;
+        if (pnl > 0) byStrategy[tag].wins += 1;
+        byStrategy[tag].realizedPnL = parseFloat((byStrategy[tag].realizedPnL + pnl).toFixed(2));
+      }
+    }
+    const breakdown = Object.values(byStrategy).map((s) => ({
+      ...s,
+      winRate: s.closedTrades > 0 ? parseFloat(((s.wins / s.closedTrades) * 100).toFixed(1)) : null
+    }));
+    res.json({ success: true, breakdown });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

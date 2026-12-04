@@ -32,11 +32,17 @@ const config = {
     NSE: (process.env.FEED_ROUTE_NSE || 'auto').trim().toLowerCase(),
     MCX: (process.env.FEED_ROUTE_MCX || 'auto').trim().toLowerCase()
   },
-  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-  appleClientId: process.env.APPLE_CLIENT_ID || '',
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+  appleClientId: (process.env.APPLE_CLIENT_ID || '').trim(),
+  adminEmails: (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
   // Escape hatches (explicit opt-in only). Never enable these for a real public deployment.
   allowFileStore: parseBool(process.env.ALLOW_FILE_STORE, !isProduction),
   allowSimulator: parseBool(process.env.ALLOW_SIMULATOR, !isProduction),
+  allowUnverifiedOAuth: parseBool(process.env.ALLOW_UNVERIFIED_OAUTH, !isProduction),
   defaultSymbols: ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'TSLA', 'META', 'SPY', 'QQQ', 'GOLD', 'SILVER', 'GOLD.MCX', 'SILVER.MCX']
 };
 

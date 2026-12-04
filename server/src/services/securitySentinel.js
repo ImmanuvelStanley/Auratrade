@@ -103,7 +103,7 @@ class SecuritySentinel {
       // Remote Code Execution / Shell Command Injection
       commandInjection: [
         /(;\s*|\b(curl|wget|bash|sh|zsh|powershell|cmd\.exe)\b\s+.*http)/i,
-        /(\b(whoami|id|cat\s+\/etc\/passwd|uname\s+-a|dir\s+c:)\b)/i,
+        /((?:[;|&`]\s*|\$\(\s*)(whoami|id)\b|\b(cat\s+\/etc\/passwd|uname\s+-a|dir\s+c:)\b)/i,
         /(`[^`]+`|\$\([^)]+\))/
       ],
 

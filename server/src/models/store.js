@@ -1223,6 +1223,19 @@ class DataStore {
     return portfolio;
   }
 
+  async updateTransactionJournal(userId, txId, { strategyTag, note } = {}) {
+    const portfolio = await this.getPortfolio(userId);
+    const tx = (portfolio.transactions || []).find((t) => t.id === txId);
+    if (!tx) throw new Error('Transaction not found.');
+    if (strategyTag !== undefined) tx.strategyTag = String(strategyTag || '').trim().slice(0, 32);
+    if (note !== undefined) tx.note = String(note || '').trim().slice(0, 240);
+    this.save(true);
+    if (this.isMongoConnected) {
+      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(() => {});
+    }
+    return tx;
+  }
+
   async depositFunds(userId, amount, paymentMethod = 'Instant Transfer', note = '') {
     const depositAmt = parseFloat(amount);
     if (isNaN(depositAmt) || depositAmt <= 0) {
@@ -1281,7 +1294,7 @@ class DataStore {
     return { portfolio, transaction: tx };
   }
 
-  async executeTrade(userId, { symbol, type, shares, price, allowReserveBreach = false, executionMode = 'MARKET' }) {
+  async executeTrade(userId, { symbol, type, shares, price, allowReserveBreach = false, executionMode = 'MARKET', strategyTag = '', note = '' }) {
     const sym = symbol.toUpperCase().trim();
     const roundQty = (val) => Math.round(val * 10000) / 10000;
     let qty = roundQty(parseFloat(shares));
@@ -1351,6 +1364,8 @@ class DataStore {
       price: unitPrice,
       executionMode,
       realizedPnL,
+      strategyTag: String(strategyTag || '').trim().slice(0, 32),
+      note: String(note || '').trim().slice(0, 240),
       timestamp: new Date().toISOString()
     };
     portfolio.transactions.unshift(tx);
@@ -1364,7 +1379,7 @@ class DataStore {
     return { portfolio, transaction: tx };
   }
 
-  async createPendingOrder(userId, { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct = null, allowReserveBreach = false, ocoGroupId = null }) {
+  async createPendingOrder(userId, { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct = null, allowReserveBreach = false, ocoGroupId = null, strategyTag = '', note = '' }) {
     const sym = String(symbol || '').toUpperCase().trim();
     const qty = Math.round(parseFloat(shares) * 10000) / 10000;
     const trigger = parseFloat(targetPrice);
@@ -1415,6 +1430,8 @@ class DataStore {
       trailingHigh: (kind === 'STOP_LOSS' && Number.isFinite(trail) && trail > 0) ? parseFloat((trigger / (1 - trail / 100)).toFixed(2)) : null,
       allowReserveBreach: Boolean(allowReserveBreach),
       ocoGroupId: ocoGroupId || null,
+      strategyTag: String(strategyTag || '').trim().slice(0, 32),
+      note: String(note || '').trim().slice(0, 240),
       status: 'PENDING',
       fillPrice: null,
       rejectReason: null,
@@ -1610,6 +1627,42 @@ class DataStore {
 
   getMarketFeedConfig() {
     return this.appConfig.get('marketFeedConfig') || null;
+  }
+
+  async getScreenerPresets(userId) {
+    const user = await this.findUserById(userId);
+    return Array.isArray(user?.screenerPresets) ? user.screenerPresets : [];
+  }
+
+  async saveScreenerPreset(userId, preset) {
+    const user = await this.findUserById(userId);
+    if (!user) throw new Error('User not found.');
+    const existing = Array.isArray(user.screenerPresets) ? user.screenerPresets : [];
+    const nameLower = String(preset?.name || '').trim().toLowerCase();
+    const record = {
+      ...preset,
+      id: preset.id || `pre_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+      name: String(preset.name || 'Custom Screen').trim().slice(0, 32),
+      updatedAt: new Date().toISOString()
+    };
+    user.screenerPresets = [record, ...existing.filter((p) => String(p.name || '').trim().toLowerCase() !== nameLower)].slice(0, 12);
+    this.save();
+    if (this.isMongoConnected) {
+      User.updateOne({ id: user.id }, { $set: { screenerPresets: user.screenerPresets } }).catch(() => {});
+    }
+    return user.screenerPresets;
+  }
+
+  async deleteScreenerPreset(userId, presetId) {
+    const user = await this.findUserById(userId);
+    if (!user) throw new Error('User not found.');
+    const existing = Array.isArray(user.screenerPresets) ? user.screenerPresets : [];
+    user.screenerPresets = existing.filter((p) => p.id !== presetId);
+    this.save();
+    if (this.isMongoConnected) {
+      User.updateOne({ id: user.id }, { $set: { screenerPresets: user.screenerPresets } }).catch(() => {});
+    }
+    return user.screenerPresets;
   }
 
   saveMarketFeedConfig(cfg) {

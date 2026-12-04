@@ -82,6 +82,8 @@ export function TradeModal({
   const [usdAmount, setUsdAmount] = useState('100');
   const [stopLossPrice, setStopLossPrice] = useState('');
   const [takeProfitPrice, setTakeProfitPrice] = useState('');
+  const [strategyTag, setStrategyTag] = useState('');
+  const [journalNote, setJournalNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -302,7 +304,9 @@ export function TradeModal({
             shares: numShares,
             targetPrice: parsedLimitPrice,
             trailingPct: (orderKind === 'STOP_LOSS' && orderType === 'SELL' && trailingPct) ? parseFloat(trailingPct) : undefined,
-            allowReserveBreach
+            allowReserveBreach,
+            strategyTag,
+            note: journalNote
           }
         : {
             symbol,
@@ -312,7 +316,9 @@ export function TradeModal({
             orderKind,
             limitPrice: orderKind === 'LIMIT' ? parsedLimitPrice : undefined,
             stopLossPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedSL) ? parsedSL : undefined,
-            takeProfitPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedTP) ? parsedTP : undefined
+            takeProfitPrice: (orderKind === 'MARKET' && orderType === 'BUY' && parsedTP) ? parsedTP : undefined,
+            strategyTag,
+            note: journalNote
           };
 
       const res = await fetch(endpoint, {
@@ -1581,6 +1587,35 @@ export function TradeModal({
                 </div>
               </div>
             )}
+
+            {/* OPTIONAL TRADE JOURNAL STRATEGY TAG & NOTE */}
+            <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '0.45rem' }}>
+              <select
+                className="input-field"
+                aria-label="Strategy Tag (Optional)"
+                value={strategyTag}
+                onChange={(e) => setStrategyTag(e.target.value)}
+                style={{ fontSize: '0.76rem', padding: '0.38rem 0.5rem' }}
+              >
+                <option value="">Strategy Tag...</option>
+                <option value="Breakout">Breakout</option>
+                <option value="Swing">Swing</option>
+                <option value="Value">Value</option>
+                <option value="Dividend">Dividend</option>
+                <option value="Earnings">Earnings</option>
+                <option value="Hedge">Hedge</option>
+              </select>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="Trade journal note (optional entry thesis)..."
+                aria-label="Trade journal note"
+                maxLength={180}
+                value={journalNote}
+                onChange={(e) => setJournalNote(e.target.value)}
+                style={{ fontSize: '0.76rem', padding: '0.38rem 0.6rem' }}
+              />
+            </div>
 
             {/* INSTITUTIONAL FINANCIAL LEDGER & SAFE ZONE RESERVE */}
             <div

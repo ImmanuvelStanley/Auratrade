@@ -27,22 +27,25 @@ export function MarketFeedIntegrationCard() {
   const [simulatingWebhook, setSimulatingWebhook] = useState(false);
   const [feedback, setFeedback] = useState(null); // { ok: boolean, text: string }
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(true);
 
   const loadStatus = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/market-feed/status');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch('/api/market-feed/status', { headers });
       const json = await res.json();
       if (json.success && json.data) {
         setStatus(json.data);
         setPreferredProvider(json.data.preferredProvider || 'auto');
+        if (json.isAdmin !== undefined) setIsAdmin(Boolean(json.isAdmin));
       }
     } catch (err) {
       setFeedback({ ok: false, text: `Unable to load feed status: ${err.message}` });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     loadStatus();
@@ -201,6 +204,12 @@ export function MarketFeedIntegrationCard() {
           <RefreshCw size={13} /> Refresh Status
         </button>
       </div>
+
+      {!isAdmin && (
+        <div style={{ padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', color: 'var(--text-amber)', fontSize: '0.76rem', fontWeight: 600 }}>
+          Read-only status: Shared server feed keys and routing priority are managed by workspace administrators (`ADMIN_EMAILS`).
+        </div>
+      )}
 
       {/* Provider Priority Selector */}
       <div style={{ padding: '0.95rem 1rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
