@@ -215,9 +215,9 @@ const run = async () => {
       const dockCells = document.querySelectorAll('.opening-telemetry-cell').length;
       const strategyPills = document.querySelectorAll('.screener-command-dock .screener-strategy-pill').length;
       const bandCount = document.querySelectorAll('.screener-command-dock .screener-band').length;
+      const ddFields = document.querySelectorAll('.screener-command-dock .screener-dd-field').length;
       const controlChips = document.querySelectorAll('.screener-command-dock .screener-control-chip').length;
       const sortJoin = document.querySelector('.screener-command-dock .screener-sort-join');
-      const regionTabs = document.querySelectorAll('.screener-command-dock .screener-region-tab').length;
       const bodyTxt = document.body.innerText || '';
       const headlineEl = document.querySelector('.opening-hero-headline');
       const accentEl = document.querySelector('.opening-headline-accent');
@@ -230,11 +230,9 @@ const run = async () => {
         hasWave: !!wave,
         hasCta: !!cta,
         dockCells,
-        strategyPills,
-        bandCount,
+        ddFields,
         controlChips,
         hasSortJoin: !!sortJoin,
-        regionTabs,
         nativeSelects: document.querySelectorAll('.screener-command-dock select').length,
         hasProFont: /Times New Roman/i.test(headlineFont) && accentStyle === 'normal',
         hasRemovedAlphaBtn: !/AI 30D Alpha Picks/i.test(bodyTxt),
@@ -247,12 +245,10 @@ const run = async () => {
     assert.equal(openingHeroCheck.hasWave, true, 'Pulse Observatory SVG waveform must render');
     assert.equal(openingHeroCheck.hasCta, true, 'Workstation primary CTA must render in opening stage');
     assert.equal(openingHeroCheck.dockCells, 4, 'Telemetry dock must render 4 metric slots');
-    assert.equal(openingHeroCheck.strategyPills, 5, 'Clean strategy segmented bar must render 5 essential options');
-    assert.equal(openingHeroCheck.bandCount, 3, 'Screener command dock must organize controls into 3 clean bands');
-    assert.equal(openingHeroCheck.controlChips, 2, 'Refine band must organize Cap & Sector into 2 clean control chips');
+    assert.equal(openingHeroCheck.ddFields, 6, 'Unified screener dropdown bar must render 6 labeled filter fields');
+    assert.equal(openingHeroCheck.controlChips, 5, 'Strategy, Market, Cap, Sector, and Columns must render as clean ModernSelect dropdowns');
     assert.equal(openingHeroCheck.hasSortJoin, true, 'Unified Sort split control must render cleanly');
-    assert.equal(openingHeroCheck.nativeSelects, 0, 'Cap, Sector, and Sort must use custom ModernSelect instead of native OS select');
-    assert.ok(openingHeroCheck.regionTabs >= 6, 'Clean region hairline selector strip must render global regions');
+    assert.equal(openingHeroCheck.nativeSelects, 0, 'All screener dropdowns must use custom ModernSelect instead of native OS select');
 
     // Verify ModernSelect custom glass popover opens cleanly aligned inside viewport bounds
     await evalJs(`(() => {
@@ -895,38 +891,35 @@ const run = async () => {
       }
       if (tab === 'All Companies Market') {
         const mobileAlign = await evalJs(`(() => {
-          const strat = document.querySelector('.screener-strategy-segment');
-          const reg = document.querySelector('.screener-region-rail');
+          const ddBar = document.querySelector('.screener-dropdown-bar');
           const bar = document.querySelector('.screener-pagination-bar');
           const vm = document.querySelector('.screener-pagination-viewmode');
           const sz = document.querySelector('.screener-pagination-size');
-          if (!strat || !reg || !bar || !vm || !sz) return { found: false };
+          if (!ddBar || !bar || !vm || !sz) return { found: false };
           const br = bar.getBoundingClientRect();
           const vmr = vm.getBoundingClientRect();
           const szr = sz.getBoundingClientRect();
           const barCx = (br.left + br.right) / 2;
           const vmCx = (vmr.left + vmr.right) / 2;
           const szCx = (szr.left + szr.right) / 2;
-          const stratPills = Array.from(document.querySelectorAll('.screener-strategy-pill'));
-          const allPillsBordered = stratPills.length >= 5 && stratPills.every((el) => {
+          const ddTriggers = Array.from(ddBar.querySelectorAll('.screener-control-chip, .screener-sort-join'));
+          const allDropdownsBordered = ddTriggers.length >= 6 && ddTriggers.every((el) => {
             const cs = window.getComputedStyle(el);
             return parseFloat(cs.borderTopWidth) >= 1 && cs.borderTopColor !== 'transparent' && cs.borderTopColor !== 'rgba(0, 0, 0, 0)';
           });
           return {
             found: true,
-            stratNoOverflow: strat.scrollWidth <= strat.clientWidth + 2,
-            regNoOverflow: reg.scrollWidth <= reg.clientWidth + 2,
+            ddNoOverflow: ddBar.scrollWidth <= ddBar.clientWidth + 2,
             viewmodeCentered: Math.abs(vmCx - barCx) <= 8,
             sizeCentered: Math.abs(szCx - barCx) <= 8,
-            allPillsBordered
+            allDropdownsBordered
           };
         })()`);
         assert.equal(mobileAlign.found, true, 'Mobile 390px All Companies Market controls must be rendered');
-        assert.equal(mobileAlign.stratNoOverflow, true, 'Mobile 390px Strategy segment must wrap without horizontal cutoff');
-        assert.equal(mobileAlign.regNoOverflow, true, 'Mobile 390px Markets rail must wrap without horizontal cutoff');
+        assert.equal(mobileAlign.ddNoOverflow, true, 'Mobile 390px unified dropdown bar must wrap cleanly without horizontal cutoff');
         assert.equal(mobileAlign.viewmodeCentered, true, 'Mobile 390px Table/Cards switcher must align centered');
         assert.equal(mobileAlign.sizeCentered, true, 'Mobile 390px View page-size bar must align centered');
-        assert.equal(mobileAlign.allPillsBordered, true, 'Mobile 390px Strategy pills must all have visible tactile borders');
+        assert.equal(mobileAlign.allDropdownsBordered, true, 'Mobile 390px screener dropdowns must all have visible tactile borders');
       }
       if (tab === 'Gold & Silver Market') {
         const bullionMobile = await evalJs(`(() => {

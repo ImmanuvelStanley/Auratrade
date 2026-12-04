@@ -3572,58 +3572,37 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           </div>
         </div>
 
-        {/* Band 1: Quick Strategy Tabs */}
-        <div className="screener-band screener-band--discovery">
-          <span className="screener-band-kicker">Strategy</span>
-          <div className="screener-strategy-segment" role="group" aria-label="Screener quick strategies">
-            {presets.map((p) => {
-              const Icon = p.icon;
-              const isSelected = activePreset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  className={`screener-strategy-pill${isSelected ? ' active' : ''}`}
-                  onClick={() => setActivePreset(p.id)}
-                >
-                  <Icon size={13} />
-                  <span>{p.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Band 2: Clean Hairline Global Region Selector */}
-        <div className="screener-band screener-band--regions">
-          <span className="screener-band-kicker">Markets</span>
-          <div className="screener-region-rail" role="tablist" aria-label="Filter by geographic market">
-            {regions.map((reg) => {
-              const isSelected = selectedRegion === reg.id;
-              return (
-                <button
-                  key={reg.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={`screener-region-tab${isSelected ? ' active' : ''}`}
-                  onClick={() => setSelectedRegion(reg.id)}
-                >
-                  {reg.flagCode && <CountryFlag countryCode={reg.flagCode} size="xs" />}
-                  <span>{reg.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Band 3: Unified Refine (Cap + Sector) & Display (Columns + Sort) */}
-        <div className="screener-band screener-band--utility">
-          <span className="screener-band-kicker">Refine</span>
-          <div className={`screener-utility-track${viewMode !== 'table' ? ' is-compact-3col' : ''}`}>
+        {/* Unified Compact Dropdown Filter Bar (Strategy | Market | Cap | Sector | Columns | Sort) */}
+        <div className={`screener-dropdown-bar${viewMode !== 'table' ? ' is-5col' : ''}`}>
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Strategy</span>
             <ModernSelect
-              prefix="Cap"
+              ariaLabel="Filter by Strategy Preset"
+              menuTitle="Screening Strategy"
+              value={activePreset}
+              onChange={setActivePreset}
+              options={presets.map((p) => ({ value: p.id, label: p.label }))}
+              menuWidth={230}
+              align="left"
+            />
+          </div>
+
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Market</span>
+            <ModernSelect
+              ariaLabel="Filter by Geographic Market"
+              menuTitle="Global Markets"
+              value={selectedRegion}
+              onChange={setSelectedRegion}
+              options={regions.map((r) => ({ value: r.id, label: r.label }))}
+              menuWidth={230}
+              align="left"
+            />
+          </div>
+
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Market Cap</span>
+            <ModernSelect
               ariaLabel="Filter by Market Cap Tier"
               menuTitle="Market Cap Tier"
               value={selectedTier}
@@ -3632,9 +3611,11 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
               menuWidth={236}
               align="left"
             />
+          </div>
 
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Sector</span>
             <ModernSelect
-              prefix="Sector"
               ariaLabel="Filter by Industry Sector"
               menuTitle="Industry & Asset Class"
               value={selectedSector}
@@ -3644,43 +3625,32 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
               menuWidth={392}
               align="left"
             />
+          </div>
 
-            {viewMode === 'table' && (
-              <div className="column-view-segmented screener-col-tabs" role="group" aria-label="Table column preset">
-                <button
-                  type="button"
-                  className={`column-view-btn ${columnView === 'standard' ? 'active' : ''}`}
-                  onClick={() => setColumnView('standard')}
-                >
-                  Standard
-                </button>
-                <button
-                  type="button"
-                  className={`column-view-btn ${columnView === 'valuation' ? 'active' : ''}`}
-                  onClick={() => setColumnView('valuation')}
-                >
-                  Valuation
-                </button>
-                <button
-                  type="button"
-                  className={`column-view-btn ${columnView === 'ai_quant' ? 'active' : ''}`}
-                  onClick={() => setColumnView('ai_quant')}
-                >
-                  AI &amp; Risk
-                </button>
-                <button
-                  type="button"
-                  className={`column-view-btn ${columnView === 'technicals' ? 'active' : ''}`}
-                  onClick={() => setColumnView('technicals')}
-                >
-                  Technicals
-                </button>
-              </div>
-            )}
+          {viewMode === 'table' && (
+            <div className="screener-dd-field screener-dd-field--columns">
+              <span className="screener-dd-label">Columns</span>
+              <ModernSelect
+                ariaLabel="Table Column Preset"
+                menuTitle="Table Column View"
+                value={columnView}
+                onChange={setColumnView}
+                options={[
+                  { value: 'standard', label: 'Standard' },
+                  { value: 'valuation', label: 'Valuation' },
+                  { value: 'ai_quant', label: 'AI & Risk' },
+                  { value: 'technicals', label: 'Technicals' }
+                ]}
+                menuWidth={200}
+                align="right"
+              />
+            </div>
+          )}
 
+          <div className="screener-dd-field screener-dd-field--sort">
+            <span className="screener-dd-label">Sort By</span>
             <div className="screener-sort-join">
               <ModernSelect
-                prefix="Sort"
                 ariaLabel="Sort companies by metric"
                 menuTitle="Sort Assets By"
                 value={sortBy}
