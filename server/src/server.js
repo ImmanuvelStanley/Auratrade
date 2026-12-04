@@ -6,6 +6,7 @@ const cors = require('cors');
 
 const path = require('path');
 const fs = require('fs');
+const zlib = require('zlib');
 
 const config = require('./config');
 const { setupSocketManager } = require('./socket/socketManager');
@@ -116,6 +117,30 @@ app.use(securityMiddleware.threatDetector);
 
 // 4. Adaptive Rate Limiter & Anti-Scraping Defense
 app.use(securityMiddleware.adaptiveRateLimiter);
+
+// 5. Lightweight Built-In Gzip Compression for JSON API payloads (> 2KB)
+app.use('/api', (req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip')) return next();
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      const payload = JSON.stringify(body);
+      if (payload.length < 2048) {
+        return origJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(payload, 'utf8'));
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      return res.send(compressed);
+    } catch {
+      return origJson(body);
+    }
+  };
+  next();
+});
 
 // Real-Time Socket.io Server Setup
 const io = new Server(server, {
@@ -237,9 +262,11 @@ if (hasClientDist) {
   app.use(express.static(clientDistPath, {
     maxAge: '1d',
     setHeaders: (res, filePath) => {
-      // Ensure index.html is never cached so that client deployments update instantly
-      if (filePath.endsWith('index.html')) {
+      // Ensure index.html & sw.js are never cached so deployments update immediately
+      if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       }
     }
   }));

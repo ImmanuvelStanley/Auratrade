@@ -899,6 +899,15 @@ export function App() {
                       onOpenDeepRecord={handleOpenDeepRecord}
                       onOpenTradeModal={handleOpenTrade}
                       onOpenAlertModal={handleOpenAlertModal}
+                      onOpenAutoPredictor={handleOpenAutoPredictor}
+                      onNavigateTab={(tab) => {
+                        const gated = ['watchlist-alerts', 'watchlist', 'alerts', 'portfolio', 'profile'].includes(tab);
+                        if (gated && !token) {
+                          setIsAuthModalOpen(true);
+                          return;
+                        }
+                        setActiveTab(tab);
+                      }}
                       watchlistSymbols={watchlistSymbols}
                       onAddToWatchlist={handleAddToWatchlist}
                       onRemoveFromWatchlist={handleRemoveFromWatchlist}

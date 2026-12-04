@@ -267,6 +267,90 @@ router.get('/all-markets', async (req, res) => {
   }
 });
 
+// Institutional Market Pulse Summary: live sector performance, sentiment breadth & top movers
+router.get('/market-pulse-summary', async (req, res) => {
+  try {
+    const cacheKey = 'cache:market_pulse_summary:v1';
+    const cached = await cacheService.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: JSON.parse(cached), cached: true });
+    }
+
+    const marketResult = await marketDataService.getAllMarketCompanies({
+      region: 'all',
+      tier: 'all',
+      sector: 'all',
+      sortBy: 'marketCap',
+      order: 'desc',
+      search: ''
+    });
+
+    const companies = Array.isArray(marketResult?.companies) ? marketResult.companies : [];
+    const total = companies.length;
+    let advancing = 0;
+    let declining = 0;
+    const sectorAgg = new Map();
+
+    for (const c of companies) {
+      const chg = Number(c?.changePercent ?? 0);
+      if (chg >= 0) advancing++;
+      else declining++;
+
+      const sec = String(c?.sector || 'General').trim();
+      if (!sectorAgg.has(sec)) {
+        sectorAgg.set(sec, { sector: sec, sum: 0, count: 0, leader: c });
+      }
+      const bucket = sectorAgg.get(sec);
+      bucket.sum += chg;
+      bucket.count += 1;
+      if (chg > Number(bucket.leader?.changePercent ?? -999)) {
+        bucket.leader = c;
+      }
+    }
+
+    const sectors = Array.from(sectorAgg.values())
+      .filter((s) => s.count >= 2)
+      .map((s) => ({
+        sector: s.sector,
+        avgChangePercent: Number((s.sum / s.count).toFixed(2)),
+        count: s.count,
+        leaderSymbol: s.leader?.symbol || ''
+      }))
+      .sort((a, b) => b.avgChangePercent - a.avgChangePercent)
+      .slice(0, 6);
+
+    const sortedByChange = [...companies].sort(
+      (a, b) => Number(b?.changePercent ?? 0) - Number(a?.changePercent ?? 0)
+    );
+    const mapMover = (c) => ({
+      symbol: c.symbol,
+      name: c.name,
+      price: Number(c.price || 0),
+      changePercent: Number(c.changePercent || 0),
+      currency: c.currency || 'USD',
+      sector: c.sector || ''
+    });
+
+    const summary = {
+      sentiment: {
+        bullishPct: total > 0 ? Math.round((advancing / total) * 100) : 50,
+        advancing,
+        declining,
+        total
+      },
+      sectors,
+      topGainers: sortedByChange.slice(0, 5).map(mapMover),
+      topLosers: sortedByChange.slice(-5).reverse().map(mapMover),
+      updatedAt: new Date().toISOString()
+    };
+
+    await cacheService.set(cacheKey, JSON.stringify(summary), 'EX', 10);
+    res.json({ success: true, data: summary, cached: false });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Ingest any worldwide company on-demand from global exchanges via live Yahoo Finance feed
 router.post('/fetch-global', async (req, res) => {
   try {

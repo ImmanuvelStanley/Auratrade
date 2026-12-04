@@ -46,8 +46,110 @@ class MarketNotificationService {
   constructor() {
     this.http = axios.create({ timeout: 1200 });
     this.rssCache = { items: [], fetchedAt: 0 };
+    this.rssFailedAt = 0;
+    this.rssInFlight = null;
     this.snapshotCache = { items: [], fetchedAt: 0 };
     this.surgeCooldown = new Map(); // symbol -> lastBroadcastMs
+  }
+
+  _refreshLiveNewsBackground() {
+    if (this.rssInFlight) return this.rssInFlight;
+    const now = Date.now();
+    if (this.rssFailedAt && now - this.rssFailedAt < 60 * 1000) {
+      return Promise.resolve(this.rssCache.items);
+    }
+
+    this.rssInFlight = (async () => {
+      try {
+        const res = await this.http.get(YAHOO_RSS_URL, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuraTrade/1.0',
+            Accept: 'application/rss+xml, application/xml, text/xml'
+          }
+        });
+
+        const xml = typeof res.data === 'string' ? res.data : '';
+        if (!xml || !xml.includes('<item')) {
+          this.rssFailedAt = Date.now();
+          return this.rssCache.items;
+        }
+
+        const rawParsed = [];
+        const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+        let match;
+        while ((match = itemRegex.exec(xml)) !== null && rawParsed.length < 4) {
+          const block = match[1];
+          const titleRaw = (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
+          const descRaw = (block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || '';
+          const linkRaw = (block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || '';
+          const pubDateRaw = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
+
+          const title = decodeXmlEntities(titleRaw);
+          const description = decodeXmlEntities(descRaw);
+          const url = decodeXmlEntities(linkRaw);
+          if (!title || title.length < 12) continue;
+
+          const detected = TICKER_DETECT_MAP.find((entry) => entry.pattern.test(title));
+          const symbol = detected ? detected.symbol : 'SPY';
+          rawParsed.push({ title, description, url, pubDateRaw, symbol });
+        }
+
+        const mds = getMarketDataService();
+        const quoteResults = await Promise.allSettled(
+          rawParsed.map((entry) => mds.getQuote(entry.symbol))
+        );
+
+        const items = rawParsed.map((entry, idx) => {
+          const quote = quoteResults[idx]?.status === 'fulfilled' ? quoteResults[idx].value : null;
+          const parsedDate = entry.pubDateRaw ? new Date(entry.pubDateRaw) : new Date();
+          const tsIso = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+          const slug = entry.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
+          const cs = getCurrSym(quote?.currency, entry.symbol);
+
+          return {
+            id: `mkt_news_${slug}`,
+            kind: 'news',
+            category: 'NEWS',
+            symbol: entry.symbol,
+            title: entry.title,
+            message: entry.description
+              ? entry.description.slice(0, 180) + (entry.description.length > 180 ? '...' : '')
+              : `${entry.title} — Live financial news feed (${entry.symbol})`,
+            url: entry.url && entry.url.startsWith('http') ? entry.url : null,
+            source: 'Yahoo Finance News',
+            price: quote ? Number(quote.price) : undefined,
+            changePercent: quote ? Number(quote.changePercent) : undefined,
+            currencySymbol: cs,
+            details: {
+              categoryLabel: 'Breaking Financial News Headline',
+              whatItMeans: `Real-time market news headline linked to ${entry.symbol}. Breaking news headlines often trigger short-term volatility spikes and institutional repricing around affected equities or macro sectors.`,
+              summary: entry.description || entry.title,
+              metrics: [
+                { label: 'Related Ticker', value: entry.symbol },
+                { label: 'Live Price', value: quote ? `${cs}${Number(quote.price).toFixed(2)}` : '—' },
+                { label: 'Day Move', value: quote ? `${quote.changePercent >= 0 ? '+' : ''}${Number(quote.changePercent).toFixed(2)}%` : '—' },
+                { label: 'Feed Source', value: 'Yahoo Finance RSS' }
+              ]
+            },
+            read: false,
+            timestamp: tsIso
+          };
+        });
+
+        if (items.length > 0) {
+          this.rssCache = { items, fetchedAt: Date.now() };
+          this.rssFailedAt = 0;
+        }
+        return this.rssCache.items;
+      } catch (_) {
+        this.rssFailedAt = Date.now();
+        return this.rssCache.items;
+      } finally {
+        this.rssInFlight = null;
+      }
+    })();
+
+    return this.rssInFlight;
   }
 
   async fetchLiveNewsHeadlines() {
@@ -55,81 +157,9 @@ class MarketNotificationService {
     if (this.rssCache.items.length > 0 && now - this.rssCache.fetchedAt < 3 * 60 * 1000) {
       return this.rssCache.items;
     }
-
-    try {
-      const res = await this.http.get(YAHOO_RSS_URL, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuraTrade/1.0',
-          Accept: 'application/rss+xml, application/xml, text/xml'
-        }
-      });
-
-      const xml = typeof res.data === 'string' ? res.data : '';
-      if (!xml || !xml.includes('<item')) return this.rssCache.items;
-
-      const items = [];
-      const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
-      let match;
-      while ((match = itemRegex.exec(xml)) !== null && items.length < 4) {
-        const block = match[1];
-        const titleRaw = (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
-        const descRaw = (block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || '';
-        const linkRaw = (block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || '';
-        const pubDateRaw = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
-
-        const title = decodeXmlEntities(titleRaw);
-        const description = decodeXmlEntities(descRaw);
-        const url = decodeXmlEntities(linkRaw);
-        if (!title || title.length < 12) continue;
-
-        const detected = TICKER_DETECT_MAP.find((entry) => entry.pattern.test(title));
-        const symbol = detected ? detected.symbol : 'SPY';
-        let quote = null;
-        try {
-          quote = await getMarketDataService().getQuote(symbol);
-        } catch (_) {}
-
-        const parsedDate = pubDateRaw ? new Date(pubDateRaw) : new Date();
-        const tsIso = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
-        const slug = title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
-        const cs = getCurrSym(quote?.currency, symbol);
-
-        items.push({
-          id: `mkt_news_${slug}`,
-          kind: 'news',
-          category: 'NEWS',
-          symbol,
-          title,
-          message: description ? description.slice(0, 180) + (description.length > 180 ? '...' : '') : `${title} — Live financial news feed (${symbol})`,
-          url: url && url.startsWith('http') ? url : null,
-          source: 'Yahoo Finance News',
-          price: quote ? Number(quote.price) : undefined,
-          changePercent: quote ? Number(quote.changePercent) : undefined,
-          currencySymbol: cs,
-          details: {
-            categoryLabel: 'Breaking Financial News Headline',
-            whatItMeans: `Real-time market news headline linked to ${symbol}. Breaking news headlines often trigger short-term volatility spikes and institutional repricing around affected equities or macro sectors.`,
-            summary: description || title,
-            metrics: [
-              { label: 'Related Ticker', value: symbol },
-              { label: 'Live Price', value: quote ? `${cs}${Number(quote.price).toFixed(2)}` : '—' },
-              { label: 'Day Move', value: quote ? `${quote.changePercent >= 0 ? '+' : ''}${Number(quote.changePercent).toFixed(2)}%` : '—' },
-              { label: 'Feed Source', value: 'Yahoo Finance RSS' }
-            ]
-          },
-          read: false,
-          timestamp: tsIso
-        });
-      }
-
-      if (items.length > 0) {
-        this.rssCache = { items, fetchedAt: now };
-      }
-      return items;
-    } catch (_) {
-      // Offline/sandbox environments cleanly fall back to live telemetry signals without throwing
-      return this.rssCache.items;
-    }
+    // Non-blocking stale-while-revalidate: never stall /notifications or /market-feed waiting on RSS
+    this._refreshLiveNewsBackground();
+    return this.rssCache.items;
   }
 
   async buildBaseMarketSignals() {

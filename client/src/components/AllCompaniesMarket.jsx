@@ -42,6 +42,7 @@ import { defaultAllCompanies } from '../data/defaultAllCompanies';
 import { CountryFlag } from './CountryFlag';
 import { floatingCardEvents } from '../utils/floatingCardEffect';
 import { MarketOpeningHero } from './MarketOpeningHero';
+import { ProMarketCommandBoard } from './ProMarketCommandBoard';
 import { ModernSelect } from './ModernSelect';
 
 // Helper to map country or asset to institutional ISO country/market code
@@ -2432,6 +2433,8 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   onOpenDeepRecord,
   onOpenTradeModal,
   onOpenAlertModal,
+  onOpenAutoPredictor,
+  onNavigateTab,
   watchlistSymbols,
   onAddToWatchlist,
   onRemoveFromWatchlist,
@@ -3487,6 +3490,29 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         totalAssetsCount={defaultAllCompanies?.overview?.totalCount || 309}
         onSelectSymbol={handleSelectSymbol}
         onOpenDeepRecord={onOpenDeepRecord}
+      />
+
+      {/* Institutional KPI Strip, Sentiment Gauge, Overview Chart, Sector Performance & Intelligence Rail */}
+      <ProMarketCommandBoard
+        quotes={quotes}
+        rawCompanies={rawCompanies}
+        liveOverview={liveOverview}
+        watchlistSymbols={watchlistSymbols}
+        onSelectSymbol={handleSelectSymbol}
+        onSelectSector={(sec) => {
+          setSelectedSector(sec);
+          setActivePreset('all');
+        }}
+        onOpenAlertModal={onOpenAlertModal}
+        onNavigateTab={onNavigateTab}
+        onOpenAutoPredictor={onOpenAutoPredictor}
+        onFocusScreener={() => {
+          const el = document.getElementById('screener-search-input');
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus({ preventScroll: true });
+          }
+        }}
       />
 
       {/* Organized 3-Band Screener Command Bar (Strategy + Search | Regions | Refine + Display) */}
