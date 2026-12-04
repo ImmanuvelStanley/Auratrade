@@ -891,14 +891,6 @@ export const StockChart = React.memo(function StockChart({
     ctx.resetTransform ? ctx.resetTransform() : ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
 
-    const padding = { top: 44, right: 70, bottom: 28, left: 16 };
-    const chartW = width - padding.left - padding.right;
-    const chartH = height - padding.top - padding.bottom;
-    const plotInsetX = Math.min(20, Math.max(12, chartW * 0.028));
-    const plotW = Math.max(1, chartW - plotInsetX * 2);
-
-    ctx.clearRect(0, 0, width, height);
-
     // Calculate Price Bounds strictly over visibleCandles for dynamic pattern expansion
     let minPrice = Infinity;
     let maxPrice = -Infinity;
@@ -918,6 +910,21 @@ export const StockChart = React.memo(function StockChart({
     const rangeSpan = maxPrice - minPrice || 1;
     minPrice = Math.max(0.0001, minPrice - rangeSpan * 0.04);
     maxPrice += rangeSpan * 0.04;
+
+    ctx.font = '600 11px "IBM Plex Mono", monospace';
+    const maxAxisLabelW = Math.max(
+      ctx.measureText(`${chartCurr}${maxPrice.toFixed(2)}`).width,
+      ctx.measureText(`${chartCurr}${minPrice.toFixed(2)}`).width
+    );
+    const dynamicRightPad = Math.max(70, Math.min(112, Math.ceil(maxAxisLabelW) + 18));
+
+    const padding = { top: 44, right: dynamicRightPad, bottom: 28, left: 16 };
+    const chartW = Math.max(80, width - padding.left - padding.right);
+    const chartH = height - padding.top - padding.bottom;
+    const plotInsetX = Math.min(20, Math.max(12, chartW * 0.028));
+    const plotW = Math.max(1, chartW - plotInsetX * 2);
+
+    ctx.clearRect(0, 0, width, height);
 
     const useLog = isLogScale && minPrice > 0 && maxPrice > minPrice;
     const logMin = useLog ? Math.log(minPrice) : 0;
@@ -2033,9 +2040,9 @@ export const StockChart = React.memo(function StockChart({
       }
     >
       {/* Chart Control Bar (Fixed Single Line on Desktop, Responsive Wrap on Mobile) */}
-      <div className="glass-card-header chart-header-row" style={{ gap: '0.65rem', minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
-        <div className="chart-header-left" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0, flexWrap: 'wrap' }}>
-          <span className="glass-card-title font-mono chart-title-text" style={{ fontSize: '1.05rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="glass-card-header chart-header-row">
+        <div className="chart-header-left">
+          <span className="glass-card-title font-mono chart-title-text">
             <CountryFlag
               country={liveQuote?.country}
               countryCode={liveQuote?.countryCode}
@@ -2043,7 +2050,7 @@ export const StockChart = React.memo(function StockChart({
               symbol={symbol}
               size="md"
             />
-            <span>{symbol} Interactive Chart</span>
+            <span className="chart-title-symbol">{symbol} Interactive Chart</span>
           </span>
           {clampedPan === 0 ? (
             <span
@@ -2173,7 +2180,6 @@ export const StockChart = React.memo(function StockChart({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 0.75rem',
           height: '34px',
           minHeight: '34px',
           maxHeight: '34px',
@@ -2614,9 +2620,9 @@ export const StockChart = React.memo(function StockChart({
       {/* Technical Indicators, Benchmark Comparison, Zoom, Scale & Drawing Studio */}
       <div className="chart-studio-toolbar">
         {/* Row 1: Technical Indicators + Benchmark Overlay */}
-        <div className="chart-toolbar-row">
-          <div className="chart-toolbar-group">
-            <span className="chart-toolbar-label">Indicators</span>
+        <div className="chart-toolbar-row chart-toolbar-row--indicators">
+          <span className="chart-toolbar-label">Indicators</span>
+          <div className="chart-indicators-chips">
             {[
               { key: 'ema20', label: 'EMA 20', color: theme === 'light' ? '#0891b2' : '#06b6d4' },
               { key: 'ema50', label: 'EMA 50', color: theme === 'light' ? '#d97706' : '#f59e0b' },
@@ -2655,7 +2661,7 @@ export const StockChart = React.memo(function StockChart({
             onChange={(e) => setCompareSymbol(e.target.value)}
             style={compareSymbol ? { color: theme === 'light' ? '#5c48ee' : '#c084fc', borderColor: 'rgba(var(--accent-rgb), 0.45)' } : undefined}
           >
-            <option value="">vs Benchmark...</option>
+            <option value="">Benchmark...</option>
             <option value="SPY">vs S&amp;P 500 (SPY)</option>
             <option value="^NSEI">vs NIFTY 50</option>
             <option value="QQQ">vs Nasdaq (QQQ)</option>
@@ -2665,7 +2671,7 @@ export const StockChart = React.memo(function StockChart({
 
         {/* Row 2: Zoom Capsule, Scale, Chart Drawings & PNG/Expand */}
         <div className="chart-toolbar-row chart-toolbar-row--secondary">
-          <div className="chart-toolbar-group">
+          <div className="chart-toolbar-group chart-toolbar-group--zoom">
             <div className="chart-zoom-capsule">
               <button
                 type="button"
@@ -2717,7 +2723,9 @@ export const StockChart = React.memo(function StockChart({
             </button>
 
             <span className="chart-toolbar-divider" aria-hidden="true" />
+          </div>
 
+          <div className={`chart-toolbar-group chart-toolbar-group--draw${drawings.length > 0 ? ' has-actions' : ''}`}>
             <button
               type="button"
               className={`chart-tool-pill${drawTool === 'trendline' ? ' is-active' : ''}`}
