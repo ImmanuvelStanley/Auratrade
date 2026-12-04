@@ -54,6 +54,21 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.ok(!ct.includes('text/html'), 'missing JS chunk must never return text/html');
   });
 
+  it('serves Google and Apple OAuth popup pages cleanly and keeps Vercel /api rewrite intact', async () => {
+    for (const provider of ['google', 'apple']) {
+      const res = await fetch(`${baseUrl}/api/auth/oauth/popup?provider=${provider}&mode=signin&origin=${encodeURIComponent(baseUrl)}`);
+      assert.equal(res.status, 200, `${provider} OAuth popup must return 200`);
+      const html = await res.text();
+      assert.ok(html.includes('AURATRADE_OAUTH_SUCCESS'), `${provider} OAuth popup HTML must include postMessage bridge`);
+    }
+    const fs = await import('node:fs');
+    const vercelCfg = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
+    assert.ok(
+      vercelCfg.rewrites.some((r) => r.source === '/api/(.*)' && r.destination === '/api/index.js'),
+      'vercel.json must route /api/(.*) to /api/index.js'
+    );
+  });
+
   it('attaches provenance fields to quotes and exposes twelvedata + exchange routes in feed status', async () => {
     const qRes = await fetch(`${baseUrl}/api/stocks/quote/AAPL`);
     assert.equal(qRes.status, 200);

@@ -25,6 +25,18 @@
   ],
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/socket.io/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/socket.io",
+      "destination": "/api/index.js"
+    },
+    {
       "source": "/((?!assets/|api/|socket\\.io|manifest\\.json|sw\\.js|robots\\.txt|sitemap\\.xml|icon-|favicon).*)",
       "destination": "/index.html"
     }

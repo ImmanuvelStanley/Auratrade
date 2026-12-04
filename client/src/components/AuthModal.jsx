@@ -109,7 +109,12 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
   // Listen for OAuth completion from official popup window
   useEffect(() => {
     const handleOAuthMessage = (event) => {
-      if (event.origin !== window.location.origin) return;
+      const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+      const allowedOrigins = new Set([window.location.origin]);
+      if (apiBase) {
+        try { allowedOrigins.add(new URL(apiBase).origin); } catch {}
+      }
+      if (!allowedOrigins.has(event.origin)) return;
       if (event.data && event.data.type === 'AURATRADE_OAUTH_SUCCESS') {
         const { user, token, vaultToken, provider } = event.data;
         if (user && token) {
@@ -281,7 +286,8 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
     const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
     const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
 
-    const popupUrl = `/api/auth/oauth/popup?provider=${encodeURIComponent(provider)}&mode=${encodeURIComponent(mode)}&origin=${encodeURIComponent(window.location.origin)}`;
+    const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+    const popupUrl = `${apiBase}/api/auth/oauth/popup?provider=${encodeURIComponent(provider)}&mode=${encodeURIComponent(mode)}&origin=${encodeURIComponent(window.location.origin)}`;
     const popup = window.open(
       popupUrl,
       `auratrade_oauth_${provider}`,
