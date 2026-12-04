@@ -3515,30 +3515,16 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         }}
       />
 
-      {/* Organized 3-Band Screener Command Bar (Strategy + Search | Regions | Refine + Display) */}
+      {/* Modern Institutional Stock Screener Command Dock */}
       <div className="market-filter-bar screener-command-dock glass-card" style={{ marginBottom: '0.85rem' }}>
-        {/* Band 1: Quick Strategy Tabs + Prominent Instant Search */}
-        <div className="screener-band screener-band--discovery">
-          <div className="screener-band-left">
-            <span className="screener-band-kicker">Strategy</span>
-            <div className="screener-strategy-segment" role="group" aria-label="Screener quick strategies">
-              {presets.map((p) => {
-                const Icon = p.icon;
-                const isSelected = activePreset === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    className={`screener-strategy-pill${isSelected ? ' active' : ''}`}
-                    onClick={() => setActivePreset(p.id)}
-                  >
-                    <Icon size={13} />
-                    <span>{p.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+        {/* Header Bar: Stock Screener Title + Live Count + Search + Reset */}
+        <div className="screener-dock-header">
+          <div className="screener-dock-title-group">
+            <Layers size={16} className="screener-dock-icon" />
+            <h2 className="screener-dock-title">Stock Screener</h2>
+            <span className="screener-dock-count font-mono">
+              {filteredRawCompanies.length} Results
+            </span>
           </div>
 
           <div className="screener-band-search">
@@ -3583,6 +3569,29 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 <span>Reset</span>
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Band 1: Quick Strategy Tabs */}
+        <div className="screener-band screener-band--discovery">
+          <span className="screener-band-kicker">Strategy</span>
+          <div className="screener-strategy-segment" role="group" aria-label="Screener quick strategies">
+            {presets.map((p) => {
+              const Icon = p.icon;
+              const isSelected = activePreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  className={`screener-strategy-pill${isSelected ? ' active' : ''}`}
+                  onClick={() => setActivePreset(p.id)}
+                >
+                  <Icon size={13} />
+                  <span>{p.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
