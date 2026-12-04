@@ -3,9 +3,52 @@ import React, { createContext, useState, useEffect } from 'react';
 export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('auratrade_token') || null);
-  const [loading, setLoading] = useState(true);
+  const [token, setToken] = useState(() => {
+    try {
+      return localStorage.getItem('auratrade_token') || null;
+    } catch {
+      return null;
+    }
+  });
+  const [user, setUser] = useState(() => {
+    try {
+      if (!localStorage.getItem('auratrade_token')) return null;
+      const raw = localStorage.getItem('auratrade_user_cache');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(() => Boolean(token));
+
+  const persistAuthUser = (nextUser) => {
+    try {
+      if (nextUser && nextUser.id && nextUser.id !== 'usr_institutional_demo') {
+        localStorage.setItem('auratrade_user_cache', JSON.stringify(nextUser));
+      } else if (!nextUser) {
+        localStorage.removeItem('auratrade_user_cache');
+      }
+    } catch {}
+  };
+
+  const applyAuthSession = (nextUser, nextToken) => {
+    setUser(nextUser);
+    persistAuthUser(nextUser);
+    setToken(nextToken);
+    try {
+      localStorage.setItem('auratrade_token', nextToken);
+      localStorage.removeItem('auratrade_logged_out');
+    } catch {}
+  };
+
+  const clearAuthSession = () => {
+    setUser(null);
+    persistAuthUser(null);
+    setToken(null);
+    try {
+      localStorage.removeItem('auratrade_token');
+    } catch {}
+  };
 
   useEffect(() => {
     async function initAuth() {
@@ -14,20 +57,32 @@ export function AuthProvider({ children }) {
           const res = await fetch('/api/auth/me', {
             headers: { Authorization: `Bearer ${token}` }
           });
-          const data = await res.json();
-          if (data.success && data.user) {
-            setUser(data.user);
+          if (res.status === 401 || res.status === 403) {
+            clearAuthSession();
             setLoading(false);
             return;
           }
+          if (res.ok) {
+            const data = await res.json();
+            if (data.success && data.user) {
+              // Avoid overwriting a real signed-in user cache with offline demo fallback during cold starts
+              if (data.user.id !== 'usr_institutional_demo' || !localStorage.getItem('auratrade_user_cache')) {
+                setUser(data.user);
+                persistAuthUser(data.user);
+              }
+              setLoading(false);
+              return;
+            }
+          }
         } catch (e) {
-          console.warn('Failed to restore auth session:', e);
+          console.warn('Transient session check error on reload (keeping session active):', e);
         }
-        // Token invalid or expired
-        localStorage.removeItem('auratrade_token');
-        setToken(null);
+        // Transient cold-start/network error: keep token and any cached user intact
+        setLoading(false);
+        return;
       }
 
+      persistAuthUser(null);
       setUser(null);
       setLoading(false);
     }
@@ -97,10 +152,7 @@ export function AuthProvider({ children }) {
       }
     } catch (e) {}
 
-    setUser(data.user);
-    setToken(data.token);
-    localStorage.setItem('auratrade_token', data.token);
-    localStorage.removeItem('auratrade_logged_out');
+    applyAuthSession(data.user, data.token);
     return data.user;
   };
 
@@ -159,10 +211,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem('auratrade_vault_' + cleanId, data.vaultToken);
     }
 
-    setUser(data.user);
-    setToken(data.token);
-    localStorage.setItem('auratrade_token', data.token);
-    localStorage.removeItem('auratrade_logged_out');
+    applyAuthSession(data.user, data.token);
     return data.user;
   };
 
@@ -201,10 +250,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem('auratrade_local_accounts', JSON.stringify(savedAccounts));
     } catch (e) {}
 
-    setUser(data.user);
-    setToken(data.token);
-    localStorage.setItem('auratrade_token', data.token);
-    localStorage.removeItem('auratrade_logged_out');
+    applyAuthSession(data.user, data.token);
     return data.user;
   };
 
@@ -222,6 +268,7 @@ export function AuthProvider({ children }) {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Failed to update profile');
     setUser(data.user);
+    persistAuthUser(data.user);
     window.dispatchEvent(new CustomEvent('auratrade_user_updated', { detail: data.user }));
     return data.user;
   };
@@ -252,10 +299,7 @@ export function AuthProvider({ children }) {
       if (data.vaultToken && email) {
         localStorage.setItem('auratrade_vault_' + email.trim().toLowerCase(), data.vaultToken);
       }
-      setUser(data.user);
-      setToken(data.token);
-      localStorage.setItem('auratrade_token', data.token);
-      localStorage.removeItem('auratrade_logged_out');
+      applyAuthSession(data.user, data.token);
     }
     return data;
   };
@@ -291,9 +335,7 @@ export function AuthProvider({ children }) {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Account deletion failed.');
     // Clear session & notify App state
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('auratrade_token');
+    clearAuthSession();
     try { window.dispatchEvent(new CustomEvent('auratrade_logout')); } catch (_) {}
     return data;
   };
@@ -338,10 +380,7 @@ export function AuthProvider({ children }) {
       }
     } catch (e) {}
 
-    setUser(data.user);
-    setToken(data.token);
-    localStorage.setItem('auratrade_token', data.token);
-    localStorage.removeItem('auratrade_logged_out');
+    applyAuthSession(data.user, data.token);
     return data.user;
   };
 
@@ -365,10 +404,7 @@ export function AuthProvider({ children }) {
       }
     } catch (e) {}
 
-    setUser(userData);
-    setToken(authToken);
-    localStorage.setItem('auratrade_token', authToken);
-    localStorage.removeItem('auratrade_logged_out');
+    applyAuthSession(userData, authToken);
     return userData;
   };
 
@@ -381,9 +417,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('auratrade_token');
+    clearAuthSession();
     localStorage.setItem('auratrade_logged_out', 'true');
     window.dispatchEvent(new CustomEvent('auratrade_logout'));
   };

@@ -20,7 +20,7 @@ export class ErrorBoundary extends React.Component {
 
   handleReset = () => {
     if (isChunkLoadError(this.state.error)) {
-      recoverFromChunkError().then((reloaded) => {
+      recoverFromChunkError({ force: true }).then((reloaded) => {
         if (!reloaded) window.location.reload();
       });
       return;

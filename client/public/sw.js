@@ -1,5 +1,5 @@
-// Bump cache version to purge any previously poisoned chunk caches (v1)
-const CACHE_NAME = 'auratrade-shell-v2';
+// Bump cache version to purge any previously poisoned chunk caches (v3)
+const CACHE_NAME = 'auratrade-shell-v3';
 const STATIC_ICONS = ['/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -36,11 +36,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Always network-first for HTML navigations so users get the latest index.html & chunk manifest after deploys
+  // Network-first with no-store for HTML navigations so deploys never serve stale chunk manifests.
+  // Keep /index.html cached as an emergency fallback so reloads never resolve respondWith to undefined.
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
-        .catch(() => caches.match('/index.html'))
+        .then((res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (res && res.ok && ct.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const fallback = await caches.match('/index.html');
+          return fallback || Response.error();
+        })
     );
     return;
   }
@@ -58,7 +70,7 @@ self.addEventListener('fetch', (event) => {
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(() => cached || Response.error());
         return cached || networkFetch;
       })
     );

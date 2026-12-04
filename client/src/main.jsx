@@ -7,15 +7,26 @@ import { SocketProvider } from './context/SocketContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initMonitoring } from './utils/monitoring';
-import { recoverFromChunkError } from './utils/lazyWithRetry';
 
 initMonitoring();
 
-// Vite official stale-chunk recovery hook: auto-reloads cleanly once when a new deploy rotates hashed assets
+// Strip transient cache-bust param added by chunk recovery reload cleanly before React mounts
 if (typeof window !== 'undefined') {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('_cb')) {
+      url.searchParams.delete('_cb');
+      const cleaned = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(window.history.state, '', cleaned || '/');
+    }
+  } catch {}
+
+  // IMPORTANT: Do NOT call event.preventDefault() on vite:preloadError.
+  // Preventing default makes Vite resolve __vitePreload() to `undefined`,
+  // which turns into "Cannot read properties of undefined (reading 'Component')"
+  // instead of rejecting cleanly into lazyWithRetry()'s retry + recovery flow.
   window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
-    recoverFromChunkError();
+    console.warn('[Vite] Dynamic preload error caught cleanly:', event?.payload?.message || event?.payload);
   });
 }
 

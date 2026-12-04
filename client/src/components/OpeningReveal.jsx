@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
 
 export function OpeningReveal() {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(() => {
+    try {
+      const reloadedAt = Number(sessionStorage.getItem('auratrade_chunk_reload_at') || 0);
+      if (reloadedAt && Date.now() - reloadedAt < 6000) return false;
+    } catch {}
+    return true;
+  });
 
   useEffect(() => {
+    if (!visible) return;
     const timer = setTimeout(() => {
       setVisible(false);
     }, 1150);
     return () => clearTimeout(timer);
-  }, []);
+  }, [visible]);
 
   if (!visible) return null;
 

@@ -100,6 +100,8 @@ export function App() {
   const lastLandingAppliedUserRef = useRef(null);
   const isPopstateSyncRef = useRef(false);
 
+  const hasAppliedInitialUrlHistoryRef = useRef(false);
+
   const [initialUrlParams] = useState(() => {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -160,7 +162,7 @@ export function App() {
     document.body.classList.toggle('no-price-flashes', workstationPrefs.priceFlashes === false);
   }, [workstationPrefs.priceFlashes]);
 
-  // Honor saved defaultLandingTab when a returning signed-in user authenticates
+  // Honor saved defaultLandingTab when a returning signed-in user opens the root URL without an explicit ?tab/?symbol
   useEffect(() => {
     if (!user?.id) {
       lastLandingAppliedUserRef.current = null;
@@ -168,6 +170,7 @@ export function App() {
     }
     if (lastLandingAppliedUserRef.current === user.id) return;
     lastLandingAppliedUserRef.current = user.id;
+    if (initialUrlParams.tab || initialUrlParams.symbol) return;
     try {
       const savedRaw = localStorage.getItem(`trader_workstation_prefs_${user.id}`);
       if (savedRaw) {
@@ -178,7 +181,15 @@ export function App() {
         }
       }
     } catch (e) {}
-  }, [user?.id]);
+  }, [user?.id, initialUrlParams.tab, initialUrlParams.symbol, setActiveTab]);
+
+  // Never leave the workspace empty if an auth-gated tab is open after session expiry on reload
+  useEffect(() => {
+    const gated = ['watchlist-alerts', 'watchlist', 'alerts', 'portfolio', 'profile'].includes(activeTab);
+    if (gated && !token) {
+      setActiveTab('all-markets');
+    }
+  }, [activeTab, token, setActiveTab]);
 
   // When switching tabs, immediately realign scroll to top without delay
   useEffect(() => {
@@ -259,16 +270,24 @@ export function App() {
       if (activeSymbol && (activeTab === 'dashboard' || activeSymbol !== 'AAPL')) {
         nextParams.set('symbol', activeSymbol);
       }
+      // Preserve active screener filters across reloads when on all-markets
+      if (activeTab === 'all-markets') {
+        ['sq', 'region', 'tier', 'sector', 'preset', 'maxPe', 'minDiv', 'rsi'].forEach((k) => {
+          const val = currentParams.get(k);
+          if (val) nextParams.set(k, val);
+        });
+      }
       const nextSearch = nextParams.toString();
       const targetUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`;
       const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash || ''}`;
       if (targetUrl !== currentUrl) {
-        if (isPopstateSyncRef.current) {
+        if (!hasAppliedInitialUrlHistoryRef.current || isPopstateSyncRef.current) {
           window.history.replaceState(null, '', targetUrl);
         } else {
           window.history.pushState(null, '', targetUrl);
         }
       }
+      hasAppliedInitialUrlHistoryRef.current = true;
       isPopstateSyncRef.current = false;
     } catch {}
   }, [activeTab, activeSymbol]);
