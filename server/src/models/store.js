@@ -15,6 +15,7 @@ const { User, Portfolio, Watchlist, Alert, Notification, SecurityEvent, AppConfi
 class DataStore {
   constructor() {
     const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    this.isServerless = isServerless;
     const serverlessTmp = '/tmp';
     this.primarySeedFile = path.join(__dirname, '../../data.json');
 
@@ -149,6 +150,15 @@ class DataStore {
       }
     })();
     return this.mongoPromise;
+  }
+
+  async _persistMongo(promise, label) {
+    if (!this.isMongoConnected || !promise) return;
+    try {
+      await promise;
+    } catch (e) {
+      console.error(`[DataStore] Mongo ${label} error:`, e.message);
+    }
   }
 
   async ensureMongoReady() {
@@ -729,11 +739,13 @@ class DataStore {
     // Immediate atomic local save
     this.save(true);
 
-    // Asynchronously replicate to MongoDB if connected
+    // Persist to MongoDB before returning so serverless containers never drop writes
     if (this.isMongoConnected) {
-      User.create(user).catch(e => console.error('[DataStore] Mongo User.create error:', e.message));
-      Portfolio.create(portfolio).catch(e => console.error('[DataStore] Mongo Portfolio.create error:', e.message));
-      Watchlist.create({ userId: id, symbols: Array.from(defaultWatchlist) }).catch(e => console.error('[DataStore] Mongo Watchlist.create error:', e.message));
+      await Promise.all([
+        this._persistMongo(User.create(user), 'User.create'),
+        this._persistMongo(Portfolio.create(portfolio), 'Portfolio.create'),
+        this._persistMongo(Watchlist.create({ userId: id, symbols: Array.from(defaultWatchlist) }), 'Watchlist.create')
+      ]);
     }
 
     return user;
@@ -964,7 +976,26 @@ class DataStore {
     return this.watchlistGroups.get(userId);
   }
 
+  async _refreshWatchlistFromMongo(userId) {
+    if (!this.isServerless || !this.isMongoConnected) return;
+    try {
+      const w = await Watchlist.findOne({ userId }).lean();
+      if (w) {
+        this.watchlists.set(userId, new Set(w.symbols || []));
+        if (w.lists && typeof w.lists === 'object' && Object.keys(w.lists).length > 0) {
+          this.watchlistGroups.set(userId, {
+            activeList: w.activeList || Object.keys(w.lists)[0],
+            lists: w.lists
+          });
+        }
+      }
+    } catch (e) {
+      console.error('[DataStore] Mongo refreshWatchlist error:', e.message);
+    }
+  }
+
   async getWatchlist(userId) {
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     const active = group.lists[group.activeList] || Array.from(this.watchlists.get(userId) || []);
     this.watchlists.set(userId, new Set(active));
@@ -972,6 +1003,7 @@ class DataStore {
   }
 
   async getWatchlistGroups(userId) {
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     return {
       activeList: group.activeList,
@@ -979,20 +1011,24 @@ class DataStore {
     };
   }
 
-  _syncWatchlistToMongo(userId) {
+  async _syncWatchlistToMongo(userId) {
     if (!this.isMongoConnected) return;
     const group = this._ensureWatchlistGroup(userId);
     const symbols = Array.from(this.watchlists.get(userId) || []);
-    Watchlist.findOneAndUpdate(
-      { userId },
-      { userId, symbols, activeList: group.activeList, lists: group.lists },
-      { upsert: true }
-    ).catch(e => console.error('[DataStore] Mongo syncWatchlist error:', e.message));
+    await this._persistMongo(
+      Watchlist.findOneAndUpdate(
+        { userId },
+        { userId, symbols, activeList: group.activeList, lists: group.lists },
+        { upsert: true }
+      ),
+      'syncWatchlist'
+    );
   }
 
   async createWatchlistGroup(userId, name) {
     const cleanName = String(name || '').trim().slice(0, 32);
     if (!cleanName) throw new Error('Watchlist name is required.');
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     if (!group.lists[cleanName]) {
       group.lists[cleanName] = [];
@@ -1000,21 +1036,23 @@ class DataStore {
     group.activeList = cleanName;
     this.watchlists.set(userId, new Set(group.lists[cleanName]));
     this.save();
-    this._syncWatchlistToMongo(userId);
+    await this._syncWatchlistToMongo(userId);
     return { activeList: group.activeList, lists: group.lists, symbols: group.lists[cleanName] };
   }
 
   async switchWatchlistGroup(userId, name) {
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     if (!group.lists[name]) throw new Error('Watchlist not found.');
     group.activeList = name;
     this.watchlists.set(userId, new Set(group.lists[name]));
     this.save();
-    this._syncWatchlistToMongo(userId);
+    await this._syncWatchlistToMongo(userId);
     return { activeList: group.activeList, lists: group.lists, symbols: group.lists[name] };
   }
 
   async renameWatchlistGroup(userId, oldName, newName) {
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     const oldClean = String(oldName || '').trim();
     const newClean = String(newName || '').trim().slice(0, 32);
@@ -1028,12 +1066,13 @@ class DataStore {
         group.activeList = newClean;
       }
       this.save();
-      this._syncWatchlistToMongo(userId);
+      await this._syncWatchlistToMongo(userId);
     }
     return { activeList: group.activeList, lists: group.lists, symbols: group.lists[group.activeList] || [] };
   }
 
   async deleteWatchlistGroup(userId, name) {
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     const cleanName = String(name || '').trim();
     if (!cleanName || !group.lists[cleanName]) throw new Error('Watchlist not found.');
@@ -1048,22 +1087,24 @@ class DataStore {
     const activeSymbols = group.lists[group.activeList] || [];
     this.watchlists.set(userId, new Set(activeSymbols));
     this.save();
-    this._syncWatchlistToMongo(userId);
+    await this._syncWatchlistToMongo(userId);
     return { activeList: group.activeList, lists: group.lists, symbols: activeSymbols };
   }
 
   async reorderWatchlist(userId, symbolsOrder = []) {
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     const cleaned = Array.from(new Set((symbolsOrder || []).map((s) => String(s || '').toUpperCase().trim()).filter(Boolean)));
     group.lists[group.activeList] = cleaned;
     this.watchlists.set(userId, new Set(cleaned));
     this.save();
-    this._syncWatchlistToMongo(userId);
+    await this._syncWatchlistToMongo(userId);
     return cleaned;
   }
 
   async addToWatchlist(userId, symbol) {
     const sym = symbol.toUpperCase().trim();
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     const set = new Set(group.lists[group.activeList] || []);
     set.add(sym);
@@ -1071,12 +1112,13 @@ class DataStore {
     group.lists[group.activeList] = arr;
     this.watchlists.set(userId, set);
     this.save();
-    this._syncWatchlistToMongo(userId);
+    await this._syncWatchlistToMongo(userId);
     return arr;
   }
 
   async removeFromWatchlist(userId, symbol) {
     const sym = symbol.toUpperCase().trim();
+    await this._refreshWatchlistFromMongo(userId);
     const group = this._ensureWatchlistGroup(userId);
     const set = new Set(group.lists[group.activeList] || []);
     set.delete(sym);
@@ -1084,12 +1126,23 @@ class DataStore {
     group.lists[group.activeList] = arr;
     this.watchlists.set(userId, set);
     this.save();
-    this._syncWatchlistToMongo(userId);
+    await this._syncWatchlistToMongo(userId);
     return arr;
   }
 
   // --- Alert Operations ---
   async getAlerts(userId) {
+    if (this.isServerless && this.isMongoConnected) {
+      try {
+        const docs = await Alert.find({ userId }).lean();
+        for (const [id, existing] of this.alerts.entries()) {
+          if (existing.userId === userId) this.alerts.delete(id);
+        }
+        docs.forEach(a => this.alerts.set(a.id, a));
+      } catch (e) {
+        console.error('[DataStore] Mongo getAlerts error:', e.message);
+      }
+    }
     return Array.from(this.alerts.values()).filter(a => a.userId === userId);
   }
 
@@ -1117,7 +1170,7 @@ class DataStore {
     this.save();
 
     if (this.isMongoConnected) {
-      Alert.create(alert).catch(e => console.error('[DataStore] Mongo createAlert error:', e.message));
+      await this._persistMongo(Alert.create(alert), 'createAlert');
     }
     return alert;
   }
@@ -1129,7 +1182,7 @@ class DataStore {
     this.save();
 
     if (this.isMongoConnected) {
-      Alert.findOneAndUpdate({ id }, alert).catch(e => console.error('[DataStore] Mongo updateAlert error:', e.message));
+      await this._persistMongo(Alert.findOneAndUpdate({ id }, alert), 'updateAlert');
     }
     return alert;
   }
@@ -1141,7 +1194,7 @@ class DataStore {
       this.save();
 
       if (this.isMongoConnected) {
-        Alert.deleteOne({ id }).catch(e => console.error('[DataStore] Mongo deleteAlert error:', e.message));
+        await this._persistMongo(Alert.deleteOne({ id }), 'deleteAlert');
       }
       return true;
     }
@@ -1209,6 +1262,16 @@ class DataStore {
 
   // --- Portfolio Operations ---
   async getPortfolio(userId) {
+    if (this.isServerless && this.isMongoConnected) {
+      try {
+        const doc = await Portfolio.findOne({ userId }).lean();
+        if (doc) {
+          this.portfolios.set(userId, doc);
+        }
+      } catch (e) {
+        console.error('[DataStore] Mongo getPortfolio fetch error:', e.message);
+      }
+    }
     let portfolio = this.portfolios.get(userId);
     if (!portfolio) {
       portfolio = {
@@ -1223,7 +1286,7 @@ class DataStore {
       this.save();
 
       if (this.isMongoConnected) {
-        Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo getPortfolio upsert error:', e.message));
+        await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'getPortfolio');
       }
     } else {
       if (portfolio.realizedPnL === undefined) portfolio.realizedPnL = 0;
@@ -1247,7 +1310,7 @@ class DataStore {
     this.save(true);
 
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo resetPortfolio error:', e.message));
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'resetPortfolio');
     }
     return portfolio;
   }
@@ -1260,7 +1323,7 @@ class DataStore {
     if (note !== undefined) tx.note = String(note || '').trim().slice(0, 240);
     this.save(true);
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(() => {});
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'updateTransactionJournal');
     }
     return tx;
   }
@@ -1287,7 +1350,7 @@ class DataStore {
     this.save(true);
 
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo deposit error:', e.message));
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'deposit');
     }
 
     return { portfolio, transaction: tx };
@@ -1318,7 +1381,7 @@ class DataStore {
     this.save(true);
 
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo withdraw error:', e.message));
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'withdraw');
     }
     return { portfolio, transaction: tx };
   }
@@ -1402,7 +1465,7 @@ class DataStore {
     this.save(true);
 
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo executeTrade error:', e.message));
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'executeTrade');
     }
 
     return { portfolio, transaction: tx };
@@ -1473,7 +1536,7 @@ class DataStore {
     this.save(true);
 
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo createPendingOrder error:', e.message));
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'createPendingOrder');
     }
 
     return { portfolio, order };
@@ -1494,7 +1557,7 @@ class DataStore {
     this.save(true);
 
     if (this.isMongoConnected) {
-      Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }).catch(e => console.error('[DataStore] Mongo cancelPendingOrder error:', e.message));
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'cancelPendingOrder');
     }
     return { portfolio, order };
   }

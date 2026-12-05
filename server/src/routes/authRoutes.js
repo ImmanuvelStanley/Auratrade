@@ -88,6 +88,14 @@ router.post('/send-otp', async (req, res) => {
     // Dispatch real Email notification via Gmail SMTP (port 465 SSL)
     const deliveryStatus = await notificationService.sendEmailOtp(targetEmail, otpData.code, purpose);
 
+    if (config.isProduction && (!deliveryStatus?.delivered || deliveryStatus?.method === 'ethereal')) {
+      return res.status(502).json({
+        success: false,
+        message: 'Unable to deliver verification email right now. Please check Gmail SMTP settings or try again.',
+        detail: deliveryStatus?.error || 'SMTP delivery failed'
+      });
+    }
+
     // Sign stateless OTP session token so verification works across all serverless containers & cold starts
     const otpToken = jwt.sign({
       identifier: targetEmail.toLowerCase(),

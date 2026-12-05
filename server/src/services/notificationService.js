@@ -36,6 +36,9 @@ class NotificationService {
       host: smtpHost,
       port: smtpPort,
       secure: smtpPort === 465,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
       auth: {
         user: smtpUser,
         pass: smtpPass
@@ -109,7 +112,7 @@ class NotificationService {
     if (transporter) {
       try {
         const smtpUser = (process.env.SMTP_USER || '').trim();
-        const fromAddress = process.env.SMTP_FROM || `"AuraTrade Security" <${smtpUser}>`;
+        const fromAddress = (process.env.SMTP_FROM || '').trim() || `"AuraTrade Security" <${smtpUser}>`;
         await transporter.sendMail({
           from: fromAddress,
           to: toEmail,
@@ -120,7 +123,14 @@ class NotificationService {
         return { delivered: true, method: 'smtp', destination: toEmail };
       } catch (err) {
         console.error(`❌ [EMAIL DELIVERY ERROR] Failed to send email to ${toEmail}:`, err.message);
+        if (process.env.NODE_ENV === 'production') {
+          return { delivered: false, method: 'smtp', error: err.message, destination: toEmail };
+        }
       }
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      return { delivered: false, method: 'smtp', error: 'SMTP_USER / SMTP_PASS not configured', destination: toEmail };
     }
 
     // 2. Zero-config fallback: Send through real hosted Ethereal Mail inbox
