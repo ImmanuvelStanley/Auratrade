@@ -332,14 +332,14 @@ class BullionService {
       const mathSilver1kg = Math.round((silverPriceUsd / 31.1034768) * usdInrRate * 1000 * 1.07 * 1.03 * 1.25);
       const mathSilver1g = +(mathSilver1kg / 1000).toFixed(2);
 
-      const final24k1g = (rate24k1g >= 10000 && rate24k1g <= 16000) ? rate24k1g : (fallback?.rate24k1g || math24k1g);
+      const final24k1g = (rate24k1g >= 5000 && rate24k1g <= 50000) ? rate24k1g : (fallback?.rate24k1g || math24k1g);
       const final24k10g = final24k1g * 10;
-      const final22k1g = (rate22k1g >= 9000 && rate22k1g <= 15000) ? rate22k1g : Math.round(final24k1g * 0.916);
+      const final22k1g = (rate22k1g >= 4500 && rate22k1g <= 46000) ? rate22k1g : Math.round(final24k1g * 0.916);
       const final22k10g = final22k1g * 10;
-      const final18k1g = (rate18k1g >= 7000 && rate18k1g <= 12000) ? rate18k1g : Math.round(final24k1g * 0.75);
+      const final18k1g = (rate18k1g >= 3500 && rate18k1g <= 40000) ? rate18k1g : Math.round(final24k1g * 0.75);
       const final18k10g = final18k1g * 10;
 
-      const finalSilver1kg = (silver1kg >= 120000 && silver1kg <= 220000) ? silver1kg : (fallback?.silver1kg || mathSilver1kg);
+      const finalSilver1kg = (silver1kg >= 60000 && silver1kg <= 600000) ? silver1kg : (fallback?.silver1kg || mathSilver1kg);
       const finalSilver1g = +(finalSilver1kg / 1000).toFixed(2);
 
       // MCX Futures: Ex-GST physical bullion or parity

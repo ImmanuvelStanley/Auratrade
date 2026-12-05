@@ -84,6 +84,13 @@ const getCurrencyPrefix = (currency, symbol = '') => {
     case 'CAD': return 'CA$';
     case 'CHF': return 'CHF ';
     case 'BRL': return 'R$';
+    case 'KRW': return '₩';
+    case 'TWD': return 'NT$';
+    case 'SAR': return 'SAR ';
+    case 'SGD': return 'S$';
+    case 'AED': return 'AED ';
+    case 'KWD': return 'KD ';
+    case 'QAR': return 'QR ';
     default: return '$';
   }
 };
@@ -344,8 +351,8 @@ function ComparisonModal({ isOpen, onClose, symbols, allCompanies, quotes = {}, 
                 {/* 52-Week Range */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
-                    <span>52W Low: {currSym}{c.low52}</span>
-                    <span>52W High: {currSym}{c.high52}</span>
+                    <span>52W Low: {currSym}{Number(low52).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span>52W High: {currSym}{Number(high52).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
                   <div style={{ width: '100%', height: '5px', background: 'var(--bg-track)', borderRadius: '3px', position: 'relative' }}>
                     <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${posPercent}%`, background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))', borderRadius: '3px' }} />
@@ -2841,10 +2848,17 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           va = ratingRank(a.rating) * 1000 + (Number(a.ratingScore) || 0);
           vb = ratingRank(b.rating) * 1000 + (Number(b.ratingScore) || 0);
           break;
-        case 'peRatio':
-          va = Number(a.peRatio) > 0 ? Number(a.peRatio) : 9999;
-          vb = Number(b.peRatio) > 0 ? Number(b.peRatio) : 9999;
+        case 'peRatio': {
+          const peA = Number(a.peRatio);
+          const peB = Number(b.peRatio);
+          const okA = Number.isFinite(peA) && peA > 0;
+          const okB = Number.isFinite(peB) && peB > 0;
+          if (!okA && !okB) { va = 0; vb = 0; }
+          else if (!okA) return 1;
+          else if (!okB) return -1;
+          else { va = peA; vb = peB; }
           break;
+        }
         case 'dividendYield':
           va = computeAssetQuantProfile(a).divNum;
           vb = computeAssetQuantProfile(b).divNum;
@@ -3100,7 +3114,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       const rows = list.map((c) => [
         esc(c.symbol), esc(c.name), esc(c.sector), esc(c.country), esc(c.exchange), esc(c.currency),
         Number(c.price || 0).toFixed(2), Number(c.changePercent || 0).toFixed(2), esc(c.marketCapFormatted || c.marketCap),
-        c.peRatio || '', c.dividendYield || '', c.fiftyTwoWeekHigh || '', c.fiftyTwoWeekLow || '', c.forecastGainPercent || ''
+        c.peRatio || '', c.dividendYield || '', c.high52 ?? c.fiftyTwoWeekHigh ?? '', c.low52 ?? c.fiftyTwoWeekLow ?? '', c.forecastGainPercent || ''
       ].join(','));
       const csv = [headers.join(','), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3158,8 +3172,8 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       }
 
       const livePrice = Number(live.price) || Number(c.price) || 0;
-      const liveChange = Number(live.change) || 0;
-      const liveChangePercent = Number(live.changePercent) || 0;
+      const liveChange = live.change !== undefined && Number.isFinite(Number(live.change)) ? Number(live.change) : (Number(c.change) || 0);
+      const liveChangePercent = live.changePercent !== undefined && Number.isFinite(Number(live.changePercent)) ? Number(live.changePercent) : (Number(c.changePercent) || 0);
       const liveDirection = live.lastTickDirection || 'neutral';
 
       if (

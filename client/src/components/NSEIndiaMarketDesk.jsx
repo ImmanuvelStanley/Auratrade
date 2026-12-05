@@ -502,8 +502,8 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
               {/* Intraday High / Low Bar & Click Action Prompt */}
               <div style={{ marginTop: '0.5rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  <span>Low: <strong className="font-mono" style={{ color: 'var(--bear-red)' }}>₹{idx.dayLow?.toLocaleString('en-IN')}</strong></span>
-                  <span>High: <strong className="font-mono" style={{ color: 'var(--bull-green)' }}>₹{idx.dayHigh?.toLocaleString('en-IN')}</strong></span>
+                  <span>Low: <strong className="font-mono" style={{ color: 'var(--bear-red)' }}>{idx.dayLow?.toLocaleString('en-IN')}</strong></span>
+                  <span>High: <strong className="font-mono" style={{ color: 'var(--bull-green)' }}>{idx.dayHigh?.toLocaleString('en-IN')}</strong></span>
                 </div>
                 <div
                   style={{
@@ -515,16 +515,22 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
                     position: 'relative'
                   }}
                 >
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: '20%',
-                      right: '25%',
-                      height: '100%',
-                      background: isBull ? 'linear-gradient(90deg, var(--bull-green), var(--accent-cyan))' : 'linear-gradient(90deg, var(--bear-red), var(--warning-amber))',
-                      borderRadius: 'var(--radius-full)'
-                    }}
-                  />
+                  {(() => {
+                    const lo = Number(idx.dayLow) || 0;
+                    const hi = Number(idx.dayHigh) || lo;
+                    const px = Number(idx.price) || lo;
+                    const pct = hi > lo ? Math.max(4, Math.min(100, ((px - lo) / (hi - lo)) * 100)) : 50;
+                    return (
+                      <div
+                        style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          background: isBull ? 'linear-gradient(90deg, var(--bull-green), var(--accent-cyan))' : 'linear-gradient(90deg, var(--bear-red), var(--warning-amber))',
+                          borderRadius: 'var(--radius-full)'
+                        }}
+                      />
+                    );
+                  })()}
                 </div>
 
                 {/* Click for Sector Breakdown Prompt */}
@@ -1331,8 +1337,12 @@ export const NSEIndiaMarketDesk = React.memo(function NSEIndiaMarketDesk({ onSel
 
         {/* Interactive Views */}
         {activeTab === 'optionChain' ? (() => {
-          const spotIdx = heroIndices.find((h) => h.name === optionUnderlying) || heroIndices[0] || { price: 24650 };
-          const spotPrice = Number(spotIdx?.price) || (optionUnderlying === 'BANK NIFTY' ? 52850 : 24650);
+          const spotIdx = heroIndices.find((h) => {
+            const nm = String(h.name || '').toUpperCase();
+            if (optionUnderlying === 'BANK NIFTY') return nm === 'BANK NIFTY' || nm === 'NIFTY BANK';
+            return nm === optionUnderlying;
+          }) || heroIndices[0] || { price: 23044.60 };
+          const spotPrice = Number(spotIdx?.price) || (optionUnderlying === 'BANK NIFTY' ? 56295.55 : 23044.60);
           const step = optionUnderlying === 'BANK NIFTY' ? 200 : 100;
           const atmStrike = Math.round(spotPrice / step) * step;
           const strikes = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => atmStrike + offset * step);

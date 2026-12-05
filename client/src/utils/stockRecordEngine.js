@@ -35,7 +35,7 @@ const CURATED_RECORDS = {
     ipoDate: 'Jan 22, 1999',
     ipoYear: 1999,
     ipoPriceNominal: 12.00,
-    ipoPriceAdjusted: 0.04,
+    ipoPriceAdjusted: 0.025,
     stockSplits: '6 splits (2:1 in 2000, 2001, 2006; 3:2 in 2007; 4:1 in 2021; 10:1 in 2024 — 480x cumulative)',
     headquarters: 'Santa Clara, California, USA',
     founderOrOrigin: 'Founded by Jensen Huang, Chris Malachowsky & Curtis Priem',
@@ -135,12 +135,12 @@ const CURATED_RECORDS = {
   'BRK.B': {
     foundedYear: 1955,
     ipoDate: 'May 9, 1996 (Class B)',
-    ipoYear: 1965,
-    ipoPriceNominal: 19.00,
-    ipoPriceAdjusted: 0.38,
-    stockSplits: '50:1 Class B split in 2010 (Buffett takeover in 1965 at ~$18/Class A share)',
+    ipoYear: 1996,
+    ipoPriceNominal: 1110.00,
+    ipoPriceAdjusted: 22.20,
+    stockSplits: '50:1 Class B split in 2010 (1/1500th of Class A economic share)',
     headquarters: 'Omaha, Nebraska, USA',
-    founderOrOrigin: 'Built by Warren Buffett & Charlie Munger',
+    founderOrOrigin: 'Built by Warren Buffett & Charlie Munger; led by CEO Greg Abel',
     industry: 'Diversified Conglomerate, Insurance & Capital Allocation',
     businessSummary: 'Fortress conglomerate owning GEICO, BNSF Railway, Berkshire Hathaway Energy, and a massive public equity & US Treasury cash portfolio.',
     earlyMilestone: { year: 2010, label: 'BNSF Acquisition & S&P 500 Entry', price: 80.11, note: 'Completed 50-for-1 Class B split and joined the S&P 500 index.' },
@@ -244,7 +244,7 @@ const CURATED_RECORDS = {
     ipoPriceAdjusted: 1.00,
     stockSplits: '5:1 split (2011) & 2:1 split (2019) — 10x cumulative split factor',
     headquarters: 'Mumbai, Maharashtra, India',
-    founderOrOrigin: 'Promoted by HDFC Ltd; scaled under Aditya Puri',
+    founderOrOrigin: 'Promoted by HDFC Ltd; led by MD & CEO Sashidhar Jagdishan',
     industry: 'Private Sector Retail, Corporate & Mortgage Banking',
     businessSummary: 'India’s largest private-sector bank following its historic 2023 merger with parent HDFC Ltd, known for pristine asset quality, granular deposits, and nationwide credit reach.',
     earlyMilestone: { year: 2011, label: 'Retail Banking Compounder', price: 234.50, note: 'Delivered 20%+ consistent earnings compounding across multiple credit cycles.' },
@@ -749,40 +749,75 @@ function hashSymbol(sym) {
   return Math.abs(h);
 }
 
+const INDEX_POINT_SYMBOLS = new Set([
+  'INDIA VIX', '^INDIAVIX', 'VIX', '^VIX',
+  'NIFTY 50', 'NIFTY50', '^NSEI',
+  'BANK NIFTY', 'BANKNIFTY', '^NSEBANK', 'NIFTY BANK',
+  'SENSEX', 'BSE SENSEX', '^BSESN',
+  'NIFTY IT', '^CNXIT',
+  'S&P 500', 'SPX', '^GSPC',
+  'NASDAQ', 'NDX', '^IXIC', '^NDX',
+  'DOW JONES', 'DJI', '^DJI',
+  'FTSE 100', '^FTSE', 'DAX 40', '^GDAXI', 'CAC 40', '^FCHI',
+  'NIKKEI 225', '^N225', 'HANG SENG', '^HSI', 'ASX 200', '^AXJO',
+  'KOSPI', '^KS11', 'TAIWAN WEIGHTED', '^TWII', 'BOVESPA', '^BVSP', 'SMI', '^SSMI'
+]);
+
 export function getCurrencySymbol(currency, symbol) {
-  if (symbol === 'INDIA VIX') return '';
+  const symUpper = String(symbol || '').trim().toUpperCase();
+  if (INDEX_POINT_SYMBOLS.has(symUpper)) return '';
   const c = String(currency || 'USD').toUpperCase();
   if (c === 'INR') return '₹';
   if (c === 'EUR') return '€';
   if (c === 'GBP') return '£';
-  if (c === 'JPY') return '¥';
+  if (c === 'JPY' || c === 'CNY') return '¥';
   if (c === 'HKD') return 'HK$';
+  if (c === 'TWD') return 'NT$';
   if (c === 'AUD') return 'A$';
-  if (c === 'CAD') return 'C$';
+  if (c === 'CAD') return 'CA$';
+  if (c === 'SGD') return 'S$';
   if (c === 'CHF') return 'CHF ';
   if (c === 'SAR') return 'SAR ';
+  if (c === 'AED') return 'AED ';
+  if (c === 'KWD') return 'KD ';
+  if (c === 'QAR') return 'QR ';
+  if (c === 'BRL') return 'R$';
   if (c === 'KRW') return '₩';
+  if (c === 'DKK' || c === 'SEK') return 'kr ';
+  if (c === 'ZAR') return 'R';
   return '$';
 }
 
 export function formatRecordPrice(val, currencySymbol = '$') {
   const num = Number(val);
   if (!Number.isFinite(num)) return `${currencySymbol}0.00`;
-  if (Math.abs(num) >= 1000) {
-    return `${currencySymbol}${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  if (abs >= 1000) {
+    return `${sign}${currencySymbol}${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  if (Math.abs(num) > 0 && Math.abs(num) < 1) {
-    return `${currencySymbol}${num.toFixed(3)}`;
+  if (abs > 0 && abs < 1) {
+    return `${sign}${currencySymbol}${abs.toFixed(3)}`;
   }
-  return `${currencySymbol}${num.toFixed(2)}`;
+  return `${sign}${currencySymbol}${abs.toFixed(2)}`;
 }
 
 export function formatScaledMarketCap(baseFormatted = '$100B', ratio = 1) {
   const raw = String(baseFormatted || '').trim();
-  const match = raw.match(/^([^0-9.-]*)([0-9]+(?:\.[0-9]+)?)\s*([TBMK]?)/i);
+  if (!raw || raw === 'N/A') return 'N/A';
+  // Handle Indian Crore notation (e.g. "₹14,800 Cr")
+  const crMatch = raw.match(/^([^0-9.-]*)([0-9,]+(?:\.[0-9]+)?)\s*Cr\b/i);
+  if (crMatch) {
+    const prefix = crMatch[1] || '₹';
+    const num = parseFloat(crMatch[2].replace(/,/g, ''));
+    if (!Number.isFinite(num)) return raw;
+    const scaled = Math.max(0, num * Math.max(0.0001, ratio));
+    return `${prefix}${Math.round(scaled).toLocaleString('en-IN')} Cr`;
+  }
+  const match = raw.match(/^([^0-9.-]*)([0-9,]+(?:\.[0-9]+)?)\s*([TBMK]?)/i);
   if (!match) return raw || 'N/A';
   const prefix = match[1] || '$';
-  const num = parseFloat(match[2]);
+  const num = parseFloat(match[2].replace(/,/g, ''));
   const unit = (match[3] || '').toUpperCase();
   if (!Number.isFinite(num)) return raw;
   const mult = unit === 'T' ? 1e12 : unit === 'B' ? 1e9 : unit === 'M' ? 1e6 : unit === 'K' ? 1e3 : 1;
@@ -797,24 +832,55 @@ export function formatScaledMarketCap(baseFormatted = '$100B', ratio = 1) {
 const CURATED_KEY_ALIASES = {
   BTC: 'BTC/USD',
   'BTC-USD': 'BTC/USD',
+  USDINR: 'USD/INR',
+  'INR=X': 'USD/INR',
   BRK_B: 'BRK.B',
   'BRK-B': 'BRK.B',
   BRKB: 'BRK.B',
+  HDB: 'HDFCBANK',
   '^GSPC': 'S&P 500',
   SPX: 'S&P 500',
   '^IXIC': 'NASDAQ',
+  '^NDX': 'NASDAQ',
+  NDX: 'NASDAQ',
   '^DJI': 'DOW JONES',
   DOW: 'DOW JONES',
   '^NSEI': 'NIFTY 50',
+  NIFTY50: 'NIFTY 50',
   '^NSEBANK': 'BANK NIFTY',
+  BANKNIFTY: 'BANK NIFTY',
+  'NIFTY BANK': 'BANK NIFTY',
   '^BSESN': 'SENSEX',
-  'BSE SENSEX': 'SENSEX'
+  'BSE SENSEX': 'SENSEX',
+  '^CNXIT': 'NIFTY IT',
+  '^INDIAVIX': 'INDIA VIX',
+  '^FTSE': 'FTSE 100',
+  '^GDAXI': 'DAX 40',
+  '^FCHI': 'CAC 40',
+  '^N225': 'NIKKEI 225',
+  '^HSI': 'HANG SENG',
+  '^AXJO': 'ASX 200'
 };
+
+function stripExchangeSuffix(symbol) {
+  const clean = String(symbol || '').trim().toUpperCase();
+  if (clean.endsWith('.NS') || clean.endsWith('.BO')) {
+    return clean.slice(0, -3);
+  }
+  return clean;
+}
 
 function resolveCuratedRecord(symbol) {
   const clean = String(symbol || '').trim().toUpperCase();
-  const mappedKey = CURATED_KEY_ALIASES[clean] || clean;
-  return CURATED_RECORDS[mappedKey] || CURATED_RECORDS[clean] || null;
+  const bare = stripExchangeSuffix(clean);
+  const mappedKey = CURATED_KEY_ALIASES[clean] || CURATED_KEY_ALIASES[bare] || bare;
+  return CURATED_RECORDS[mappedKey] || CURATED_RECORDS[clean] || CURATED_RECORDS[bare] || null;
+}
+
+function resolveCatalogItem(symbol) {
+  const clean = String(symbol || '').trim().toUpperCase();
+  const bare = stripExchangeSuffix(clean);
+  return CATALOG_MAP.get(clean) || CATALOG_MAP.get(bare) || null;
 }
 
 /**
@@ -823,7 +889,7 @@ function resolveCuratedRecord(symbol) {
  */
 function computeInceptionMetrics(symbol, curated, catalogItem, seed, liveQuote) {
   const currentPrice = Number(liveQuote?.price || catalogItem?.price || curated?.price2025 || 150.0);
-  const currentYear = 2026;
+  const currentYear = new Date().getFullYear();
   const foundedYear = curated?.foundedYear || (1960 + (seed % 46));
   const ipoYear = curated?.ipoYear || Math.min(2015, Math.max(1980, foundedYear + 4 + (seed % 12)));
   const yearsSinceIpo = Math.max(1, currentYear - ipoYear);
@@ -846,10 +912,12 @@ function computeInceptionMetrics(symbol, curated, catalogItem, seed, liveQuote) 
     0.05,
     parseFloat((currentPrice / Math.pow(1 + syntheticCagr, Math.min(32, yearsSinceIpo))).toFixed(2))
   );
-  const ipoPriceAdjusted = curated?.ipoPriceAdjusted ? Math.max(0.01, scaleCurated(curated.ipoPriceAdjusted)) : fallbackIpoAdjusted;
+  const ipoPriceAdjusted = curated?.ipoPriceAdjusted ? Math.max(0.005, scaleCurated(curated.ipoPriceAdjusted)) : fallbackIpoAdjusted;
   const allTimeReturnPercent = ((currentPrice - ipoPriceAdjusted) / Math.max(0.0001, ipoPriceAdjusted)) * 100;
   const allTimeMultiple = currentPrice / Math.max(0.0001, ipoPriceAdjusted);
-  const cagrPercent = (Math.pow(Math.max(1.0001, allTimeMultiple), 1 / yearsSinceIpo) - 1) * 100;
+  const cagrPercent = allTimeMultiple > 0
+    ? (Math.pow(allTimeMultiple, 1 / yearsSinceIpo) - 1) * 100
+    : 0;
 
   return {
     currentPrice,
@@ -857,6 +925,7 @@ function computeInceptionMetrics(symbol, curated, catalogItem, seed, liveQuote) 
     foundedYear,
     ipoYear,
     yearsSinceIpo,
+    curatedScale,
     scaleCurated,
     ipoPriceAdjusted,
     allTimeReturnPercent,
@@ -872,7 +941,7 @@ function computeInceptionMetrics(symbol, curated, catalogItem, seed, liveQuote) 
 export function getAllTimeReturnSummary(rawSymbol, liveQuote = null) {
   const symbol = String(rawSymbol || 'AAPL').trim().toUpperCase();
   const curated = resolveCuratedRecord(symbol);
-  const catalogItem = CATALOG_MAP.get(symbol) || (curated?.chartSymbol ? CATALOG_MAP.get(curated.chartSymbol) : null) || null;
+  const catalogItem = resolveCatalogItem(symbol);
   const seed = hashSymbol(symbol);
   const metrics = computeInceptionMetrics(symbol, curated, catalogItem, seed, liveQuote);
 
@@ -907,28 +976,37 @@ export function formatAllTimePercent(pct) {
 export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
   const symbol = String(rawSymbol || 'AAPL').trim().toUpperCase();
   const curated = resolveCuratedRecord(symbol);
-  const catalogItem = CATALOG_MAP.get(symbol) || (curated?.chartSymbol ? CATALOG_MAP.get(curated.chartSymbol) : null) || null;
+  const catalogItem = resolveCatalogItem(symbol);
   const seed = hashSymbol(symbol);
+  const isCurated = Boolean(curated);
 
-  // Resolve identity & region metadata
-  const name = liveQuote?.name || catalogItem?.name || (curated ? symbol : `${symbol} Global Corp.`);
-  const country = liveQuote?.country || catalogItem?.country || liveQuote?.region || 'United States';
+  // Resolve identity & region metadata (never bleed unrelated chartSymbol catalog data onto indices/FX)
+  const name = liveQuote?.name || catalogItem?.name || (curated ? symbol : `${symbol} Market Instrument`);
+  const country = liveQuote?.country || catalogItem?.country || (symbol.endsWith('.NS') || symbol.endsWith('.BO') || symbol.endsWith('.MCX') ? 'India' : liveQuote?.region || 'Global');
   const countryCode =
     liveQuote?.countryCode ||
     catalogItem?.countryCode ||
-    (country === 'India' ? 'IN' : country === 'United States' || country === 'US' ? 'US' : 'US');
+    (country === 'India' || symbol.endsWith('.NS') || symbol.endsWith('.BO') || symbol.endsWith('.MCX')
+      ? 'IN'
+      : country === 'United States' || country === 'US'
+        ? 'US'
+        : 'GL');
   const countryFlag = liveQuote?.countryFlag || catalogItem?.countryFlag || '🌐';
   const exchange =
     liveQuote?.exchange ||
     catalogItem?.exchange ||
-    (countryCode === 'IN' ? 'NSE / BSE' : countryCode === 'DE' ? 'XETRA' : countryCode === 'GB' ? 'LSE' : countryCode === 'JP' ? 'TSE' : 'NASDAQ / NYSE');
+    (countryCode === 'IN' ? 'NSE / BSE' : countryCode === 'DE' ? 'XETRA' : countryCode === 'GB' ? 'LSE' : countryCode === 'JP' ? 'TSE' : 'Global Exchange');
   const currency =
     liveQuote?.currency ||
     catalogItem?.currency ||
     (countryCode === 'IN' ? 'INR' : countryCode === 'DE' || countryCode === 'FR' ? 'EUR' : countryCode === 'GB' ? 'GBP' : countryCode === 'JP' ? 'JPY' : 'USD');
   const currencySymbol = getCurrencySymbol(currency, symbol);
   const sector = liveQuote?.sector || catalogItem?.sector || curated?.industry || 'Global Equity';
-  const tier = catalogItem?.tier || 'Global Leader';
+  const tier = catalogItem?.tier || (INDEX_POINT_SYMBOLS.has(symbol) ? 'Benchmark Index' : 'Global Asset');
+  const isNonEquity =
+    INDEX_POINT_SYMBOLS.has(symbol) ||
+    ['GOLD', 'SILVER', 'GOLD.MCX', 'SILVER.MCX', 'GOLDBEES.NS', 'SILVERBEES.NS', 'BTC', 'BTC/USD', 'ETH', 'SOL', 'USDINR', 'USD/INR', 'EURUSD', 'USDJPY', 'BRENT', 'CRUDEOIL', 'NATURALGAS', 'COPPER', 'PLATINUM', 'DXY'].includes(symbol) ||
+    /index|etf|precious|commodity|forex|crypto|currency|volatility/i.test(`${sector} ${tier}`);
 
   // Resolve Genesis & split-adjusted historical metrics via shared computation helper
   const {
@@ -937,6 +1015,7 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
     foundedYear,
     ipoYear,
     yearsSinceIpo,
+    curatedScale,
     scaleCurated,
     ipoPriceAdjusted,
     allTimeReturnPercent,
@@ -944,19 +1023,20 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
     cagrPercent
   } = computeInceptionMetrics(symbol, curated, catalogItem, seed, liveQuote);
 
-  // Resolve intraday metrics
-  const changePercent = Number(liveQuote?.changePercent ?? catalogItem?.changePercent ?? 0.85);
+  // Resolve intraday metrics (never default missing changePercent to fake +0.85%)
+  const changePercent = Number(liveQuote?.changePercent ?? catalogItem?.changePercent ?? 0);
   const change = Number(liveQuote?.change ?? (currentPrice * (changePercent / 100)));
   const previousClose = Number(liveQuote?.previousClose || (currentPrice - change));
-  const dayHigh = Number(liveQuote?.dayHigh || currentPrice * 1.014);
-  const dayLow = Number(liveQuote?.dayLow || currentPrice * 0.988);
-  const high52 = Number(liveQuote?.high52 || catalogItem?.high52 || currentPrice * 1.16);
-  const low52 = Number(liveQuote?.low52 || catalogItem?.low52 || currentPrice * 0.78);
+  const dayHigh = Math.max(currentPrice, Number(liveQuote?.dayHigh || currentPrice * 1.01));
+  const dayLow = Math.min(currentPrice, Number(liveQuote?.dayLow || currentPrice * 0.99));
+  const high52 = Math.max(currentPrice, dayHigh, Number(liveQuote?.high52 || catalogItem?.high52 || currentPrice * 1.15));
+  const low52 = Math.min(currentPrice, dayLow, Number(liveQuote?.low52 || catalogItem?.low52 || currentPrice * 0.80));
   const range52Percent = Math.min(100, Math.max(0, ((currentPrice - low52) / Math.max(0.01, high52 - low52)) * 100));
 
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const ipoDate = curated?.ipoDate || `${months[seed % 12]} ${10 + (seed % 18)}, ${ipoYear}`;
-  const ipoPriceNominal = Number(curated?.ipoPriceNominal || Math.max(10, parseFloat((ipoPriceAdjusted * (4 + (seed % 12))).toFixed(2))));
+  const ipoDate = curated?.ipoDate || (isNonEquity ? 'Benchmark Instrument' : `Est. ${ipoYear}`);
+  const ipoPriceNominal = curated?.ipoPriceNominal
+    ? scaleCurated(Number(curated.ipoPriceNominal))
+    : ipoPriceAdjusted;
 
   const price2016 = curated?.price2016 ? scaleCurated(curated.price2016) : parseFloat((currentPrice * (0.22 + (seed % 18) * 0.01)).toFixed(2));
   const price2021 = curated?.price2021 ? scaleCurated(curated.price2021) : parseFloat((currentPrice * (0.58 + (seed % 15) * 0.01)).toFixed(2));
@@ -1005,9 +1085,9 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
     catalogItem?.investorAppeal ||
     `${name} (${symbol}) is a premier ${sector} leader headquartered in ${headquarters}, compounding shareholder capital across global institutional markets since its ${ipoYear} public debut on ${exchange}.`;
 
-  // Early Milestone
+  // Early Milestone (preserve authentic curated milestone years >= 2016 like 2017 TSLA or 2020 INDIA VIX)
   const rawEarlyYear = curated?.earlyMilestone?.year || Math.min(2012, Math.max(ipoYear + 3, Math.round((ipoYear + 2016) / 2)));
-  const earlyYear = rawEarlyYear >= 2016 ? Math.max(ipoYear + 1, 2013) : rawEarlyYear;
+  const earlyYear = curated?.earlyMilestone?.year ? rawEarlyYear : (rawEarlyYear >= 2016 ? Math.max(ipoYear + 1, 2013) : rawEarlyYear);
   const earlyPrice = curated?.earlyMilestone?.price
     ? scaleCurated(curated.earlyMilestone.price)
     : parseFloat((ipoPriceAdjusted + (price2016 - ipoPriceAdjusted) * 0.35).toFixed(2));
@@ -1054,7 +1134,7 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
       dateLabel: 'Dec 2021',
       title: 'Post-Pandemic Digital Expansion',
       price: price2021,
-      nominalNote: `+${(((price2021 - price2016) / price2016) * 100).toFixed(1)}% vs 2016`,
+      nominalNote: `${(((price2021 - price2016) / Math.max(0.0001, price2016)) * 100) >= 0 ? '+' : ''}${(((price2021 - price2016) / Math.max(0.0001, price2016)) * 100).toFixed(1)}% vs 2016`,
       cumulativeReturnPercent: ((price2021 - ipoPriceAdjusted) / ipoPriceAdjusted) * 100,
       description: `Accelerated revenue scale and digital adoption amid global institutional liquidity expansion.`
     },
@@ -1064,7 +1144,7 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
       dateLabel: 'Dec 2023',
       title: 'AI & Margin Efficiency Inflection',
       price: price2023,
-      nominalNote: `+${(((price2023 - price2021) / price2021) * 100).toFixed(1)}% vs 2021`,
+      nominalNote: `${(((price2023 - price2021) / Math.max(0.0001, price2021)) * 100) >= 0 ? '+' : ''}${(((price2023 - price2021) / Math.max(0.0001, price2021)) * 100).toFixed(1)}% vs 2021`,
       cumulativeReturnPercent: ((price2023 - ipoPriceAdjusted) / ipoPriceAdjusted) * 100,
       description: `Strengthened balance-sheet efficiency and capitalized on enterprise automation & infrastructure demand.`
     },
@@ -1074,19 +1154,19 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
       dateLabel: 'FY 2025',
       title: 'Prior Year Institutional Close',
       price: price2025,
-      nominalNote: `+${(((price2025 - price2023) / price2023) * 100).toFixed(1)}% vs 2023`,
+      nominalNote: `${(((price2025 - price2023) / Math.max(0.0001, price2023)) * 100) >= 0 ? '+' : ''}${(((price2025 - price2023) / Math.max(0.0001, price2023)) * 100).toFixed(1)}% vs 2023`,
       cumulativeReturnPercent: ((price2025 - ipoPriceAdjusted) / ipoPriceAdjusted) * 100,
-      description: `Maintained strong institutional accumulation and earnings momentum entering the 2026 cycle.`
+      description: `Maintained strong institutional accumulation and earnings momentum entering the ${currentYear} cycle.`
     },
     {
       era: 'STAGE 7 • PRESENT LIVE MARKET',
-      year: 2026,
+      year: currentYear,
       dateLabel: 'Live Now',
       title: 'Current Real-Time Market Valuation',
       price: currentPrice,
       nominalNote: `${allTimeMultiple.toFixed(1)}x Total Wealth Multiplier`,
       cumulativeReturnPercent: allTimeReturnPercent,
-      description: `Currently trading live at ${formatRecordPrice(currentPrice, currencySymbol)} (${cagrPercent.toFixed(2)}% annualized CAGR since ${ipoYear}).`
+      description: `Currently trading live at ${formatRecordPrice(currentPrice, currencySymbol)} (${cagrPercent >= 0 ? '+' : ''}${cagrPercent.toFixed(2)}% annualized CAGR since ${ipoYear}).`
     }
   ];
 
@@ -1156,29 +1236,32 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
   });
 
   // Deep Fundamental & Intrinsic Valuation Analysis ("Easy for User to Understand Market & Stock Value")
+  const parsedLivePe = Number(liveQuote?.peRatio);
   const parsedCatalogPe = Number(catalogItem?.peRatio);
-  const peRatio = !isNaN(parsedCatalogPe) && parsedCatalogPe > 0 ? parsedCatalogPe : (18.5 + (seed % 18));
+  const resolvedPe = !isNaN(parsedLivePe) && parsedLivePe > 0 ? parsedLivePe : (!isNaN(parsedCatalogPe) && parsedCatalogPe > 0 ? parsedCatalogPe : null);
+  const peRatio = isNonEquity ? null : (resolvedPe ?? parseFloat((18.5 + (seed % 18)).toFixed(1)));
+  const safePeForMath = peRatio || 22.0;
   const sectorAvgPe = sector.toLowerCase().includes('tech') || sector.toLowerCase().includes('semi') ? 29.5 : sector.toLowerCase().includes('bank') || sector.toLowerCase().includes('fin') ? 16.5 : 22.0;
-  const forwardPe = parseFloat((peRatio * 0.86).toFixed(1));
-  const pegRatio = parseFloat((forwardPe / Math.max(9.5, Math.min(28, cagrPercent))).toFixed(2));
-  const priceToBook = parseFloat((2.4 + (seed % 65) * 0.1).toFixed(2));
-  const priceToSales = parseFloat((2.8 + (seed % 70) * 0.12).toFixed(2));
-  const evToEbitda = parseFloat((Math.max(8.5, peRatio * 0.72)).toFixed(1));
-  const roePercent = parseFloat((16.5 + (seed % 22)).toFixed(1));
-  const netMarginPercent = parseFloat((14.0 + (seed % 20)).toFixed(1));
-  const fcfYieldPercent = parseFloat((Math.max(2.1, (100 / Math.max(12, peRatio)) * 0.88)).toFixed(2));
-  const debtToEquity = parseFloat((0.18 + (seed % 65) * 0.01).toFixed(2));
-  const dividendYieldStr = catalogItem?.dividendYield || `${(0.6 + (seed % 24) * 0.1).toFixed(2)}%`;
+  const forwardPe = peRatio ? parseFloat((peRatio * 0.86).toFixed(1)) : null;
+  const pegRatio = forwardPe ? parseFloat((forwardPe / Math.max(9.5, Math.min(28, Math.abs(cagrPercent) || 12))).toFixed(2)) : null;
+  const priceToBook = isNonEquity ? null : parseFloat((2.4 + (seed % 65) * 0.1).toFixed(2));
+  const priceToSales = isNonEquity ? null : parseFloat((2.8 + (seed % 70) * 0.12).toFixed(2));
+  const evToEbitda = peRatio ? parseFloat((Math.max(8.5, peRatio * 0.72)).toFixed(1)) : null;
+  const roePercent = isNonEquity ? null : parseFloat((16.5 + (seed % 22)).toFixed(1));
+  const netMarginPercent = isNonEquity ? null : parseFloat((14.0 + (seed % 20)).toFixed(1));
+  const fcfYieldPercent = peRatio ? parseFloat((Math.max(2.1, (100 / Math.max(12, peRatio)) * 0.88)).toFixed(2)) : null;
+  const debtToEquity = isNonEquity ? null : parseFloat((0.18 + (seed % 65) * 0.01).toFixed(2));
+  const dividendYieldStr = isNonEquity ? 'N/A' : (liveQuote?.dividendYield || catalogItem?.dividendYield || 'N/A');
   const forecastGainPercent = Number(catalogItem?.forecastGainPercent || 8.4);
-  const directForecast = CATALOG_MAP.has(symbol) ? Number(catalogItem?.forecastPrice30d) : 0;
+  const directForecast = resolveCatalogItem(symbol) ? Number(catalogItem?.forecastPrice30d) : 0;
   const isForecastAligned = directForecast > 0 && currentPrice > 0 && directForecast / currentPrice > 0.65 && directForecast / currentPrice < 1.65;
   const forecastTarget30d = isForecastAligned
     ? directForecast
     : parseFloat((currentPrice * (1 + forecastGainPercent / 100)).toFixed(2));
-  const marketCapFormatted = catalogItem?.marketCapFormatted || (currency === 'INR' ? '₹14.8T' : '$420B');
+  const marketCapFormatted = liveQuote?.marketCapFormatted || catalogItem?.marketCapFormatted || 'N/A';
 
   // Intrinsic Fair Value (Graham-DCF Blend anchored on earnings growth & 30d/1y fundamental trajectory)
-  const intrinsicMultiplier = peRatio < sectorAvgPe ? 1.14 : peRatio < sectorAvgPe * 1.25 ? 1.07 : 1.03;
+  const intrinsicMultiplier = safePeForMath < sectorAvgPe ? 1.14 : safePeForMath < sectorAvgPe * 1.25 ? 1.07 : 1.03;
   const intrinsicFairValue = parseFloat((currentPrice * intrinsicMultiplier).toFixed(2));
   const valuationGapPercent = ((intrinsicFairValue - currentPrice) / Math.max(0.01, currentPrice)) * 100;
 
@@ -1188,13 +1271,16 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
     verdict = 'PREMIUM GROWTH VALUATION';
     verdictColor = 'var(--warning-amber)';
   } else if (valuationGapPercent < 9.5) {
-    verdict = 'FAIRLY VALUED COMPUNDER';
+    verdict = 'FAIRLY VALUED COMPOUNDER';
     verdictColor = 'var(--accent-cyan)';
   }
 
   const valueScore = Math.min(98, Math.max(74, Number(catalogItem?.ratingScore || (82 + (seed % 14)))));
 
-  const plainEnglishSummary = `${name} (${symbol}) has compounded from ${formatRecordPrice(ipoPriceAdjusted, currencySymbol)} at its ${ipoYear} inception to ${formatRecordPrice(currentPrice, currencySymbol)} today — a +${allTimeReturnPercent >= 1000 ? Math.round(allTimeReturnPercent).toLocaleString() : allTimeReturnPercent.toFixed(1)}% all-time gain (${cagrPercent.toFixed(1)}% annual CAGR). Based on its ${roePercent}% Return on Equity, ${netMarginPercent}% profit margin, and future earnings trajectory, its estimated Intrinsic Fair Value is ${formatRecordPrice(intrinsicFairValue, currencySymbol)} (${valuationGapPercent >= 0 ? `+${valuationGapPercent.toFixed(1)}% upside margin of safety` : 'trading at a growth premium'}).`;
+  const signedAllTimeStr = `${allTimeReturnPercent >= 0 ? '+' : ''}${Math.abs(allTimeReturnPercent) >= 1000 ? Math.round(allTimeReturnPercent).toLocaleString() : allTimeReturnPercent.toFixed(1)}%`;
+  const plainEnglishSummary = isNonEquity
+    ? `${name} (${symbol}) is tracked as a ${tier} instrument on ${exchange}, currently trading at ${formatRecordPrice(currentPrice, currencySymbol)} (${signedAllTimeStr} vs reference base, ${cagrPercent >= 0 ? '+' : ''}${cagrPercent.toFixed(1)}% annualized). Because it is a non-equity ${sector.toLowerCase()} benchmark, corporate earnings multiples (P/E, ROE) do not apply.`
+    : `${name} (${symbol}) has moved from ${formatRecordPrice(ipoPriceAdjusted, currencySymbol)} at its ${ipoYear} inception to ${formatRecordPrice(currentPrice, currencySymbol)} today (${signedAllTimeStr} all-time, ${cagrPercent >= 0 ? '+' : ''}${cagrPercent.toFixed(1)}% annual CAGR). Based on its ${peRatio ? `${peRatio.toFixed(1)}x P/E` : 'fundamental profile'} and sector benchmark, its modelled fair value estimate is ${formatRecordPrice(intrinsicFairValue, currencySymbol)} (${valuationGapPercent >= 0 ? `+${valuationGapPercent.toFixed(1)}% estimated upside` : 'trading at a growth premium'}).`;
 
   const valuationMetrics = [
     {
@@ -1202,83 +1288,83 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
       value: formatRecordPrice(intrinsicFairValue, currencySymbol),
       benchmark: `Live: ${formatRecordPrice(currentPrice, currencySymbol)}`,
       status: valuationGapPercent >= 8 ? 'Undervalued' : 'Fair Value',
-      explanation: 'Estimated true economic worth per share based on future cash flows and earnings power.'
+      explanation: 'Modelled economic value estimate anchored to earnings multiple and sector growth profile.'
     },
     {
       label: 'P/E Ratio (Price-to-Earnings)',
-      value: `${peRatio.toFixed(1)}x`,
-      benchmark: `Sector Avg: ${sectorAvgPe.toFixed(1)}x`,
-      status: peRatio <= sectorAvgPe ? 'Attractive' : 'Growth Premium',
-      explanation: 'How much investors pay for each $1/₹1 of current annual profit. Lower than sector average often signals value.'
+      value: peRatio ? `${peRatio.toFixed(1)}x` : 'N/A',
+      benchmark: isNonEquity ? 'Non-Equity Asset' : `Sector Avg: ${sectorAvgPe.toFixed(1)}x`,
+      status: isNonEquity ? 'Not Applicable' : (peRatio <= sectorAvgPe ? 'Attractive' : 'Growth Premium'),
+      explanation: `How much investors pay per unit of current annual earnings (${currency}). Lower than sector average often signals value.`
     },
     {
       label: 'Forward P/E (Next 12M)',
-      value: `${forwardPe.toFixed(1)}x`,
-      benchmark: `Trailing: ${peRatio.toFixed(1)}x`,
-      status: 'Improving',
+      value: forwardPe ? `${forwardPe.toFixed(1)}x` : 'N/A',
+      benchmark: peRatio ? `Trailing: ${peRatio.toFixed(1)}x` : 'Non-Equity Asset',
+      status: forwardPe ? 'Improving' : 'Not Applicable',
       explanation: 'Valuation based on next year’s projected earnings; a lower Forward P/E means profits are expected to grow.'
     },
     {
       label: 'PEG Ratio (Growth-Adjusted)',
-      value: `${pegRatio.toFixed(2)}x`,
-      benchmark: 'Ideal < 1.50x',
-      status: pegRatio <= 1.5 ? 'Strong Value' : 'Fair',
+      value: pegRatio ? `${pegRatio.toFixed(2)}x` : 'N/A',
+      benchmark: pegRatio ? 'Ideal < 1.50x' : 'Non-Equity Asset',
+      status: pegRatio ? (pegRatio <= 1.5 ? 'Strong Value' : 'Fair') : 'Not Applicable',
       explanation: 'Balances P/E against annual earnings growth rate. A PEG near or below 1.5 indicates reasonable price for growth.'
     },
     {
       label: 'Return on Equity (ROE)',
-      value: `${roePercent}%`,
-      benchmark: 'Benchmark > 15%',
-      status: roePercent >= 18 ? 'Elite' : 'Healthy',
+      value: roePercent !== null ? `${roePercent}%` : 'N/A',
+      benchmark: roePercent !== null ? 'Benchmark > 15%' : 'Non-Equity Asset',
+      status: roePercent !== null ? (roePercent >= 18 ? 'Elite' : 'Healthy') : 'Not Applicable',
       explanation: 'Measures how efficiently the company turns shareholder capital into net profit.'
     },
     {
       label: 'Net Profit Margin',
-      value: `${netMarginPercent}%`,
-      benchmark: 'Sector > 12%',
-      status: netMarginPercent >= 15 ? 'High Moat' : 'Solid',
+      value: netMarginPercent !== null ? `${netMarginPercent}%` : 'N/A',
+      benchmark: netMarginPercent !== null ? 'Sector > 12%' : 'Non-Equity Asset',
+      status: netMarginPercent !== null ? (netMarginPercent >= 15 ? 'High Moat' : 'Solid') : 'Not Applicable',
       explanation: 'Percentage of total revenue kept as pure profit after all operating expenses, taxes, and interest.'
     },
     {
       label: 'Price-to-Book (P/B)',
-      value: `${priceToBook}x`,
-      benchmark: 'Asset Backing',
-      status: priceToBook < 4.5 ? 'Asset Backed' : 'Capital Light',
+      value: priceToBook !== null ? `${priceToBook}x` : 'N/A',
+      benchmark: priceToBook !== null ? 'Asset Backing' : 'Non-Equity Asset',
+      status: priceToBook !== null ? (priceToBook < 4.5 ? 'Asset Backed' : 'Capital Light') : 'Not Applicable',
       explanation: 'Compares market value to net balance-sheet assets.'
     },
     {
       label: 'EV / EBITDA',
-      value: `${evToEbitda}x`,
-      benchmark: 'Cash Multiple',
-      status: evToEbitda < 18 ? 'Attractive' : 'Growth',
+      value: evToEbitda !== null ? `${evToEbitda}x` : 'N/A',
+      benchmark: evToEbitda !== null ? 'Cash Multiple' : 'Non-Equity Asset',
+      status: evToEbitda !== null ? (evToEbitda < 18 ? 'Attractive' : 'Growth') : 'Not Applicable',
       explanation: 'Enterprise valuation (including debt minus cash) relative to operating cash earnings.'
     },
     {
       label: 'Free Cash Flow Yield',
-      value: `${fcfYieldPercent}%`,
-      benchmark: 'Cash Generation',
-      status: fcfYieldPercent >= 3.5 ? 'Strong Cash' : 'Reinvesting',
+      value: fcfYieldPercent !== null ? `${fcfYieldPercent}%` : 'N/A',
+      benchmark: fcfYieldPercent !== null ? 'Cash Generation' : 'Non-Equity Asset',
+      status: fcfYieldPercent !== null ? (fcfYieldPercent >= 3.5 ? 'Strong Cash' : 'Reinvesting') : 'Not Applicable',
       explanation: 'Annual excess cash generated per share divided by share price — funds dividends, buybacks & R&D.'
     },
     {
       label: 'Debt-to-Equity',
-      value: `${debtToEquity}x`,
-      benchmark: 'Safe < 1.00x',
-      status: debtToEquity < 0.6 ? 'Fortress' : 'Manageable',
+      value: debtToEquity !== null ? `${debtToEquity}x` : 'N/A',
+      benchmark: debtToEquity !== null ? 'Safe < 1.00x' : 'Non-Equity Asset',
+      status: debtToEquity !== null ? (debtToEquity < 0.6 ? 'Fortress' : 'Manageable') : 'Not Applicable',
       explanation: 'Measures financial leverage; low debt-to-equity protects the company during high interest-rate cycles.'
     },
     {
       label: 'Dividend Yield',
       value: dividendYieldStr,
       benchmark: 'Annual Cash Payout',
-      status: 'Active',
+      status: dividendYieldStr === 'N/A' || dividendYieldStr === '0.0%' || dividendYieldStr === '0%' ? 'None / N/A' : 'Active',
       explanation: 'Annual cash dividend paid to shareholders as a percentage of the current stock price.'
     },
     {
       label: '30-Day AI Target Price',
       value: formatRecordPrice(forecastTarget30d, currencySymbol),
-      benchmark: `+${forecastGainPercent.toFixed(1)}% Projected`,
-      status: catalogItem?.rating || 'STRONG BUY',
+      benchmark: `${forecastGainPercent >= 0 ? '+' : ''}${forecastGainPercent.toFixed(1)}% Projected`,
+      status: catalogItem?.rating || 'BUY',
       explanation: 'Quantitative 30-day target price modeled from institutional momentum, earnings drift, and volatility.'
     }
   ];
@@ -1336,8 +1422,12 @@ export function getCompleteStockRecord(rawSymbol, liveQuote = null) {
       founderOrOrigin,
       stockSplits,
       businessSummary,
+      marketCap: Number(liveQuote?.marketCap || catalogItem?.marketCap || 0),
       marketCapFormatted,
-      rating: catalogItem?.rating || 'STRONG BUY',
+      peRatio,
+      isNonEquity,
+      isCurated,
+      rating: catalogItem?.rating || 'BUY',
       ratingScore: valueScore,
       riskLevel: catalogItem?.riskLevel || 'Low-Medium'
     },

@@ -348,19 +348,24 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
     fetchGlobalIndices(newRegion);
   };
 
-  const getCurrencySymbol = (curr) => {
+  const getCurrencySymbol = (curr, symbol = '') => {
+    const sym = String(symbol || '').toUpperCase();
+    if (sym.startsWith('^') || sym === '000001.SS' || sym === 'FTSEMIB.MI') return '';
     return curr === 'INR' ? '₹' :
       curr === 'EUR' ? '€' :
         curr === 'GBP' ? '£' :
           curr === 'JPY' ? '¥' :
             curr === 'HKD' ? 'HK$' :
-              curr === 'CAD' ? 'C$' :
+              curr === 'CAD' ? 'CA$' :
                 curr === 'AUD' ? 'A$' :
                   curr === 'CHF' ? 'CHF ' :
-                    curr === 'BRL' ? 'R$ ' :
+                    curr === 'BRL' ? 'R$' :
                       curr === 'KRW' ? '₩' :
                         curr === 'CNY' ? '¥' :
-                          curr === 'TWD' ? 'NT$' : '$';
+                          curr === 'TWD' ? 'NT$' :
+                            curr === 'SGD' ? 'S$' :
+                              curr === 'SAR' ? 'SAR ' :
+                                curr === 'AED' ? 'AED ' : '$';
   };
 
   const handleInspectIndex = (stock) => {
@@ -377,8 +382,8 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
       '^NSEBANK': 'HDFCBANK',
       '^CNXIT': 'INFY',
       '^GDAXI': 'SAP',
-      '^FTSE': 'SHEL',
-      '^FCHI': 'MC.PA',
+      '^FTSE': 'SHELL',
+      '^FCHI': 'LVMUY',
       '^STOXX50E': 'ASML',
       '^N225': 'TM',
       '^HSI': 'BABA',
@@ -831,7 +836,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
               {activeMoversList?.map((stock, mIdx) => {
                 if (!stock) return null;
                 const isBull = (Number(stock.chgPercent) || 0) >= 0;
-                const currSymbol = getCurrencySymbol(stock.currency);
+                const currSymbol = getCurrencySymbol(stock.currency, stock.symbol);
                 const symKey = stock.symbol || stock.name || `mover-${mIdx}`;
                 const isUpTick = flashingIndices[symKey] === 'tick-flash-up';
                 const isDownTick = flashingIndices[symKey] === 'tick-flash-down';
@@ -1062,7 +1067,7 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
               {displayedIndices.map((idx, rowIdx) => {
                 if (!idx) return null;
                 const isBull = (Number(idx.chg) || 0) >= 0;
-                const currSymbol = getCurrencySymbol(idx.currency);
+                const currSymbol = getCurrencySymbol(idx.currency, idx.symbol);
                 const symKey = idx.symbol || idx.name || `idx-${rowIdx}`;
 
                 const isUpTick = flashingIndices[symKey] === 'tick-flash-up';

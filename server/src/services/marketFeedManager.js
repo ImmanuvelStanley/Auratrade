@@ -25,9 +25,28 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+const NSE_BARE_SYMBOLS = new Set([
+  'RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'BHARTIARTL', 'SBIN', 'ITC', 'LT', 'MARUTI',
+  'HINDALCO', 'HCLTECH', 'WIPRO', 'TATAMOTORS', 'BAJFINANCE', 'SUNPHARMA', 'AXISBANK', 'KOTAKBANK',
+  'TITAN', 'ADANIENT', 'ADANIPORTS', 'ASIANPAINT', 'ULTRACEMCO', 'NTPC', 'ONGC', 'POWERGRID',
+  'TATASTEEL', 'JSWSTEEL', 'M&M', 'TECHM', 'BAJAJFINSV', 'BAJAJ-AUTO', 'NESTLEIND', 'HINDUNILVR',
+  'ZOMATO', 'ETERNAL', 'DMART', 'TRENT', 'HAL', 'BEL', 'DIXON', 'VEDL', 'PIDILITIND', 'SIEMENS',
+  'ABB', 'COALINDIA', 'GRASIM', 'INDUSINDBK', 'CIPLA', 'DRREDDY', 'EICHERMOT', 'DIVISLAB',
+  'BPCL', 'HEROMOTOCO', 'APOLLOHOSP', 'BRITANNIA', 'HDFCLIFE', 'SBILIFE', 'SHRIRAMFIN', 'TATACONSUM'
+]);
+
+const NON_US_EXCHANGE_SUFFIXES = ['.NS', '.BO', '.L', '.DE', '.PA', '.AS', '.SW', '.MC', '.MI', '.T', '.HK', '.AX', '.KS', '.TW', '.TO', '.SA', '.SR'];
+
+function roundMarketPrice(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Math.abs(n) < 5 ? parseFloat(n.toFixed(4)) : parseFloat(n.toFixed(2));
+}
+
 function mapSymbolForFinnhub(sym) {
   if (!sym) return 'AAPL';
   const upper = String(sym).trim().toUpperCase();
+  if (upper === 'BRK_B' || upper === 'BRK-B') return 'BRK.B';
   const cryptoMap = {
     BTC: 'BINANCE:BTCUSDT',
     ETH: 'BINANCE:ETHUSDT',
@@ -38,15 +57,30 @@ function mapSymbolForFinnhub(sym) {
     AVAX: 'BINANCE:AVAXUSDT'
   };
   if (cryptoMap[upper]) return cryptoMap[upper];
-  if (upper === 'USD/INR') return 'OANDA:USD_INR';
+  if (upper === 'USD/INR' || upper === 'USDINR') return 'OANDA:USD_INR';
+  if (upper === 'EURUSD' || upper === 'EUR/USD') return 'OANDA:EUR_USD';
+  if (upper === 'USDJPY' || upper === 'USD/JPY') return 'OANDA:USD_JPY';
   if (upper === 'GOLD') return 'OANDA:XAU_USD';
   if (upper === 'SILVER') return 'OANDA:XAG_USD';
   return upper;
 }
 
+function isFinnhubSupportedSymbol(sym) {
+  const upper = String(sym || '').trim().toUpperCase();
+  if (!upper) return false;
+  if (upper.startsWith('^') || upper.endsWith('.MCX') || upper === 'SGB_BENCHMARK') return false;
+  if (NSE_BARE_SYMBOLS.has(upper)) return false;
+  if (NON_US_EXCHANGE_SUFFIXES.some((sfx) => upper.endsWith(sfx))) return false;
+  if (['NIFTY50', 'NIFTY 50', 'SENSEX', 'BANKNIFTY', 'BANK NIFTY', 'VIX', 'DXY', 'CRUDEOIL', 'BRENT', 'NATURALGAS', 'COPPER', 'USDINR', 'USD/INR', 'EURUSD', 'USDJPY', 'GOLD', 'SILVER'].includes(upper)) {
+    return false;
+  }
+  return true;
+}
+
 function mapSymbolForAlphaVantage(sym) {
   if (!sym) return 'AAPL';
   const upper = String(sym).trim().toUpperCase();
+  if (upper === 'BRK_B') return 'BRK.B';
   if (upper.endsWith('.NS')) return upper.replace('.NS', '.BSE');
   if (upper === 'USD/INR') return 'USDINR';
   return upper;
@@ -107,7 +141,12 @@ class MarketFeedManager {
   getExchangeRoute(symbol) {
     const upper = String(symbol || '').toUpperCase().trim();
     if (upper.endsWith('.MCX') || upper === 'SGB_BENCHMARK') return 'MCX';
-    if (upper.endsWith('.NS') || upper.endsWith('.BO') || upper === 'NIFTY 50' || upper === 'SENSEX' || upper === 'BANK NIFTY') {
+    if (
+      upper.endsWith('.NS') ||
+      upper.endsWith('.BO') ||
+      NSE_BARE_SYMBOLS.has(upper) ||
+      ['NIFTY 50', 'NIFTY50', 'SENSEX', 'BANK NIFTY', 'BANKNIFTY'].includes(upper)
+    ) {
       return 'NSE';
     }
     return 'US';
@@ -291,6 +330,9 @@ class MarketFeedManager {
     if (!token) {
       throw new Error('Finnhub API key is not configured.');
     }
+    if (!isFinnhubSupportedSymbol(symbol)) {
+      return null;
+    }
     const gate = this.guard.canCall('finnhub');
     if (!gate.allowed) {
       throw new Error(gate.reason);
@@ -311,11 +353,11 @@ class MarketFeedManager {
       this.stats.finnhub.lastError = null;
       return {
         symbol,
-        price: parseFloat(Number(d.c).toFixed(2)),
-        previousClose: parseFloat(Number(d.pc || d.c).toFixed(2)),
-        dayHigh: d.h ? parseFloat(Number(d.h).toFixed(2)) : undefined,
-        dayLow: d.l ? parseFloat(Number(d.l).toFixed(2)) : undefined,
-        change: typeof d.d === 'number' ? parseFloat(d.d.toFixed(2)) : undefined,
+        price: roundMarketPrice(d.c),
+        previousClose: roundMarketPrice(d.pc || d.c),
+        dayHigh: d.h ? roundMarketPrice(d.h) : undefined,
+        dayLow: d.l ? roundMarketPrice(d.l) : undefined,
+        change: typeof d.d === 'number' ? roundMarketPrice(d.d) : undefined,
         changePercent: typeof d.dp === 'number' ? parseFloat(d.dp.toFixed(2)) : undefined,
         timestamp: tsMs,
         asOf: new Date(tsMs).toISOString(),
@@ -352,6 +394,9 @@ class MarketFeedManager {
         throw new Error(note || `No Alpha Vantage quote returned for ${avSym}`);
       }
       const price = parseFloat(gq['05. price']);
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error(`Invalid Alpha Vantage price for ${avSym}`);
+      }
       const prevClose = parseFloat(gq['08. previous close']) || price;
       const change = parseFloat(gq['09. change']);
       const changePct = parseFloat(String(gq['10. change percent'] || '0').replace('%', ''));
@@ -361,12 +406,12 @@ class MarketFeedManager {
       this.stats.alphavantage.lastError = null;
       return {
         symbol,
-        price: parseFloat(price.toFixed(2)),
-        previousClose: parseFloat(prevClose.toFixed(2)),
-        dayHigh: parseFloat(gq['03. high']) || undefined,
-        dayLow: parseFloat(gq['04. low']) || undefined,
+        price: roundMarketPrice(price),
+        previousClose: roundMarketPrice(prevClose),
+        dayHigh: parseFloat(gq['03. high']) ? roundMarketPrice(parseFloat(gq['03. high'])) : undefined,
+        dayLow: parseFloat(gq['04. low']) ? roundMarketPrice(parseFloat(gq['04. low'])) : undefined,
         volume: parseInt(gq['06. volume'], 10) || undefined,
-        change: Number.isFinite(change) ? parseFloat(change.toFixed(2)) : undefined,
+        change: Number.isFinite(change) ? roundMarketPrice(change) : undefined,
         changePercent: Number.isFinite(changePct) ? parseFloat(changePct.toFixed(2)) : undefined,
         timestamp: nowMs,
         asOf: new Date(nowMs).toISOString(),

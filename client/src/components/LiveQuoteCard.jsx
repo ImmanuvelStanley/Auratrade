@@ -35,25 +35,51 @@ const companyCatalogMap = new Map();
   if (c.symbol) companyCatalogMap.set(c.symbol.toUpperCase(), c);
 });
 
+const DIMENSIONLESS_INDEX_SYMBOLS = new Set([
+  'INDIA VIX', '^INDIAVIX', 'VIX', '^VIX', 'DXY',
+  'NIFTY 50', 'NIFTY50', '^NSEI', 'BANK NIFTY', 'BANKNIFTY', '^NSEBANK', 'NIFTY BANK',
+  'SENSEX', 'BSE SENSEX', '^BSESN', 'NIFTY IT', '^CNXIT',
+  'S&P 500', 'SPX', '^GSPC', 'NASDAQ', 'NDX', '^IXIC', '^NDX', 'DOW JONES', 'DJI', '^DJI',
+  'FTSE 100', '^FTSE', 'DAX 40', '^GDAXI', 'CAC 40', '^FCHI', 'NIKKEI 225', '^N225',
+  'HANG SENG', '^HSI', 'ASX 200', '^AXJO', 'KOSPI', '^KS11', 'TAIWAN WEIGHTED', '^TWII', 'BOVESPA', '^BVSP', 'SMI', '^SSMI'
+]);
+
 function getCurrencyPrefix(currency, symbol, country) {
-  if (symbol === 'INDIA VIX' || symbol === 'VIX' || symbol === 'DXY') return '';
-  if (currency === 'INR' || country === 'India') return '₹';
-  if (currency === 'EUR' || country === 'Germany' || country === 'France' || country === 'Europe') return '€';
-  if (currency === 'GBP' || country === 'United Kingdom' || country === 'UK') return '£';
-  if (currency === 'JPY' || country === 'Japan') return '¥';
-  if (currency === 'CNY' || country === 'China') return '¥';
-  if (currency === 'HKD' || country === 'Hong Kong') return 'HK$';
-  if (currency === 'AUD' || country === 'Australia') return 'A$';
-  if (currency === 'CAD' || country === 'Canada') return 'CA$';
-  if (currency === 'CHF' || country === 'Switzerland') return 'CHF ';
-  if (currency === 'SGD' || country === 'Singapore') return 'S$';
-  if (currency === 'AED') return 'د.إ ';
-  if (currency === 'SAR') return 'SAR ';
-  if (currency === 'KWD') return 'KD ';
-  if (currency === 'QAR') return 'QR ';
-  if (currency === 'BRL' || country === 'Brazil') return 'R$';
-  if (currency === 'KRW' || country === 'South Korea') return '₩';
-  if (currency === 'TWD' || country === 'Taiwan') return 'NT$';
+  const symUpper = String(symbol || '').trim().toUpperCase();
+  if (DIMENSIONLESS_INDEX_SYMBOLS.has(symUpper)) return '';
+  const explicit = String(currency || '').trim().toUpperCase();
+  if (explicit) {
+    if (explicit === 'USD') return '$';
+    if (explicit === 'INR') return '₹';
+    if (explicit === 'EUR') return '€';
+    if (explicit === 'GBP') return '£';
+    if (explicit === 'JPY' || explicit === 'CNY') return '¥';
+    if (explicit === 'HKD') return 'HK$';
+    if (explicit === 'AUD') return 'A$';
+    if (explicit === 'CAD') return 'CA$';
+    if (explicit === 'CHF') return 'CHF ';
+    if (explicit === 'SGD') return 'S$';
+    if (explicit === 'AED') return 'AED ';
+    if (explicit === 'SAR') return 'SAR ';
+    if (explicit === 'KWD') return 'KD ';
+    if (explicit === 'QAR') return 'QR ';
+    if (explicit === 'BRL') return 'R$';
+    if (explicit === 'KRW') return '₩';
+    if (explicit === 'TWD') return 'NT$';
+    return '$';
+  }
+  if (country === 'India') return '₹';
+  if (country === 'Germany' || country === 'France' || country === 'Europe') return '€';
+  if (country === 'United Kingdom' || country === 'UK') return '£';
+  if (country === 'Japan' || country === 'China') return '¥';
+  if (country === 'Hong Kong') return 'HK$';
+  if (country === 'Australia') return 'A$';
+  if (country === 'Canada') return 'CA$';
+  if (country === 'Switzerland') return 'CHF ';
+  if (country === 'Singapore') return 'S$';
+  if (country === 'Brazil') return 'R$';
+  if (country === 'South Korea') return '₩';
+  if (country === 'Taiwan') return 'NT$';
   return '$';
 }
 
@@ -100,20 +126,23 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
 
-  const quote = propQuote || socketQuote || fallbackQuote;
+  const quote = socketQuote || fallbackQuote || propQuote;
   const prevPriceRef = useRef(quote?.price);
 
   useEffect(() => {
+    let active = true;
+    setFallbackQuote(null);
     if (!propQuote && symbol) {
       fetch(`/api/stocks/quote/${encodeURIComponent(symbol)}`)
         .then(res => res.json())
         .then(json => {
-          if (json.success && json.data) {
+          if (active && json.success && json.data) {
             setFallbackQuote(json.data);
           }
         })
         .catch(() => {});
     }
+    return () => { active = false; };
   }, [propQuote, symbol]);
 
   useEffect(() => {
@@ -988,19 +1017,19 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
 
           <div className="stat-pill-box">
             <span className="stat-pill-label">
-              {mergedQuote.marketCapFormatted ? 'Market Cap' : (mergedQuote.week52High ? '52W High' : 'Exchange')}
+              {mergedQuote.marketCapFormatted ? 'Market Cap' : ((mergedQuote.high52 || mergedQuote.week52High) ? '52W High' : 'Exchange')}
             </span>
             <span className="stat-pill-val font-mono">
-              {mergedQuote.marketCapFormatted || (mergedQuote.week52High ? formatPrice(mergedQuote.week52High, currSym) : (mergedQuote.exchange || '--'))}
+              {mergedQuote.marketCapFormatted || ((mergedQuote.high52 || mergedQuote.week52High) ? formatPrice(mergedQuote.high52 || mergedQuote.week52High, currSym) : (mergedQuote.exchange || '--'))}
             </span>
           </div>
 
           <div className="stat-pill-box">
             <span className="stat-pill-label">
-              {hasValidPe ? 'P/E Ratio' : (mergedQuote.week52Low ? '52W Low' : 'Clearance')}
+              {hasValidPe ? 'P/E Ratio' : ((mergedQuote.low52 || mergedQuote.week52Low) ? '52W Low' : 'Clearance')}
             </span>
             <span className="stat-pill-val font-mono">
-              {hasValidPe ? `${parsedPe.toFixed(1)}x` : (mergedQuote.week52Low ? formatPrice(mergedQuote.week52Low, currSym) : 'T+0 Spot')}
+              {hasValidPe ? `${parsedPe.toFixed(1)}x` : ((mergedQuote.low52 || mergedQuote.week52Low) ? formatPrice(mergedQuote.low52 || mergedQuote.week52Low, currSym) : 'T+0 Spot')}
             </span>
           </div>
         </div>

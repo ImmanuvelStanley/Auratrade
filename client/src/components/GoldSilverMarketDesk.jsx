@@ -359,12 +359,12 @@ const DEFAULT_PRECIOUS_METALS_DATA = {
   istDate: new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }),
   mcxStatus: 'MCX TRADING - OPEN',
   isMcxOpen: true,
-  usdInrRate: 95.88,
+  usdInrRate: 93.43,
   ratio: {
-    current: 65.90,
+    current: 83.61,
     mean: 74.0,
-    deviationPercent: -10.9,
-    signal: 'Silver Undervalued (Bullish Relative Momentum)'
+    deviationPercent: 13.0,
+    signal: 'Silver Undervalued vs Historical Mean (74.0)'
   },
   spotGold: {
     symbol: 'GOLD',
@@ -656,9 +656,9 @@ let preciousMetalsCache = (() => {
         parsed &&
         parsed.metalsCatalog &&
         parsed.metalsCatalog.length > 0 &&
-        parsed.jewelleryRates?.gold24k?.per10g >= 100000 &&
-        parsed.jewelleryRates?.gold24k?.per10g <= 145000 &&
-        parsed.jewelleryRates?.silverFine?.per1kg <= 210000
+        parsed.jewelleryRates?.gold24k?.per10g >= 50000 &&
+        parsed.jewelleryRates?.gold24k?.per10g <= 500000 &&
+        parsed.jewelleryRates?.silverFine?.per1kg <= 1000000
       ) {
         return parsed;
       } else {
@@ -980,7 +980,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
   // 4. Gold SIP & Goal Wealth Accumulation Planner
   const [sipMonthlyAmount, setSipMonthlyAmount] = useState(5000);
   const [sipDurationYears, setSipDurationYears] = useState(5);
-  const [sipAsset, setSipAsset] = useState('GOLD_24K'); // 'GOLD_24K' | 'SGB' | 'SILVER'
+  const [sipAsset, setSipAsset] = useState('GOLD24K'); // 'GOLD24K' | 'SGB' | 'SILVER'
 
   // 5. BIS HUID Hallmarking Validator
   const [huidInput, setHuidInput] = useState('A7B9K2');
@@ -2848,6 +2848,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                                 style={{ padding: '0.25rem 0.5rem', fontSize: '0.72rem' }}
                                 onClick={() => {
                                   setCalcPurity('24k');
+                                  setCalcUnit('g');
                                   setCalcWeight(item.weightGrams);
                                   jumpToSubTab('calculator');
                                 }}
@@ -2904,6 +2905,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                                 style={{ padding: '0.25rem 0.5rem', fontSize: '0.72rem' }}
                                 onClick={() => {
                                   setCalcPurity('silver');
+                                  setCalcUnit('g');
                                   setCalcWeight(item.weightGrams);
                                   jumpToSubTab('calculator');
                                 }}
@@ -2966,7 +2968,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                   <div className="bullion-stat-tile">
                     <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>3. Effective Import Duty</span>
                     <strong className="font-mono" style={{ fontSize: '1.2rem', color: 'var(--bear-red)' }}>
-                      11.5% (BCD + AIDC)
+                      7.0% (6% BCD + 1% AIDC)
                     </strong>
                     <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>₹{importParity.dutyAmount10g.toLocaleString()}/10g Duty</span>
                   </div>
@@ -3444,7 +3446,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                     South India Silver Logistics
                   </div>
                   <div className="font-mono" style={{ fontSize: '1.2rem', fontWeight: 900, color: 'var(--bull-green)', margin: '0.2rem 0' }}>
-                    +{formatPriceFromInr(5000, 0)}<span style={{ fontSize: '0.75rem', fontWeight: 600 }}>/kg</span>
+                    +{formatPriceFromInr(500, 0)}<span style={{ fontSize: '0.75rem', fontWeight: 600 }}>/kg</span>
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                     Standard interstate transit spread in Chennai, Kerala & TN
@@ -3947,7 +3949,7 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                     2. Interstate Silver Transport Differential
                   </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Silver in Southern hubs (Chennai, Kochi, Bengaluru) trades with a +₹5,000/kg spread due to interstate freight transport from western refineries (Ahmedabad/Rajasthan) and state entry logistics.
+                    Silver in Southern hubs (Chennai, Kochi, Bengaluru) trades with a +₹500/kg spread due to interstate freight transport from western refineries (Ahmedabad/Rajasthan) and state entry logistics.
                   </div>
                 </div>
 

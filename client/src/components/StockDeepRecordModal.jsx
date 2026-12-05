@@ -28,7 +28,8 @@ import {
 import { useSocketQuote } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
 import { CountryFlag } from './CountryFlag';
-import { getCompleteStockRecord, formatRecordPrice, formatScaledMarketCap } from '../utils/stockRecordEngine';
+import { getCompleteStockRecord, formatRecordPrice, formatScaledMarketCap, getCurrencySymbol } from '../utils/stockRecordEngine';
+import { defaultAllCompanies } from '../data/defaultAllCompanies';
 import { floatingCardEvents } from '../utils/floatingCardEffect';
 
 export const StockDeepRecordSection = React.memo(function StockDeepRecordSection({
@@ -112,8 +113,8 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
   const calcReturnPercent = ((currentInvestmentValue - investAmount) / Math.max(1, investAmount)) * 100;
   const calcMultiple = currentInvestmentValue / Math.max(1, investAmount);
   const calcCagr =
-    activeHorizonObj.years > 0
-      ? (Math.pow(Math.max(1.0001, calcMultiple), 1 / activeHorizonObj.years) - 1) * 100
+    activeHorizonObj.years > 0 && calcMultiple > 0
+      ? (Math.pow(calcMultiple, 1 / activeHorizonObj.years) - 1) * 100
       : calcReturnPercent;
 
   // Interactive SVG All-Time Trajectory Geometry
@@ -358,8 +359,12 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
                 <span style={{ fontSize: '0.66rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                   Live Market Price
                 </span>
-                <span style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
-                  REAL-TIME FEED
+                <span style={{ fontSize: '0.66rem', fontWeight: 700, color: mergedLiveQuote?.isSimulated ? 'var(--warning-amber)' : 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
+                  {mergedLiveQuote?.isSimulated
+                    ? 'REFERENCE CATALOG'
+                    : mergedLiveQuote?.isDelayed
+                      ? 'DELAYED FEED (15M)'
+                      : 'LIVE MARKET FEED'}
                 </span>
               </div>
 
@@ -408,7 +413,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
               >
                 <TrendingUp size={13} style={{ flexShrink: 0 }} />
                 <span>
-                  Since {identity.ipoYear}: +{Math.round(priceRecord.allTimeReturnPercent).toLocaleString()}% ({priceRecord.allTimeMultiple.toFixed(1)}x) • {priceRecord.cagrPercent.toFixed(1)}% CAGR
+                  Since {identity.ipoYear}: {priceRecord.allTimeReturnPercent >= 0 ? '+' : ''}{Math.round(priceRecord.allTimeReturnPercent).toLocaleString()}% ({priceRecord.allTimeMultiple.toFixed(1)}x) • {priceRecord.cagrPercent >= 0 ? '+' : ''}{priceRecord.cagrPercent.toFixed(1)}% CAGR
                 </span>
               </div>
             </div>
@@ -1724,34 +1729,57 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
         )}
 
         {(activeSubTab === 'all' || activeSubTab === 'financials') && (() => {
-          const mcap = Number(mergedLiveQuote?.marketCap) || 1.2e11;
-          const pe = Number(mergedLiveQuote?.peRatio) || 24;
-          const revBase = Math.max(1e8, mcap / Math.max(1.5, pe * 0.25));
-          const netMargin = Math.max(0.06, Math.min(0.32, 1 / Math.max(4, pe * 0.18)));
+          if (identity.isNonEquity) {
+            return (
+              <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <BarChart3 size={16} style={{ color: 'var(--accent-cyan)' }} />
+                  <span>Financial Statements Not Applicable ({identity.symbol})</span>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                  <strong>{identity.name}</strong> is a {identity.tier.toLowerCase()} ({identity.sector}) rather than an operating corporation, so corporate income statements, EBITDA, and quarterly EPS do not apply. Track live spot/index valuation and macro drivers instead.
+                </div>
+              </div>
+            );
+          }
+          const mcap = Number(identity.marketCap || mergedLiveQuote?.marketCap) || 0;
+          if (mcap <= 0) {
+            return (
+              <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  Detailed corporate financial filings for <strong>{identity.symbol}</strong> are currently unavailable in this summary view.
+                </div>
+              </div>
+            );
+          }
+          const pe = Number(identity.peRatio || mergedLiveQuote?.peRatio) || 22;
+          const netBase = mcap / Math.max(4, pe);
+          const netMargin = Math.max(0.08, Math.min(0.32, 0.18));
+          const revBase = Math.max(1e8, netBase / netMargin);
           const fyRows = [
-            { yr: 'FY23', rev: revBase * 0.78, ebitda: revBase * 0.78 * (netMargin + 0.08), net: revBase * 0.78 * netMargin, fcf: revBase * 0.78 * (netMargin * 0.92), assets: mcap * 0.65, debt: mcap * 0.14 },
-            { yr: 'FY24', rev: revBase * 0.89, ebitda: revBase * 0.89 * (netMargin + 0.09), net: revBase * 0.89 * netMargin, fcf: revBase * 0.89 * (netMargin * 0.94), assets: mcap * 0.72, debt: mcap * 0.13 },
-            { yr: 'FY25', rev: revBase, ebitda: revBase * (netMargin + 0.1), net: revBase * netMargin, fcf: revBase * (netMargin * 0.96), assets: mcap * 0.79, debt: mcap * 0.12 },
-            { yr: 'FY26E', rev: revBase * 1.13, ebitda: revBase * 1.13 * (netMargin + 0.11), net: revBase * 1.13 * (netMargin + 0.01), fcf: revBase * 1.13 * netMargin, assets: mcap * 0.87, debt: mcap * 0.11 }
+            { yr: 'FY23', rev: revBase * 0.78, ebitda: revBase * 0.78 * (netMargin + 0.08), net: netBase * 0.78, fcf: netBase * 0.78 * 0.92, assets: mcap * 0.65, debt: mcap * 0.14 },
+            { yr: 'FY24', rev: revBase * 0.89, ebitda: revBase * 0.89 * (netMargin + 0.09), net: netBase * 0.89, fcf: netBase * 0.89 * 0.94, assets: mcap * 0.72, debt: mcap * 0.13 },
+            { yr: 'FY25', rev: revBase, ebitda: revBase * (netMargin + 0.1), net: netBase, fcf: netBase * 0.96, assets: mcap * 0.79, debt: mcap * 0.12 },
+            { yr: 'FY26E', rev: revBase * 1.11, ebitda: revBase * 1.11 * (netMargin + 0.11), net: netBase * 1.11, fcf: netBase * 1.11 * 0.96, assets: mcap * 0.86, debt: mcap * 0.11 }
           ];
-          const fmtB = (v) => (v >= 1e9 ? `${curr}${(v / 1e9).toFixed(2)}B` : `${curr}${(v / 1e6).toFixed(1)}M`);
+          const fmtUsd = (v) => (v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : `$${(v / 1e6).toFixed(1)}M`);
           return (
             <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
                 <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                   <BarChart3 size={16} style={{ color: 'var(--accent-cyan)' }} />
                   <span>Income Statement, Cash Flow, Balance Sheet &amp; Quarterly Results ({identity.symbol})</span>
-                  <span className="modelled-data-tag" title="Projected & modelled from valuation multiples">Modelled</span>
+                  <span className="modelled-data-tag" title="Projected & modelled from USD market cap & P/E multiples">Modelled (USD)</span>
                 </div>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-                  Multi-year &amp; trailing 4-quarter fundamental progression modeled from live valuation &amp; sector multiples
+                  Estimated multi-year &amp; quarterly progression in USD equivalent derived from Market Cap ({identity.marketCapFormatted}) &amp; P/E ({pe.toFixed(1)}x)
                 </div>
               </div>
               <div style={{ overflowX: 'auto' }}>
                 <table className="custom-table" style={{ width: '100%', fontSize: '0.78rem' }}>
                   <thead>
                     <tr>
-                      <th>Line Item</th>
+                      <th>Line Item (USD Est.)</th>
                       {fyRows.map((r) => <th key={r.yr} style={{ textAlign: 'right' }}>{r.yr}</th>)}
                     </tr>
                   </thead>
@@ -1768,7 +1796,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
                         <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{row.label}</td>
                         {fyRows.map((fy) => (
                           <td key={`${row.key}-${fy.yr}`} className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>
-                            {fmtB(fy[row.key])}
+                            {fmtUsd(fy[row.key])}
                           </td>
                         ))}
                       </tr>
@@ -1779,16 +1807,17 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
               {/* Quarterly Earnings Progression (Trailing 4 Quarters) */}
               {(() => {
                 const qBase = revBase / 4;
+                const qNet = netBase / 4;
                 const qRows = [
-                  { q: 'Q1 FY26', rev: qBase * 0.94, profit: qBase * 0.94 * netMargin, eps: (qBase * 0.94 * netMargin) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.055) * 100).toFixed(1) },
-                  { q: 'Q2 FY26', rev: qBase * 0.99, profit: qBase * 0.99 * netMargin, eps: (qBase * 0.99 * netMargin) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.062) * 100).toFixed(1) },
-                  { q: 'Q3 FY26', rev: qBase * 1.05, profit: qBase * 1.05 * (netMargin + 0.005), eps: (qBase * 1.05 * (netMargin + 0.005)) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.071) * 100).toFixed(1) },
-                  { q: 'Q4 FY26E', rev: qBase * 1.12, profit: qBase * 1.12 * (netMargin + 0.01), eps: (qBase * 1.12 * (netMargin + 0.01)) / Math.max(1e6, mcap / Math.max(1, priceRecord.currentPrice)), opm: ((netMargin + 0.08) * 100).toFixed(1) }
+                  { q: 'Q1 FY26', rev: qBase * 0.94, profit: qNet * 0.94, opm: ((netMargin + 0.055) * 100).toFixed(1) },
+                  { q: 'Q2 FY26', rev: qBase * 0.98, profit: qNet * 0.98, opm: ((netMargin + 0.062) * 100).toFixed(1) },
+                  { q: 'Q3 FY26', rev: qBase * 1.02, profit: qNet * 1.02, opm: ((netMargin + 0.071) * 100).toFixed(1) },
+                  { q: 'Q4 FY26E', rev: qBase * 1.06, profit: qNet * 1.06, opm: ((netMargin + 0.08) * 100).toFixed(1) }
                 ];
                 return (
                   <div style={{ marginTop: '0.35rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
                     <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.45rem' }}>
-                      Quarterly Results Trajectory (Trailing 4 Quarters)
+                      Quarterly Results Trajectory (Trailing 4 Quarters • USD Est.)
                     </div>
                     <div style={{ overflowX: 'auto' }}>
                       <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
@@ -1798,17 +1827,15 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
                             <th style={{ textAlign: 'right' }}>Revenue</th>
                             <th style={{ textAlign: 'right' }}>Net Profit</th>
                             <th style={{ textAlign: 'right' }}>OPM %</th>
-                            <th style={{ textAlign: 'right' }}>Est. EPS</th>
                           </tr>
                         </thead>
                         <tbody>
                           {qRows.map((qr) => (
                             <tr key={qr.q}>
                               <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{qr.q}</td>
-                              <td className="font-mono" style={{ textAlign: 'right' }}>{fmtB(qr.rev)}</td>
-                              <td className="font-mono" style={{ textAlign: 'right', color: 'var(--bull-green)', fontWeight: 700 }}>{fmtB(qr.profit)}</td>
+                              <td className="font-mono" style={{ textAlign: 'right' }}>{fmtUsd(qr.rev)}</td>
+                              <td className="font-mono" style={{ textAlign: 'right', color: 'var(--bull-green)', fontWeight: 700 }}>{fmtUsd(qr.profit)}</td>
                               <td className="font-mono" style={{ textAlign: 'right' }}>{qr.opm}%</td>
-                              <td className="font-mono" style={{ textAlign: 'right' }}>{curr}{qr.eps.toFixed(2)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1824,7 +1851,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
         {/* SECTION: SHAREHOLDING & INSTITUTIONAL OWNERSHIP BREAKDOWN */}
         {(activeSubTab === 'all' || activeSubTab === 'shareholding') && (() => {
           const isIndia = /\.(NS|BO|MCX)$/i.test(identity.symbol) || identity.country === 'India';
-          const isCommodityOrIndex = /Index|ETF|Precious|Commodity|Digital/i.test(identity.sector || '');
+          const isCommodityOrIndex = Boolean(identity.isNonEquity);
           const slices = isCommodityOrIndex
             ? [
                 { label: 'Institutional & Sovereign Reserves', pct: 46.5, color: 'var(--accent-primary)' },
@@ -1950,18 +1977,43 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
         })()}
 
         {(activeSubTab === 'all' || activeSubTab === 'peers') && (() => {
+          const catalogPeers = (defaultAllCompanies?.companies || [])
+            .filter((c) => c.symbol !== identity.symbol && c.currency === identity.currency && c.sector === identity.sector)
+            .slice(0, 3);
+          const fallbackPeers = catalogPeers.length >= 2
+            ? catalogPeers
+            : (defaultAllCompanies?.companies || [])
+                .filter((c) => c.symbol !== identity.symbol && c.currency === identity.currency)
+                .slice(0, 3);
           const allCos = mergedLiveQuote?.peers || [];
           const peersList = allCos.length > 0 ? allCos : [
-            { symbol: identity.symbol, name: identity.name, sector: identity.sector, price: priceRecord.currentPrice, changePercent: priceRecord.changePercent, peRatio: mergedLiveQuote?.peRatio || 24.5, rating: identity.rating || 'BUY', isCurrent: true },
-            { symbol: 'MSFT', name: 'Microsoft Corp.', sector: 'Sector Benchmark', price: 494.88, changePercent: -0.54, peRatio: 32.1, rating: 'STRONG BUY' },
-            { symbol: 'NVDA', name: 'NVIDIA Corp.', sector: 'Growth Leader', price: 188.40, changePercent: 1.42, peRatio: 44.8, rating: 'STRONG BUY' },
-            { symbol: 'SPY', name: 'S&P 500 ETF', sector: 'Market Index', price: 696.40, changePercent: 0.31, peRatio: 23.4, rating: 'BUY' }
+            {
+              symbol: identity.symbol,
+              name: identity.name,
+              sector: identity.sector,
+              currency: identity.currency,
+              price: priceRecord.currentPrice,
+              changePercent: priceRecord.changePercent,
+              peRatio: identity.peRatio,
+              rating: identity.rating || 'BUY',
+              isCurrent: true
+            },
+            ...fallbackPeers.map((fp) => ({
+              symbol: fp.symbol,
+              name: fp.name,
+              sector: fp.sector,
+              currency: fp.currency,
+              price: fp.price,
+              changePercent: fp.changePercent,
+              peRatio: Number(fp.peRatio) > 0 ? Number(fp.peRatio) : null,
+              rating: fp.rating || 'BUY'
+            }))
           ];
           return (
             <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                 <Globe size={16} style={{ color: 'var(--accent-indigo)' }} />
-                <span>Relative Sector &amp; Index Peer Comparison</span>
+                <span>Relative Sector &amp; Peer Comparison</span>
               </div>
               <div style={{ overflowX: 'auto' }}>
                 <table className="custom-table" style={{ width: '100%', fontSize: '0.78rem' }}>
@@ -1977,13 +2029,14 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
                   <tbody>
                     {peersList.map((p) => {
                       const pos = Number(p.changePercent || 0) >= 0;
+                      const peerCurr = getCurrencySymbol(p.currency || identity.currency, p.symbol);
                       return (
                         <tr key={p.symbol} style={{ background: p.isCurrent ? 'rgba(6, 182, 212, 0.08)' : undefined }}>
                           <td>
                             <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>{p.symbol}</strong>
                             <span style={{ marginLeft: '0.45rem', color: 'var(--text-muted)', fontSize: '0.72rem' }}>{p.name}</span>
                           </td>
-                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{curr}{Number(p.price || 0).toFixed(2)}</td>
+                          <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{formatRecordPrice(Number(p.price || 0), peerCurr)}</td>
                           <td className="font-mono" style={{ textAlign: 'right', color: pos ? 'var(--bull-green)' : 'var(--bear-red)', fontWeight: 700 }}>
                             {pos ? '+' : ''}{Number(p.changePercent || 0).toFixed(2)}%
                           </td>

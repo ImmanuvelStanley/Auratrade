@@ -3055,22 +3055,22 @@ const STOCK_CATALOG = {
     region: 'india_emerging',
     country: 'India',
     countryFlag: '🇮🇳',
-    exchange: 'NSE/London',
-    currency: 'USD',
+    exchange: 'NSE',
+    currency: 'INR',
     sector: 'Energy & Telecom',
     tier: 'Large-Cap ($200B-$1T)',
-    marketCap: 240000000000,
-    marketCapFormatted: '$240B',
-    basePrice: 68.50,
+    marketCap: 215000000000,
+    marketCapFormatted: '$215B',
+    basePrice: 1340.00,
     peRatio: 26.5,
     dividendYield: '0.4%',
-    high52: 76.00,
-    low52: 54.00,
+    high52: 1608.80,
+    low52: 1114.85,
     rating: 'STRONG BUY',
     ratingScore: 92,
     forecastGainPercent: 12.8,
     riskLevel: 'Moderate',
-    investorAppeal: 'India’s largest corporate conglomerate; Jio 5G digital ecosystem (470M users), retail dominance, and green energy investments.'
+    investorAppeal: 'India’s largest corporate conglomerate; Jio 5G digital ecosystem (470M+ users), retail dominance, and green energy investments.'
   },
   TCS: {
     rank: 51,
@@ -3079,30 +3079,55 @@ const STOCK_CATALOG = {
     region: 'india_emerging',
     country: 'India',
     countryFlag: '🇮🇳',
-    exchange: 'NSE/BSE',
-    currency: 'USD',
+    exchange: 'NSE',
+    currency: 'INR',
     sector: 'Technology',
     tier: 'Growth Leaders ($30B-$200B)',
-    marketCap: 170000000000,
-    marketCapFormatted: '$170B',
-    basePrice: 48.20,
-    peRatio: 30.0,
+    marketCap: 165000000000,
+    marketCapFormatted: '$165B',
+    basePrice: 3950.00,
+    peRatio: 28.5,
     dividendYield: '1.5%',
-    high52: 54.00,
-    low52: 38.00,
+    high52: 4592.25,
+    low52: 3350.00,
     rating: 'BUY',
     ratingScore: 89,
     forecastGainPercent: 9.4,
     riskLevel: 'Low-Moderate',
     investorAppeal: 'Asia’s largest IT services firm; leading Fortune 500 digital and generative AI transformations with 25%+ operating margins.'
   },
-  HDB: {
+  HDFCBANK: {
     rank: 52,
-    name: 'HDFC Bank Limited',
+    name: 'HDFC Bank Limited (NSE)',
+    symbol: 'HDFCBANK',
+    aliases: ['HDFC Bank', 'HDFC'],
     region: 'india_emerging',
     country: 'India',
     countryFlag: '🇮🇳',
-    exchange: 'NYSE/NSE',
+    exchange: 'NSE',
+    currency: 'INR',
+    sector: 'Financials',
+    tier: 'Growth Leaders ($30B-$200B)',
+    marketCap: 160000000000,
+    marketCapFormatted: '$160B',
+    basePrice: 1740.00,
+    peRatio: 18.8,
+    dividendYield: '1.1%',
+    high52: 1880.00,
+    low52: 1420.00,
+    rating: 'STRONG BUY',
+    ratingScore: 93,
+    forecastGainPercent: 13.5,
+    riskLevel: 'Low',
+    investorAppeal: 'India’s largest private sector bank benefiting from post-merger scale, strong deposit franchise, and nationwide retail credit expansion.'
+  },
+  HDB: {
+    rank: 52,
+    name: 'HDFC Bank Limited (ADR)',
+    region: 'india_emerging',
+    country: 'India',
+    countryFlag: '🇮🇳',
+    exchange: 'NYSE',
     currency: 'USD',
     sector: 'Financials',
     tier: 'Growth Leaders ($30B-$200B)',
@@ -3117,7 +3142,7 @@ const STOCK_CATALOG = {
     ratingScore: 93,
     forecastGainPercent: 14.2,
     riskLevel: 'Low',
-    investorAppeal: 'India’s premier private lender benefiting from a post-merger branch ramp-up and multi-decade Indian consumer banking credit expansion.'
+    investorAppeal: 'India’s premier private lender (NYSE ADR) benefiting from a post-merger branch ramp-up and multi-decade Indian consumer banking credit expansion.'
   },
   INFY: {
     rank: 53,
@@ -3125,17 +3150,17 @@ const STOCK_CATALOG = {
     region: 'india_emerging',
     country: 'India',
     countryFlag: '🇮🇳',
-    exchange: 'NYSE/NSE',
-    currency: 'USD',
+    exchange: 'NSE',
+    currency: 'INR',
     sector: 'Technology',
     tier: 'Growth Leaders ($30B-$200B)',
     marketCap: 85000000000,
     marketCapFormatted: '$85B',
-    basePrice: 22.80,
+    basePrice: 1720.00,
     peRatio: 26.0,
     dividendYield: '2.4%',
-    high52: 24.50,
-    low52: 16.00,
+    high52: 2006.45,
+    low52: 1358.35,
     rating: 'BUY',
     ratingScore: 86,
     forecastGainPercent: 10.5,
@@ -3149,17 +3174,17 @@ const STOCK_CATALOG = {
     region: "india_emerging",
     country: "India",
     countryFlag: "🇮🇳",
-    exchange: "NSE/NYSE",
-    currency: "USD",
+    exchange: "NSE",
+    currency: "INR",
     sector: "Financials",
     tier: "Growth Leaders ($30B-$200B)",
     marketCap: 105000000000,
     marketCapFormatted: "$105B",
-    basePrice: 28.4,
-    peRatio: 17.8,
+    basePrice: 1280.00,
+    peRatio: 18.4,
     dividendYield: "0.8%",
-    high52: 31,
-    low52: 21.5,
+    high52: 1436.00,
+    low52: 1048.00,
     rating: "STRONG BUY",
     ratingScore: 93,
     forecastGainPercent: 12.5,
@@ -3173,17 +3198,17 @@ const STOCK_CATALOG = {
     region: "india_emerging",
     country: "India",
     countryFlag: "🇮🇳",
-    exchange: "NSE/BSE",
-    currency: "USD",
+    exchange: "NSE",
+    currency: "INR",
     sector: "Telecommunications",
     tier: "Growth Leaders ($30B-$200B)",
-    marketCap: 105000000000,
-    marketCapFormatted: "$105B",
-    basePrice: 32.5,
+    marketCap: 108000000000,
+    marketCapFormatted: "$108B",
+    basePrice: 1640.00,
     peRatio: 38.5,
     dividendYield: "0.6%",
-    high52: 35,
-    low52: 20,
+    high52: 1779.00,
+    low52: 1185.00,
     rating: "STRONG BUY",
     ratingScore: 92,
     forecastGainPercent: 13,
@@ -3197,17 +3222,17 @@ const STOCK_CATALOG = {
     region: "india_emerging",
     country: "India",
     countryFlag: "🇮🇳",
-    exchange: "NSE/London",
-    currency: "USD",
+    exchange: "NSE",
+    currency: "INR",
     sector: "Financials",
     tier: "Growth Leaders ($30B-$200B)",
-    marketCap: 85000000000,
-    marketCapFormatted: "$85B",
-    basePrice: 98.2,
-    peRatio: 10.2,
-    dividendYield: "1.8%",
-    high52: 110,
-    low52: 65,
+    marketCap: 86000000000,
+    marketCapFormatted: "$86B",
+    basePrice: 825.00,
+    peRatio: 10.4,
+    dividendYield: "1.7%",
+    high52: 912.00,
+    low52: 680.00,
     rating: "BUY",
     ratingScore: 89,
     forecastGainPercent: 11.2,
@@ -3221,22 +3246,22 @@ const STOCK_CATALOG = {
     region: "india_emerging",
     country: "India",
     countryFlag: "🇮🇳",
-    exchange: "NSE/BSE",
-    currency: "USD",
+    exchange: "NSE",
+    currency: "INR",
     sector: "Consumer Staples",
     tier: "Growth Leaders ($30B-$200B)",
-    marketCap: 70000000000,
-    marketCapFormatted: "$70B",
-    basePrice: 12.8,
-    peRatio: 26.5,
+    marketCap: 68000000000,
+    marketCapFormatted: "$68B",
+    basePrice: 465.00,
+    peRatio: 27.2,
     dividendYield: "3.1%",
-    high52: 14.5,
-    low52: 9.8,
+    high52: 528.50,
+    low52: 399.35,
     rating: "BUY",
     ratingScore: 87,
     forecastGainPercent: 8.5,
     riskLevel: "Very Low",
-    investorAppeal: "Premier Indian consumer staples conglomerate with massive cash generation from cigarettes, branded FMCG foods, and luxury hotels."
+    investorAppeal: "Premier Indian consumer staples conglomerate with massive cash generation from cigarettes, branded FMCG foods, and hospitality."
   },
 
   LT: {
@@ -3245,17 +3270,17 @@ const STOCK_CATALOG = {
     region: "india_emerging",
     country: "India",
     countryFlag: "🇮🇳",
-    exchange: "NSE/London",
-    currency: "USD",
+    exchange: "NSE",
+    currency: "INR",
     sector: "Industrial & Aerospace",
     tier: "Growth Leaders ($30B-$200B)",
-    marketCap: 60000000000,
-    marketCapFormatted: "$60B",
-    basePrice: 42.5,
+    marketCap: 58000000000,
+    marketCapFormatted: "$58B",
+    basePrice: 3580.00,
     peRatio: 32.4,
-    dividendYield: "1.0%",
-    high52: 48,
-    low52: 32,
+    dividendYield: "0.9%",
+    high52: 3963.50,
+    low52: 3175.00,
     rating: "STRONG BUY",
     ratingScore: 91,
     forecastGainPercent: 12,
@@ -3269,17 +3294,17 @@ const STOCK_CATALOG = {
     region: "india_emerging",
     country: "India",
     countryFlag: "🇮🇳",
-    exchange: "NSE/BSE",
-    currency: "USD",
+    exchange: "NSE",
+    currency: "INR",
     sector: "Consumer Cyclical",
     tier: "Growth Leaders ($30B-$200B)",
-    marketCap: 48000000000,
-    marketCapFormatted: "$48B",
-    basePrice: 148.2,
-    peRatio: 28.5,
-    dividendYield: "1.2%",
-    high52: 165,
-    low52: 110,
+    marketCap: 46000000000,
+    marketCapFormatted: "$46B",
+    basePrice: 12150.00,
+    peRatio: 26.8,
+    dividendYield: "1.0%",
+    high52: 13680.00,
+    low52: 10725.00,
     rating: "BUY",
     ratingScore: 88,
     forecastGainPercent: 10.5,
@@ -7704,8 +7729,8 @@ const STOCK_CATALOG = {
     currency: 'INR',
     sector: 'Precious Metals',
     tier: 'MCX Benchmark (₹/10g)',
-    marketCap: 85000000000000,
-    marketCapFormatted: '₹85T',
+    marketCap: 980000000000,
+    marketCapFormatted: '₹85T (MCX)',
     basePrice: 129379.00,
     peRatio: 'N/A',
     dividendYield: '0.0%',
@@ -7730,8 +7755,8 @@ const STOCK_CATALOG = {
     currency: 'INR',
     sector: 'Precious Metals',
     tier: 'MCX Benchmark (₹/kg)',
-    marketCap: 14500000000000,
-    marketCapFormatted: '₹14.5T',
+    marketCap: 165000000000,
+    marketCapFormatted: '₹14.5T (MCX)',
     basePrice: 179612.00,
     peRatio: 'N/A',
     dividendYield: '0.0%',
@@ -7832,7 +7857,8 @@ const CANONICAL_SYMBOL_MAP = {
   'USD/JPY': 'USDJPY',
   'RHM.DE': 'RHM',
   'GLNCY': 'GLEN',
-  'NIFTYBEES.NS': 'NIFTY50',
+  'SOL-USD': 'SOL',
+  'SOL/USD': 'SOL',
   'ETERNAL': 'ZOMATO',
   'ETERNAL.NS': 'ZOMATO'
 };
@@ -7847,11 +7873,11 @@ const NSE_POPULAR_SYMBOLS = new Set([
   'RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'BHARTIARTL', 'SBIN', 'TATAMOTORS',
   'LT', 'ITC', 'KOTAKBANK', 'AXISBANK', 'WIPRO', 'BAJFINANCE', 'MARUTI', 'HCLTECH',
   'SUNPHARMA', 'ASIANPAINT', 'TITAN', 'ULTRACEMCO', 'NTPC', 'POWERGRID', 'ONGC',
-  'ADANIENT', 'ADANIPORTS', 'COALINDIA', 'JSWSTEEL', 'TATASTEEL', 'HINDUNILVR',
+  'ADANIENT', 'ADANIPORTS', 'COALINDIA', 'JSWSTEEL', 'TATASTEEL', 'HINDUNILVR', 'HINDALCO',
   'NESTLEIND', 'GRASIM', 'TECHM', 'INDUSINDBK', 'CIPLA', 'DRREDDY', 'EICHERMOT',
   'DIVISLAB', 'BPCL', 'HEROMOTOCO', 'APOLLOHOSP', 'BAJAJ-AUTO', 'BAJAJFINSV',
   'BRITANNIA', 'HDFCLIFE', 'SBILIFE', 'SHRIRAMFIN', 'TATACONSUM', 'GOLDBEES', 'SILVERBEES',
-  'LICI', 'LTIM', 'TRENT', 'ZOMATO', 'M&M'
+  'LICI', 'LTIM', 'TRENT', 'ZOMATO', 'ETERNAL', 'M&M'
 ]);
 
 function getYahooTicker(sym) {
@@ -7859,7 +7885,16 @@ function getYahooTicker(sym) {
   if (!c || c.endsWith('.MCX') || c === 'SGB_BENCHMARK') return null;
   if (c === 'BTC') return 'BTC-USD';
   if (c === 'ETH') return 'ETH-USD';
+  if (c === 'SOL') return 'SOL-USD';
   if (c === 'BRK_B') return 'BRK-B';
+  if (c === 'SHELL') return 'SHEL';
+  if (c === 'AIR') return 'AIR.PA';
+  if (c === 'ARMCO') return '2222.SR';
+  if (c === 'MDTKY') return '2454.TW';
+  if (c === 'KEYLY') return '6861.T';
+  if (c === 'SQ') return 'XYZ';
+  if (c === 'MMC') return 'MRSH';
+  if (c === 'ZOMATO') return 'ETERNAL.NS';
   if (c === 'GOLD') return 'GC=F';
   if (c === 'SILVER') return 'SI=F';
   if (c === 'BRENT') return 'BZ=F';
@@ -7891,7 +7926,13 @@ const marketState = new Map();
 Object.entries(STOCK_CATALOG).forEach(([sym, info]) => {
   const actualSym = resolveCanonicalSymbol(info.symbol || sym);
   const prevClose = info.basePrice;
-  const currentPrice = prevClose + (Math.random() - 0.48) * (prevClose * 0.015);
+  const currentPrice = prevClose + (Math.random() - 0.5) * (prevClose * 0.006);
+  const roundedPrice = Math.abs(currentPrice) < 5 ? parseFloat(currentPrice.toFixed(4)) : parseFloat(currentPrice.toFixed(2));
+  const roundedPrev = Math.abs(prevClose) < 5 ? parseFloat(prevClose.toFixed(4)) : parseFloat(prevClose.toFixed(2));
+  const dayHigh = parseFloat((Math.max(roundedPrice, roundedPrev) * 1.008).toFixed(2));
+  const dayLow = parseFloat((Math.min(roundedPrice, roundedPrev) * 0.992).toFixed(2));
+  const high52 = Math.max(Number(info.high52) || roundedPrice, roundedPrice, dayHigh);
+  const low52 = Math.min(Number(info.low52) || roundedPrice, roundedPrice, dayLow);
   marketState.set(actualSym, {
     symbol: actualSym,
     name: info.name,
@@ -7905,20 +7946,23 @@ Object.entries(STOCK_CATALOG).forEach(([sym, info]) => {
     tier: info.tier,
     marketCap: info.marketCap,
     marketCapFormatted: info.marketCapFormatted,
-    price: parseFloat(currentPrice.toFixed(2)),
-    previousClose: parseFloat(prevClose.toFixed(2)),
-    dayHigh: parseFloat((Math.max(currentPrice, prevClose) * 1.01).toFixed(2)),
-    dayLow: parseFloat((Math.min(currentPrice, prevClose) * 0.99).toFixed(2)),
+    price: roundedPrice,
+    previousClose: roundedPrev,
+    dayHigh,
+    dayLow,
     volume: Math.floor(Math.random() * 5000000) + 1000000,
     peRatio: info.peRatio,
     dividendYield: info.dividendYield,
-    high52: info.high52,
-    low52: info.low52,
+    high52,
+    low52,
     rating: info.rating,
     ratingScore: info.ratingScore,
     forecastGainPercent: info.forecastGainPercent,
     riskLevel: info.riskLevel,
     investorAppeal: info.investorAppeal,
+    isSeed: true,
+    isSimulated: true,
+    source: 'Reference-Catalog',
     lastTickDirection: 'neutral', // 'up' | 'down' | 'neutral'
     updatedAt: new Date().toISOString()
   });
@@ -7939,20 +7983,50 @@ class MarketDataService {
     const sym = resolveCanonicalSymbol(rawTick.symbol || 'AAPL');
     const prev = marketState.get(sym);
     const catInfo = this.getCatalogInfo(sym) || STOCK_CATALOG[sym];
-    const incomingPrice = Math.max(0.01, parseFloat(Number(rawTick.price).toFixed(2)));
-    const prevClose = parseFloat(
-      Number(rawTick.previousClose ?? prev?.previousClose ?? catInfo?.basePrice ?? incomingPrice).toFixed(2)
-    );
-    const change = rawTick.change !== undefined
-      ? parseFloat(Number(rawTick.change).toFixed(2))
-      : parseFloat((incomingPrice - prevClose).toFixed(2));
-    const changePercent = rawTick.changePercent !== undefined
+    const roundPx = (val) => {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return 0;
+      return Math.abs(n) < 5 ? parseFloat(n.toFixed(4)) : parseFloat(n.toFixed(2));
+    };
+    const incomingPrice = Math.max(0.0001, roundPx(rawTick.price));
+    const prevIsSeed = Boolean(prev?.isSeed || prev?.isSimulated);
+    const incomingIsLive = !rawTick.isSimulated;
+
+    // Avoid poisoning live WS ticks that lack previousClose with stale startup seed basePrice
+    let prevClose;
+    if (rawTick.previousClose !== undefined && Number.isFinite(Number(rawTick.previousClose)) && Number(rawTick.previousClose) > 0) {
+      prevClose = roundPx(rawTick.previousClose);
+    } else if (prev && !prevIsSeed && Number.isFinite(Number(prev.previousClose)) && Number(prev.previousClose) > 0) {
+      prevClose = roundPx(prev.previousClose);
+    } else {
+      prevClose = incomingPrice;
+    }
+
+    const change = rawTick.change !== undefined && Number.isFinite(Number(rawTick.change))
+      ? roundPx(rawTick.change)
+      : roundPx(incomingPrice - prevClose);
+    const changePercent = rawTick.changePercent !== undefined && Number.isFinite(Number(rawTick.changePercent))
       ? parseFloat(Number(rawTick.changePercent).toFixed(2))
       : (prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0);
 
-    const lastTickDirection = prev
+    const lastTickDirection = prev && !prevIsSeed
       ? (incomingPrice > prev.price ? 'up' : incomingPrice < prev.price ? 'down' : 'neutral')
       : (change >= 0 ? 'up' : 'down');
+
+    // Never contaminate authoritative live dayHigh/dayLow with fake startup seed values
+    const baseDayHigh = (incomingIsLive && prevIsSeed) ? 0 : (Number(prev?.dayHigh) || 0);
+    const baseDayLow = (incomingIsLive && prevIsSeed) ? incomingPrice : (Number(prev?.dayLow) || incomingPrice);
+    const dayHigh = roundPx(Math.max(Number(rawTick.dayHigh) || 0, baseDayHigh, incomingPrice));
+    const dayLow = roundPx(Math.min(Number(rawTick.dayLow) || incomingPrice, baseDayLow, incomingPrice));
+
+    const rawHigh52 = Number(rawTick.high52 ?? prev?.high52 ?? catInfo?.high52);
+    const rawLow52 = Number(rawTick.low52 ?? prev?.low52 ?? catInfo?.low52);
+    const high52 = Number.isFinite(rawHigh52) && rawHigh52 > 0
+      ? roundPx(Math.max(rawHigh52, incomingPrice, dayHigh))
+      : dayHigh;
+    const low52 = Number.isFinite(rawLow52) && rawLow52 > 0
+      ? roundPx(Math.min(rawLow52, incomingPrice, dayLow))
+      : dayLow;
 
     const marketTime = Number(rawTick.timestamp) || Date.now();
     const exchangeRoute = marketFeedManager.getExchangeRoute(sym);
@@ -7961,22 +8035,32 @@ class MarketDataService {
       symbol: sym,
       name: catInfo?.name || prev?.name || sym,
       sector: catInfo?.sector || prev?.sector || 'Equities',
+      exchange: catInfo?.exchange || prev?.exchange || 'NYSE',
+      country: catInfo?.country || prev?.country || 'United States',
+      tier: catInfo?.tier || prev?.tier || '',
+      marketCap: catInfo?.marketCap || prev?.marketCap || null,
+      marketCapFormatted: catInfo?.marketCapFormatted || prev?.marketCapFormatted || null,
+      peRatio: catInfo?.peRatio !== undefined ? catInfo.peRatio : prev?.peRatio,
+      dividendYield: catInfo?.dividendYield || prev?.dividendYield || null,
       price: incomingPrice,
       previousClose: prevClose,
       change,
       changePercent,
-      currency: catInfo?.currency || prev?.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX') ? 'INR' : 'USD'),
+      currency: rawTick.currency || catInfo?.currency || prev?.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX') ? 'INR' : 'USD'),
       countryFlag: catInfo?.countryFlag || prev?.countryFlag || '🌐',
       unit: catInfo?.unit || prev?.unit || '',
-      dayHigh: parseFloat(Math.max(Number(rawTick.dayHigh) || 0, prev?.dayHigh || 0, incomingPrice).toFixed(2)),
-      dayLow: parseFloat(Math.min(Number(rawTick.dayLow) || incomingPrice, prev?.dayLow || incomingPrice, incomingPrice).toFixed(2)),
-      volume: Number(rawTick.volume) || (prev?.volume || 1000000) + 100,
+      dayHigh,
+      dayLow,
+      high52,
+      low52,
+      volume: Number(rawTick.volume) > 0 ? Number(rawTick.volume) : (prev?.volume || 0),
       lastTickDirection,
       source: rawTick.source || 'External-Live',
       asOf: rawTick.asOf || new Date(marketTime).toISOString(),
       isDelayed: rawTick.isDelayed !== undefined ? Boolean(rawTick.isDelayed) : false,
       delayMinutes: rawTick.delayMinutes !== undefined ? Number(rawTick.delayMinutes) : 0,
       isSimulated: Boolean(rawTick.isSimulated),
+      isSeed: false,
       exchangeRoute,
       webhookExpiresAt: rawTick.webhookExpiresAt || prev?.webhookExpiresAt || 0,
       regularMarketTime: marketTime,
@@ -8039,7 +8123,7 @@ class MarketDataService {
         if (!marketFeedManager.configState.finnhubApiKey) return null;
         try {
           const tick = await marketFeedManager.fetchFinnhubQuote(sym);
-          return this.ingestExternalTick(tick);
+          return tick ? this.ingestExternalTick(tick) : null;
         } catch {
           return null;
         }
@@ -8066,36 +8150,70 @@ class MarketDataService {
         const gate = marketFeedManager.guard.canCall('yahoo');
         if (!gate.allowed) return null;
         const yahooSym = getYahooTicker(sym);
+        if (!yahooSym) return null;
         try {
-          const url = `https://query1.finance.yahoo.com/v8/finance/chart/${yahooSym}?interval=1m&range=1d`;
+          const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=1m&range=1d`;
           const response = await this.http.get(url);
           const result = response.data?.chart?.result?.[0];
           if (result && result.meta) {
             const meta = result.meta;
-            const currentPrice = parseFloat((meta.regularMarketPrice || meta.chartPreviousClose || 100).toFixed(2));
-            const prevClose = parseFloat((meta.previousClose || meta.chartPreviousClose || currentPrice).toFixed(2));
+            const rawCurrency = String(meta.currency || '').trim();
+            const isPence = rawCurrency === 'GBp' || rawCurrency === 'GBX';
+            const div = isPence ? 100 : 1;
+            const resolvedCurrency = isPence ? 'GBP' : (rawCurrency || undefined);
+            const rawPx = Number(meta.regularMarketPrice ?? meta.chartPreviousClose);
+            if (!Number.isFinite(rawPx) || rawPx <= 0) {
+              marketFeedManager.recordYahooResult(false, `Missing price for ${yahooSym}`);
+              return null;
+            }
+            const roundY = (v) => (Math.abs(v) < 5 ? parseFloat(v.toFixed(4)) : parseFloat(v.toFixed(2)));
+            const currentPrice = roundY(rawPx / div);
+            const rawPrev = Number(meta.previousClose ?? meta.chartPreviousClose ?? rawPx);
+            const prevClose = roundY((Number.isFinite(rawPrev) && rawPrev > 0 ? rawPrev : rawPx) / div);
             const previousState = marketState.get(sym);
 
-            const change = +(currentPrice - prevClose).toFixed(2);
+            const change = roundY(currentPrice - prevClose);
             const changePercent = prevClose > 0 ? +((change / prevClose) * 100).toFixed(2) : 0;
-            const lastTickDirection = previousState
+            const lastTickDirection = previousState && !previousState.isSeed
               ? (currentPrice > previousState.price ? 'up' : currentPrice < previousState.price ? 'down' : 'neutral')
               : (change >= 0 ? 'up' : 'down');
 
-            const catInfo = this.getCatalogInfo(sym);
+            const catInfo = this.getCatalogInfo(sym) || STOCK_CATALOG[sym];
             const marketTime = meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now();
+            const rawDayH = Number(meta.regularMarketDayHigh) / div;
+            const rawDayL = Number(meta.regularMarketDayLow) / div;
+            const dayHigh = roundY(Math.max(Number.isFinite(rawDayH) && rawDayH > 0 ? rawDayH : currentPrice, currentPrice));
+            const dayLow = roundY(Math.min(Number.isFinite(rawDayL) && rawDayL > 0 ? rawDayL : currentPrice, currentPrice));
+            const raw52H = Number(meta.fiftyTwoWeekHigh) / div;
+            const raw52L = Number(meta.fiftyTwoWeekLow) / div;
+            const base52H = Number.isFinite(raw52H) && raw52H > 0 ? raw52H : (Number(catInfo?.high52) || dayHigh);
+            const base52L = Number.isFinite(raw52L) && raw52L > 0 ? raw52L : (Number(catInfo?.low52) || dayLow);
+            const high52 = roundY(Math.max(base52H, currentPrice, dayHigh));
+            const low52 = roundY(Math.min(base52L, currentPrice, dayLow));
+
             const quote = {
+              ...(previousState || {}),
               symbol: sym,
-              name: catInfo?.name || STOCK_CATALOG[sym]?.name || sym,
+              name: catInfo?.name || meta.shortName || meta.longName || sym,
+              sector: catInfo?.sector || previousState?.sector || 'Equities',
+              exchange: catInfo?.exchange || meta.exchangeName || previousState?.exchange || 'Global Exchange',
+              country: catInfo?.country || previousState?.country || 'United States',
+              tier: catInfo?.tier || previousState?.tier || '',
+              marketCap: catInfo?.marketCap || previousState?.marketCap || null,
+              marketCapFormatted: catInfo?.marketCapFormatted || previousState?.marketCapFormatted || null,
+              peRatio: catInfo?.peRatio !== undefined ? catInfo.peRatio : previousState?.peRatio,
+              dividendYield: catInfo?.dividendYield || previousState?.dividendYield || null,
               price: currentPrice,
               change,
               changePercent,
-              currency: catInfo?.currency || STOCK_CATALOG[sym]?.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX') ? 'INR' : 'USD'),
-              countryFlag: catInfo?.countryFlag || STOCK_CATALOG[sym]?.countryFlag || '🌐',
-              unit: catInfo?.unit || STOCK_CATALOG[sym]?.unit || '',
-              dayHigh: parseFloat((Math.max(meta.regularMarketDayHigh || currentPrice, currentPrice)).toFixed(2)),
-              dayLow: parseFloat((Math.min(meta.regularMarketDayLow || currentPrice, currentPrice)).toFixed(2)),
-              volume: meta.regularMarketVolume || 1200000,
+              currency: resolvedCurrency || catInfo?.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') || sym.endsWith('.MCX') ? 'INR' : 'USD'),
+              countryFlag: catInfo?.countryFlag || previousState?.countryFlag || '🌐',
+              unit: catInfo?.unit || previousState?.unit || '',
+              dayHigh,
+              dayLow,
+              high52,
+              low52,
+              volume: Number(meta.regularMarketVolume) || 0,
               previousClose: prevClose,
               lastTickDirection,
               source: 'YahooFinance-Delayed',
@@ -8103,6 +8221,7 @@ class MarketDataService {
               isDelayed: true,
               delayMinutes: 15,
               isSimulated: false,
+              isSeed: false,
               exchangeRoute,
               regularMarketTime: marketTime,
               regularMarketDate: new Date(marketTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
@@ -8113,6 +8232,8 @@ class MarketDataService {
             marketState.set(sym, quote);
             marketFeedManager.recordYahooResult(true);
             return quote;
+          } else {
+            marketFeedManager.recordYahooResult(false, `Empty Yahoo result for ${yahooSym}`);
           }
         } catch (err) {
           marketFeedManager.recordYahooResult(false, err.message);
@@ -8781,7 +8902,7 @@ class MarketDataService {
           await Promise.all(
             entries.map(async ([idxSym, ySym]) => {
               try {
-                const res = await this.http.get(`https://query1.finance.yahoo.com/v8/finance/chart/${ySym}?interval=1m&range=1d`, { timeout: 1400 });
+                const res = await this.http.get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?interval=1m&range=1d`, { timeout: 1400 });
                 const meta = res.data?.chart?.result?.[0]?.meta;
                 const price = meta?.regularMarketPrice;
                 const prevClose = meta?.previousClose || meta?.chartPreviousClose;
@@ -8790,7 +8911,9 @@ class MarketDataService {
                     price,
                     prevClose: prevClose || price,
                     high: meta.regularMarketDayHigh || price,
-                    low: meta.regularMarketDayLow || price
+                    low: meta.regularMarketDayLow || price,
+                    high52: meta.fiftyTwoWeekHigh || null,
+                    low52: meta.fiftyTwoWeekLow || null
                   });
                 }
               } catch (_) {}
@@ -8805,22 +8928,26 @@ class MarketDataService {
 
     const formattedList = rawIndices.map(idx => {
       const liveEntry = cache.map.get(idx.symbol) || marketState.get(idx.symbol);
+      const isLive = Boolean(liveEntry && !liveEntry.isSeed);
       const basePrice = Number(liveEntry?.price ?? liveEntry?.last ?? idx.last);
       const basePrevClose = Number(liveEntry?.prevClose ?? liveEntry?.previousClose ?? (idx.last - idx.chg)) || basePrice;
-      // Continuous live spread micro-tick around active live price
-      let tick = +((Math.random() - 0.495) * (basePrice * 0.00035)).toFixed(2);
-      if (tick === 0) tick = Math.random() > 0.5 ? 0.05 : -0.05;
-      const currentVal = parseFloat((basePrice + tick).toFixed(2));
+      const currentVal = parseFloat(basePrice.toFixed(2));
       const currentChg = parseFloat((currentVal - basePrevClose).toFixed(2));
       const currentChgPct = basePrevClose > 0 ? parseFloat(((currentChg / basePrevClose) * 100).toFixed(2)) : idx.chgPercent;
+      const dayHigh = parseFloat(Math.max(Number(liveEntry?.high || (isLive ? currentVal : idx.high)), currentVal).toFixed(2));
+      const dayLow = parseFloat(Math.min(Number(liveEntry?.low || (isLive ? currentVal : idx.low)), currentVal).toFixed(2));
+      const high52 = parseFloat(Math.max(Number(liveEntry?.high52 || idx.high52 || dayHigh), currentVal, dayHigh).toFixed(2));
+      const low52 = parseFloat(Math.min(Number(liveEntry?.low52 || idx.low52 || dayLow), currentVal, dayLow).toFixed(2));
 
       return {
         ...idx,
         last: currentVal,
         chg: currentChg,
         chgPercent: currentChgPct,
-        high: parseFloat(Math.max(Number(liveEntry?.high || idx.high), currentVal).toFixed(2)),
-        low: parseFloat(Math.min(Number(liveEntry?.low || idx.low), currentVal).toFixed(2)),
+        high: dayHigh,
+        low: dayLow,
+        high52,
+        low52,
         time: nowTimeStr,
         status: 'open',
         trend: currentChg >= 0 ? 'bull' : 'bear'
@@ -9520,20 +9647,20 @@ class MarketDataService {
 
     // Most Active Equities by Value (Turnover ₹ Cr)
     const mostActiveValue = [
-      { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', ltp: 1682.40, changePercent: +0.53, turnoverCr: 2068.45, volume: '12.6M' },
-      { symbol: 'RELIANCE', name: 'Reliance Industries', ltp: 2985.40, changePercent: +0.61, turnoverCr: 1564.20, volume: '5.24M' },
-      { symbol: 'TATASTEEL', name: 'Tata Steel Ltd.', ltp: 154.20, changePercent: +1.18, turnoverCr: 1378.90, volume: '28.4M' },
-      { symbol: 'INFY', name: 'Infosys Limited', ltp: 1874.15, changePercent: -0.65, turnoverCr: 935.40, volume: '4.89M' },
-      { symbol: 'ICICIBANK', name: 'ICICI Bank Ltd.', ltp: 1248.60, changePercent: +0.49, turnoverCr: 1148.50, volume: '9.45M' }
+      { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', ltp: 1742.40, change: +9.20, changePercent: +0.53, turnoverCr: 2068.45, volume: '12.6M', high52: 1880.00, low52: 1420.00 },
+      { symbol: 'RELIANCE', name: 'Reliance Industries', ltp: 1342.80, change: +8.15, changePercent: +0.61, turnoverCr: 1564.20, volume: '11.4M', high52: 1608.80, low52: 1114.85 },
+      { symbol: 'TATASTEEL', name: 'Tata Steel Ltd.', ltp: 154.20, change: +1.80, changePercent: +1.18, turnoverCr: 1378.90, volume: '28.4M', high52: 184.60, low52: 128.20 },
+      { symbol: 'INFY', name: 'Infosys Limited', ltp: 1874.15, change: -12.30, changePercent: -0.65, turnoverCr: 935.40, volume: '4.89M', high52: 2006.00, low52: 1358.00 },
+      { symbol: 'ICICIBANK', name: 'ICICI Bank Ltd.', ltp: 1284.60, change: +6.25, changePercent: +0.49, turnoverCr: 1148.50, volume: '9.45M', high52: 1436.00, low52: 1048.00 }
     ];
 
     // Most Active Equities by Volume (Shares Traded)
     const mostActiveVolume = [
-      { symbol: 'IDEA', name: 'Vodafone Idea Ltd.', ltp: 13.45, changePercent: +1.89, volume: '142.8M', turnoverCr: 192.10 },
-      { symbol: 'YESBANK', name: 'Yes Bank Limited', ltp: 24.80, changePercent: -0.40, volume: '68.4M', turnoverCr: 169.60 },
-      { symbol: 'TATASTEEL', name: 'Tata Steel Ltd.', ltp: 154.20, changePercent: +1.18, volume: '28.4M', turnoverCr: 1378.90 },
-      { symbol: 'ZOMATO', name: 'Zomato Limited', ltp: 278.40, changePercent: +2.15, volume: '24.1M', turnoverCr: 671.00 },
-      { symbol: 'SUZLON', name: 'Suzlon Energy Ltd.', ltp: 82.50, changePercent: +1.40, volume: '22.6M', turnoverCr: 186.45 }
+      { symbol: 'IDEA', name: 'Vodafone Idea Ltd.', ltp: 13.45, change: +0.25, changePercent: +1.89, volume: '142.8M', turnoverCr: 192.10, high52: 19.15, low52: 7.50 },
+      { symbol: 'YESBANK', name: 'Yes Bank Limited', ltp: 24.80, change: -0.10, changePercent: -0.40, volume: '68.4M', turnoverCr: 169.60, high52: 32.85, low52: 17.05 },
+      { symbol: 'TATASTEEL', name: 'Tata Steel Ltd.', ltp: 154.20, change: +1.80, changePercent: +1.18, volume: '28.4M', turnoverCr: 1378.90, high52: 184.60, low52: 128.20 },
+      { symbol: 'ZOMATO', name: 'Eternal Ltd. (Zomato)', ltp: 278.40, change: +5.85, changePercent: +2.15, volume: '24.1M', turnoverCr: 671.00, high52: 304.70, low52: 146.30 },
+      { symbol: 'SUZLON', name: 'Suzlon Energy Ltd.', ltp: 62.50, change: +0.86, changePercent: +1.40, volume: '22.6M', turnoverCr: 186.45, high52: 86.04, low52: 35.50 }
     ];
 
     // NSE Currency Derivatives (INR Crosses)
@@ -9644,20 +9771,24 @@ class MarketDataService {
 
     // Query Yahoo Finance for any global company on Earth
     try {
-      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${sym}?interval=1m&range=1d`;
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1m&range=1d`;
       const response = await this.http.get(url);
       const result = response.data?.chart?.result?.[0];
       const meta = result?.meta;
 
-      if (!meta) {
+      if (!meta || !Number.isFinite(Number(meta.regularMarketPrice ?? meta.chartPreviousClose))) {
         throw new Error(`Global asset "${sym}" not found on worldwide financial exchanges.`);
       }
 
-      const currentPrice = parseFloat((meta.regularMarketPrice || meta.chartPreviousClose || 100).toFixed(2));
-      const prevClose = parseFloat((meta.previousClose || meta.chartPreviousClose || currentPrice).toFixed(2));
+      const rawCurrency = String(meta.currency || 'USD').trim();
+      const isPence = rawCurrency === 'GBp' || rawCurrency === 'GBX';
+      const div = isPence ? 100 : 1;
+      const currency = isPence ? 'GBP' : rawCurrency;
+
+      const currentPrice = parseFloat((Number(meta.regularMarketPrice || meta.chartPreviousClose) / div).toFixed(2));
+      const prevClose = parseFloat((Number(meta.previousClose || meta.chartPreviousClose || meta.regularMarketPrice) / div).toFixed(2));
       const change = parseFloat((currentPrice - prevClose).toFixed(2));
       const changePercent = prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0;
-      const currency = meta.currency || 'USD';
       const exchange = meta.exchangeName || 'Global Exchange';
       const companyName = meta.shortName || meta.longName || `${sym} Corporation`;
 
@@ -9700,16 +9831,27 @@ class MarketDataService {
         region = 'etf'; country = 'Global Digital Asset'; countryFlag = '🌐';
       }
 
-      // Estimate market cap
-      const shares = meta.sharesOutstanding || 1000000000;
-      const marketCap = currentPrice * shares;
+      // Only compute market cap when sharesOutstanding is actually reported
+      const shares = Number(meta.sharesOutstanding) || 0;
+      const marketCap = shares > 0 ? currentPrice * shares : 0;
       const marketCapFormatted = marketCap >= 1e12
-        ? `$${(marketCap / 1e12).toFixed(2)}T`
+        ? `${(marketCap / 1e12).toFixed(2)}T`
         : marketCap >= 1e9
-        ? `$${(marketCap / 1e9).toFixed(1)}B`
-        : `$${(marketCap / 1e6).toFixed(0)}M`;
+        ? `${(marketCap / 1e9).toFixed(1)}B`
+        : marketCap >= 1e6
+        ? `${(marketCap / 1e6).toFixed(0)}M`
+        : 'N/A';
 
-      const forecastGainPercent = parseFloat((Math.abs(changePercent) * 2 + 6.5).toFixed(1));
+      const rawDayHigh = Number(meta.regularMarketDayHigh) / div;
+      const rawDayLow = Number(meta.regularMarketDayLow) / div;
+      const dayHigh = Number.isFinite(rawDayHigh) && rawDayHigh > 0 ? parseFloat(Math.max(rawDayHigh, currentPrice).toFixed(2)) : currentPrice;
+      const dayLow = Number.isFinite(rawDayLow) && rawDayLow > 0 ? parseFloat(Math.min(rawDayLow, currentPrice).toFixed(2)) : currentPrice;
+      const raw52High = Number(meta.fiftyTwoWeekHigh) / div;
+      const raw52Low = Number(meta.fiftyTwoWeekLow) / div;
+      const high52 = Number.isFinite(raw52High) && raw52High > 0 ? parseFloat(Math.max(raw52High, currentPrice, dayHigh).toFixed(2)) : dayHigh;
+      const low52 = Number.isFinite(raw52Low) && raw52Low > 0 ? parseFloat(Math.min(raw52Low, currentPrice, dayLow).toFixed(2)) : dayLow;
+
+      const forecastGainPercent = parseFloat((Math.abs(changePercent) * 1.5 + 5.0).toFixed(1));
       const forecastPrice30d = parseFloat((currentPrice * (1 + (forecastGainPercent / 100))).toFixed(2));
 
       const newEntry = {
@@ -9722,20 +9864,20 @@ class MarketDataService {
         exchange,
         currency,
         sector: meta.instrumentType === 'ETF' ? 'Index ETF' : 'Global Equities',
-        tier: marketCap >= 1e12 ? 'Mega-Cap ($1T+)' : marketCap >= 200e9 ? 'Large-Cap ($200B-$1T)' : 'Growth Leaders ($30B-$200B)',
+        tier: marketCap >= 1e12 ? 'Mega-Cap ($1T+)' : marketCap >= 200e9 ? 'Large-Cap ($200B-$1T)' : 'Global Equity',
         marketCap,
         marketCapFormatted,
         basePrice: currentPrice,
-        peRatio: 24.5,
-        dividendYield: '1.2%',
-        high52: parseFloat((meta.regularMarketDayHigh || currentPrice * 1.15).toFixed(2)),
-        low52: parseFloat((meta.regularMarketDayLow || currentPrice * 0.85).toFixed(2)),
-        rating: changePercent >= 0 ? 'STRONG BUY' : 'BUY',
-        ratingScore: 88,
+        peRatio: null,
+        dividendYield: 'N/A',
+        high52,
+        low52,
+        rating: changePercent >= 0 ? 'BUY' : 'HOLD',
+        ratingScore: 76,
         forecastGainPercent,
         forecastPrice30d,
         riskLevel: 'Moderate',
-        investorAppeal: `Active publicly traded world instrument on ${exchange} (${currency}). Live real-time market data directly ingested from global financial markets.`
+        investorAppeal: `Publicly traded instrument on ${exchange} (${currency}). Live quote ingested from Yahoo Finance (15-min delayed).`
       };
 
       // Register dynamically into live memory and background ingestion poller
@@ -9793,7 +9935,10 @@ class MarketDataService {
     for (const [symKey, info] of Object.entries(STOCK_CATALOG)) {
       const sym = resolveCanonicalSymbol(info.symbol || symKey);
       const normSym = sym.toUpperCase().trim();
-      const normName = (info.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normName = (info.name || '')
+        .replace(/\((paris|london|tokyo|nse|bse|adr)\)/gi, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
 
       // Strict deduplication safeguard: never allow duplicate symbols or company entities
       if (seenSymbols.has(normSym)) continue;
@@ -9813,6 +9958,12 @@ class MarketDataService {
       const change = parseFloat((price - prevClose).toFixed(2));
       const changePercent = prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0;
       const forecastTarget = parseFloat((price * (1 + (info.forecastGainPercent / 100))).toFixed(2));
+      const dayHigh = parseFloat(Math.max(Number(state.dayHigh) || price, price).toFixed(2));
+      const dayLow = parseFloat(Math.min(Number(state.dayLow) || price, price).toFixed(2));
+      const baseHigh52 = Number(state.high52 ?? info.high52) || dayHigh;
+      const baseLow52 = Number(state.low52 ?? info.low52) || dayLow;
+      const high52 = parseFloat(Math.max(baseHigh52, price, dayHigh).toFixed(2));
+      const low52 = parseFloat(Math.min(baseLow52, price, dayLow).toFixed(2));
 
       const cName = info.country || 'Global';
       const cLower = cName.toLowerCase();
@@ -9859,20 +10010,24 @@ class MarketDataService {
         change,
         changePercent,
         previousClose: prevClose,
-        dayHigh: state.dayHigh || parseFloat((price * 1.01).toFixed(2)),
-        dayLow: state.dayLow || parseFloat((price * 0.99).toFixed(2)),
+        dayHigh,
+        dayLow,
         volume: state.volume || 2500000,
         peRatio: info.peRatio,
         dividendYield: info.dividendYield,
-        high52: info.high52,
-        low52: info.low52,
+        high52,
+        low52,
         rating: info.rating,
         ratingScore: info.ratingScore,
         forecastGainPercent: info.forecastGainPercent,
         forecastPrice30d: forecastTarget,
         riskLevel: info.riskLevel,
         investorAppeal: info.investorAppeal,
-        lastTickDirection: state.lastTickDirection || 'neutral'
+        lastTickDirection: state.lastTickDirection || 'neutral',
+        source: state.source || 'Reference-Catalog',
+        isSimulated: Boolean(state.isSimulated || state.isSeed),
+        isDelayed: Boolean(state.isDelayed),
+        asOf: state.asOf || state.updatedAt || null
       });
     }
 
@@ -9962,9 +10117,17 @@ class MarketDataService {
         case 'rating':
           comparison = b.ratingScore - a.ratingScore;
           break;
-        case 'peRatio':
-          comparison = (b.peRatio || 0) - (a.peRatio || 0);
+        case 'peRatio': {
+          const peA = Number(a.peRatio);
+          const peB = Number(b.peRatio);
+          const validA = Number.isFinite(peA) && peA > 0;
+          const validB = Number.isFinite(peB) && peB > 0;
+          if (!validA && !validB) comparison = 0;
+          else if (!validA) return 1;
+          else if (!validB) return -1;
+          else comparison = peB - peA;
           break;
+        }
         case 'volume':
           comparison = (b.volume || 0) - (a.volume || 0);
           break;
