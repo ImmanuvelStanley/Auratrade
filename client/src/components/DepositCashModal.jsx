@@ -148,6 +148,9 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
         style={{
           maxWidth: '520px',
           width: '95%',
+          maxHeight: '92vh',
+          display: 'flex',
+          flexDirection: 'column',
           background: 'var(--bg-card)',
           border: '1px solid var(--border-subtle)',
           borderRadius: '16px',
@@ -160,22 +163,24 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
           style={{
             height: '2px',
             width: '100%',
+            flexShrink: 0,
             background: 'var(--accent-primary, #2563eb)'
           }}
         />
-        <div style={{ padding: '0.55rem 1rem 0' }}>
+        <div style={{ padding: '0.5rem 1.25rem 0', flexShrink: 0 }}>
           <PaperTradingRibbon compact />
         </div>
 
         {/* Modal Header */}
         <div
           style={{
-            padding: '1.25rem 1.5rem',
+            padding: '0.85rem 1.25rem',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'var(--bg-input)'
+            background: 'var(--bg-input)',
+            flexShrink: 0
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -234,8 +239,26 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
 
         {/* Deposit / Withdraw Switcher & Currency Selector */}
         {!successData && (
-          <div style={{ padding: '0.75rem 1.5rem 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'inline-flex', background: 'var(--bg-input)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+          <div
+            style={{
+              padding: '0.75rem 1.25rem 0',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              flexShrink: 0
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '4px',
+                background: 'var(--bg-input)',
+                padding: '3px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-subtle)'
+              }}
+            >
               {[
                 { id: 'deposit', label: 'Deposit Funds' },
                 { id: 'withdraw', label: 'Withdraw Funds' }
@@ -245,35 +268,40 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                   type="button"
                   onClick={() => { setTransferMode(tab.id); setError(''); }}
                   style={{
-                    padding: '0.32rem 0.75rem',
+                    padding: '0.42rem 0.75rem',
                     borderRadius: '6px',
-                    fontSize: '0.75rem',
+                    fontSize: '0.78rem',
                     fontWeight: 700,
                     border: 'none',
                     cursor: 'pointer',
+                    textAlign: 'center',
                     background: transferMode === tab.id ? 'var(--bg-card)' : 'transparent',
-                    color: transferMode === tab.id ? 'var(--accent-cyan)' : 'var(--text-muted)'
+                    color: transferMode === tab.id ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                    boxShadow: transferMode === tab.id ? '0 1px 4px rgba(0, 0, 0, 0.25)' : 'none',
+                    transition: 'all 0.15s ease'
                   }}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-            <div style={{ display: 'inline-flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.35rem' }}>
               {TRANSFER_CURRENCIES.map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setCurrencyCode(c)}
                   style={{
-                    padding: '0.22rem 0.45rem',
-                    borderRadius: '5px',
-                    fontSize: '0.68rem',
+                    padding: '0.3rem 0.25rem',
+                    borderRadius: '6px',
+                    fontSize: '0.7rem',
                     fontWeight: 700,
                     cursor: 'pointer',
+                    textAlign: 'center',
                     border: `1px solid ${currencyCode === c ? 'var(--accent-cyan)' : 'var(--border-subtle)'}`,
-                    background: currencyCode === c ? 'rgba(6, 182, 212, 0.16)' : 'transparent',
-                    color: currencyCode === c ? 'var(--accent-cyan)' : 'var(--text-muted)'
+                    background: currencyCode === c ? 'rgba(6, 182, 212, 0.16)' : 'var(--bg-input)',
+                    color: currencyCode === c ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                    transition: 'all 0.15s ease'
                   }}
                 >
                   {c}
@@ -283,8 +311,19 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
           </div>
         )}
 
-        {/* Modal Body */}
-        <div style={{ padding: '1.25rem 1.5rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        {/* Modal Body (Scrollable if viewport is short) */}
+        <div
+          data-lenis-prevent
+          style={{
+            padding: '0.9rem 1.25rem 1.15rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.95rem',
+            overflowY: 'auto',
+            flex: 1,
+            minHeight: 0
+          }}
+        >
           {successData ? (
             <div
               style={{
@@ -354,7 +393,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
               </button>
             </div>
           ) : (
-            <form onSubmit={handleDepositSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <form id="deposit-cash-form" onSubmit={handleDepositSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
               {/* Balance Summary HUD */}
               <div
                 style={{
@@ -429,13 +468,15 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                     {currPrefix}
                   </span>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
                     id="deposit-cash-amount-input"
                     name="depositAmount"
-                    min="1"
-                    step="any"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/[^0-9.]/g, '');
+                      setAmount(val);
+                    }}
                     placeholder="Enter custom amount..."
                     className="custom-input"
                     style={{
@@ -443,7 +484,8 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                       paddingLeft: '2.4rem',
                       fontSize: '1.05rem',
                       fontWeight: 700,
-                      fontFamily: 'var(--font-mono)'
+                      fontFamily: 'var(--font-mono)',
+                      boxSizing: 'border-box'
                     }}
                   />
                 </div>
@@ -466,7 +508,7 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          padding: '0.75rem 0.95rem',
+                          padding: '0.62rem 0.85rem',
                           borderRadius: '8px',
                           border: isSelected ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
                           background: isSelected ? 'rgba(6, 182, 212, 0.12)' : 'var(--bg-input)',
@@ -518,53 +560,69 @@ export function DepositCashModal({ isOpen, onClose, currentCashBalance = 0, onDe
                 </div>
               )}
 
-              {/* Submit CTA Button */}
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={loading || numAmountUsd <= 0}
-                style={{
-                  width: '100%',
-                  padding: '0.8rem',
-                  fontSize: '0.92rem',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.5rem',
-                  background: transferMode === 'withdraw'
-                    ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)'
-                    : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                  boxShadow: transferMode === 'withdraw'
-                    ? '0 4px 18px rgba(245, 158, 11, 0.35)'
-                    : '0 4px 18px rgba(16, 185, 129, 0.35)',
-                  cursor: loading || numAmountUsd <= 0 ? 'not-allowed' : 'pointer'
-                }}
-              >
-                {loading ? (
-                  <>
-                    <RefreshCw size={16} className="animate-spin" />
-                    <span>Processing Transfer...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>
-                      {transferMode === 'withdraw'
-                        ? `Withdraw -${currPrefix}${rawInputAmount.toLocaleString()} ($${numAmountUsd.toLocaleString()} USD)`
-                        : `Purchase & Credit +${currPrefix}${rawInputAmount.toLocaleString()} ($${numAmountUsd.toLocaleString()} USD)`}
-                    </span>
-                    <ArrowRight size={16} />
-                  </>
-                )}
-              </button>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                <ShieldCheck size={14} style={{ color: 'var(--bull-green)' }} />
-                <span>Simulated zero-risk instant funding • Immediate purchasing power update</span>
-              </div>
             </form>
           )}
         </div>
+
+        {/* Sticky Bottom CTA Footer (Always visible without scrolling) */}
+        {!successData && (
+          <div
+            style={{
+              padding: '0.85rem 1.25rem 1rem',
+              borderTop: '1px solid var(--border-subtle)',
+              background: 'var(--bg-input)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              flexShrink: 0
+            }}
+          >
+            <button
+              type="submit"
+              form="deposit-cash-form"
+              className="btn btn-primary"
+              disabled={loading || numAmountUsd <= 0}
+              style={{
+                width: '100%',
+                padding: '0.78rem',
+                fontSize: '0.9rem',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+                background: transferMode === 'withdraw'
+                  ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)'
+                  : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                boxShadow: transferMode === 'withdraw'
+                  ? '0 4px 18px rgba(245, 158, 11, 0.35)'
+                  : '0 4px 18px rgba(16, 185, 129, 0.35)',
+                cursor: loading || numAmountUsd <= 0 ? 'not-allowed' : 'pointer'
+              }}
+            >
+              {loading ? (
+                <>
+                  <RefreshCw size={16} className="animate-spin" />
+                  <span>Processing Transfer...</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {transferMode === 'withdraw'
+                      ? `Withdraw -${currPrefix}${rawInputAmount.toLocaleString()} ($${numAmountUsd.toLocaleString()} USD)`
+                      : `Purchase & Credit +${currPrefix}${rawInputAmount.toLocaleString()} ($${numAmountUsd.toLocaleString()} USD)`}
+                  </span>
+                  <ArrowRight size={16} />
+                </>
+              )}
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+              <ShieldCheck size={13} style={{ color: 'var(--bull-green)' }} />
+              <span>Simulated zero-risk instant funding • Immediate purchasing power update</span>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
