@@ -295,13 +295,14 @@ export const WatchlistTable = React.memo(function WatchlistTable({
 
   return (
     <div
-      className="glass-card"
+      className="glass-card watchlist-card-shell"
       style={{
         display: 'flex',
         flexDirection: 'column',
         height: isDualMode ? '560px' : 'auto',
-        minHeight: isDualMode ? '560px' : 'auto',
-        maxHeight: isDualMode ? '560px' : 'none',
+        minHeight: isDualMode ? '560px' : 0,
+        maxHeight: isDualMode ? '560px' : (compact ? '430px' : 'none'),
+        overflow: (isDualMode || compact) ? 'hidden' : 'visible',
         ...style
       }}
     >
@@ -385,6 +386,8 @@ export const WatchlistTable = React.memo(function WatchlistTable({
 
       {/* Internal Scrollable Table Container */}
       <div
+        className="watchlist-table-wrapper"
+        data-lenis-prevent
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -453,8 +456,8 @@ export const WatchlistTable = React.memo(function WatchlistTable({
         </table>
       </div>
 
-      {/* Synchronized Bottom Anchor Footer in Dual Mode */}
-      {isDualMode && (
+      {/* Synchronized Bottom Anchor Footer in Dual Mode & Compact Sidebar */}
+      {(isDualMode || (compact && watchlistSymbols.length > 5)) && (
         <div
           style={{
             padding: '0.55rem 1.15rem',
@@ -466,8 +469,8 @@ export const WatchlistTable = React.memo(function WatchlistTable({
             justifyContent: 'space-between',
             alignItems: 'center',
             flexShrink: 0,
-            minHeight: '38px',
-            maxHeight: '38px',
+            minHeight: '36px',
+            maxHeight: '36px',
             boxSizing: 'border-box'
           }}
         >
@@ -475,7 +478,9 @@ export const WatchlistTable = React.memo(function WatchlistTable({
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--bull-green)', display: 'inline-block' }} />
             {watchlistSymbols.length} Monitored Assets
           </span>
-          <span style={{ fontSize: '0.7rem' }}>Click any row to view chart</span>
+          <span style={{ fontSize: '0.7rem' }}>
+            {compact ? 'Scroll list • Click row to chart' : 'Click any row to view chart'}
+          </span>
         </div>
       )}
 
