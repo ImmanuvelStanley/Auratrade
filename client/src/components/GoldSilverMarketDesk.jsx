@@ -1926,71 +1926,6 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
 
 
 
-      {/* Quick Multi-Currency Pill Switcher Bar */}
-      <div className="glass-card bullion-currency-bar">
-        <div className="bullion-currency-top-row">
-          <div className="bullion-currency-title-cluster">
-            <span className="bullion-currency-label">
-              <DollarSign size={14} style={{ color: 'var(--warning-amber)', flexShrink: 0 }} />
-              <span>Display Currency</span>
-            </span>
-            <span className="bullion-currency-divider" aria-hidden="true" />
-            <div className="bullion-currency-active-status">
-              Active:{' '}
-              <strong style={{ color: 'var(--warning-amber)' }}>
-                {currentCurrency.symbol} {currentCurrency.code}
-              </strong>{' '}
-              <span className="bullion-currency-active-meta">
-                ({activeCurrency === 'USD'
-                  ? 'Default Dollar'
-                  : `${currentCurrency.name} • 1 USD = ${currentCurrency.symbol}${fxRates[activeCurrency]?.toLocaleString()}`})
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-secondary bullion-share-rates-btn"
-            onClick={() => setShowShareRateModal(true)}
-            title="Share or Copy Today's Live Bullion Rate Card"
-          >
-            <Share2 size={13} style={{ color: 'var(--warning-amber)', flexShrink: 0 }} />
-            <span>Share Today's Rates</span>
-          </button>
-        </div>
-
-        <div className="bullion-currency-pills-wrap">
-          {[
-            { code: 'USD', label: 'USD ($)', isDefault: true },
-            { code: 'INR', label: 'INR (₹)' },
-            { code: 'GBP', label: 'GBP (£)' },
-            { code: 'EUR', label: 'EUR (€)' },
-            { code: 'AED', label: 'AED (د.إ)' },
-            { code: 'SGD', label: 'SGD (S$)' },
-            { code: 'AUD', label: 'AUD (A$)' },
-            { code: 'CAD', label: 'CAD (C$)' },
-            { code: 'CHF', label: 'CHF (Fr)' },
-            { code: 'JPY', label: 'JPY (¥)' },
-            { code: 'SAR', label: 'SAR (﷼)' }
-          ].map(item => {
-            const isSelected = activeCurrency === item.code;
-            const currObj = WORLD_CURRENCIES[item.code];
-            return (
-              <button
-                key={item.code}
-                type="button"
-                className={`bullion-currency-pill-btn ${item.isDefault ? 'is-default-currency' : ''} ${isSelected ? 'active' : ''}`}
-                onClick={() => handleQuickCurrencySelect(item.code)}
-                title={`Switch live market prices to ${currObj?.name || item.code} (${currObj?.symbol})`}
-              >
-                <span>{item.label}</span>
-                {item.isDefault && <span className="bullion-currency-default-tag">Default</span>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Top Banner: Bullion & Metals Header */}
       <div className="glass-card bullion-hero-banner">
         <div className="bullion-hero-main">
@@ -2060,6 +1995,71 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
             <span>Official Portal</span>
             <ExternalLink size={13} />
           </a>
+        </div>
+      </div>
+
+      {/* Quick Multi-Currency Pill Switcher Bar */}
+      <div className="glass-card bullion-currency-bar">
+        <div className="bullion-currency-top-row">
+          <div className="bullion-currency-title-cluster">
+            <span className="bullion-currency-label">
+              <DollarSign size={14} style={{ color: 'var(--warning-amber)', flexShrink: 0 }} />
+              <span>Display Currency</span>
+            </span>
+            <span className="bullion-currency-divider" aria-hidden="true" />
+            <div className="bullion-currency-active-status">
+              Active:{' '}
+              <strong style={{ color: 'var(--warning-amber)' }}>
+                {currentCurrency.symbol} {currentCurrency.code}
+              </strong>{' '}
+              <span className="bullion-currency-active-meta">
+                ({activeCurrency === 'USD'
+                  ? 'Default Dollar'
+                  : `${currentCurrency.name} • 1 USD = ${currentCurrency.symbol}${fxRates[activeCurrency]?.toLocaleString()}`})
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary bullion-share-rates-btn"
+            onClick={() => setShowShareRateModal(true)}
+            title="Share or Copy Today's Live Bullion Rate Card"
+          >
+            <Share2 size={13} style={{ color: 'var(--warning-amber)', flexShrink: 0 }} />
+            <span>Share Today's Rates</span>
+          </button>
+        </div>
+
+        <div className="bullion-currency-pills-wrap">
+          {[
+            { code: 'USD', label: 'USD ($)', isDefault: true },
+            { code: 'INR', label: 'INR (₹)' },
+            { code: 'GBP', label: 'GBP (£)' },
+            { code: 'EUR', label: 'EUR (€)' },
+            { code: 'AED', label: 'AED (د.إ)' },
+            { code: 'SGD', label: 'SGD (S$)' },
+            { code: 'AUD', label: 'AUD (A$)' },
+            { code: 'CAD', label: 'CAD (C$)' },
+            { code: 'CHF', label: 'CHF (Fr)' },
+            { code: 'JPY', label: 'JPY (¥)' },
+            { code: 'SAR', label: 'SAR (﷼)' }
+          ].map(item => {
+            const isSelected = activeCurrency === item.code;
+            const currObj = WORLD_CURRENCIES[item.code];
+            return (
+              <button
+                key={item.code}
+                type="button"
+                className={`bullion-currency-pill-btn ${item.isDefault ? 'is-default-currency' : ''} ${isSelected ? 'active' : ''}`}
+                onClick={() => handleQuickCurrencySelect(item.code)}
+                title={`Switch live market prices to ${currObj?.name || item.code} (${currObj?.symbol})`}
+              >
+                <span>{item.label}</span>
+                {item.isDefault && <span className="bullion-currency-default-tag">Default</span>}
+              </button>
+            );
+          })}
         </div>
       </div>
 
