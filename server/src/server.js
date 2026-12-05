@@ -209,7 +209,8 @@ app.get('/api/health', (req, res) => {
 });
 
 // Readiness: dependencies + feed freshness. Returns 503 when the service should not receive public traffic.
-app.get('/api/health/ready', (req, res) => {
+app.get('/api/health/ready', async (req, res) => {
+  await store.ensureMongoReady();
   const storeHealth = store.getHealth();
   const cacheHealth = cacheService.getHealth();
   const feed = ingestionWorker.getHealth();
@@ -239,16 +240,21 @@ app.get('/api/health/ready', (req, res) => {
   });
 });
 
+const ensureMongoForRequest = async (req, res, next) => {
+  await store.ensureMongoReady();
+  next();
+};
+
 // Mount API Routes
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', ensureMongoForRequest, authRoutes);
 app.use('/api/stocks', stockRoutes);
 app.use('/api/market', stockRoutes);
-app.use('/api/watchlist', watchlistRoutes);
-app.use('/api/alerts', alertRoutes);
-app.use('/api/portfolio', portfolioRoutes);
+app.use('/api/watchlist', ensureMongoForRequest, watchlistRoutes);
+app.use('/api/alerts', ensureMongoForRequest, alertRoutes);
+app.use('/api/portfolio', ensureMongoForRequest, portfolioRoutes);
 app.use('/api/ai', aiRoutes);
-app.use('/api/security', securityRoutes);
-app.use('/api/market-feed', marketFeedRoutes);
+app.use('/api/security', ensureMongoForRequest, securityRoutes);
+app.use('/api/market-feed', ensureMongoForRequest, marketFeedRoutes);
 
 // Client Static Files & Single Page App (SPA) Handling
 const candidatePaths = [

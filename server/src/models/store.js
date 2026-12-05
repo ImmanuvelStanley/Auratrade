@@ -37,6 +37,9 @@ class DataStore {
     this.saveTimeout = null;
     this.isMongoConnected = false;
     this.mongoConnecting = false;
+    this.mongoPromise = null;
+    this.mongoLastError = null;
+    this.mongoLastAttemptAt = 0;
 
     // 1. Initial Load from Local Atomic Store
     this.load();
@@ -63,6 +66,7 @@ class DataStore {
       durable: this.isMongoConnected,
       mongoConfigured: Boolean(config.mongoUri),
       mongoConnecting: this.mongoConnecting,
+      mongoError: this.mongoLastError || null,
       users: this.users.size
     };
   }
@@ -101,35 +105,60 @@ class DataStore {
 
   // --- MongoDB Connection & Cloud Synchronization ---
   async initMongo(uri) {
-    if (this.isMongoConnected || this.mongoConnecting) return;
+    if (this.isMongoConnected) return true;
+    if (this.mongoPromise) return this.mongoPromise;
     this.mongoConnecting = true;
-    try {
-      console.log('[DataStore] 🍃 Connecting to MongoDB Atlas cluster...');
-      await mongoose.connect(uri, {
-        serverSelectionTimeoutMS: 5000,
-        maxPoolSize: 10
-      });
-      this.isMongoConnected = true;
-      this.mongoConnecting = false;
-      console.log('✅ [DataStore] 🍃 MongoDB Atlas connected successfully. Operating in Cloud Database mode.');
-
-      // Bootstrap & migrate local data to MongoDB if MongoDB is empty
-      await this.syncToMongo();
-
-      // Listen for connection status changes
-      mongoose.connection.on('disconnected', () => {
-        this.isMongoConnected = false;
-        console.warn('⚠️ [DataStore] MongoDB disconnected. Seamlessly switching to resilient atomic local engine.');
-      });
-      mongoose.connection.on('reconnected', () => {
+    this.mongoLastError = null;
+    this.mongoPromise = (async () => {
+      try {
+        console.log('[DataStore] 🍃 Connecting to MongoDB Atlas cluster...');
+        await mongoose.connect(uri, {
+          serverSelectionTimeoutMS: 5000,
+          maxPoolSize: 10
+        });
         this.isMongoConnected = true;
-        console.log('✅ [DataStore] MongoDB reconnected. Cloud synchronization resumed.');
-      });
-    } catch (err) {
-      this.mongoConnecting = false;
-      this.isMongoConnected = false;
-      console.warn(`⚠️ [DataStore] MongoDB connection unavailable (${err.message}). Using resilient atomic local store with auto-recovery.`);
+        this.mongoConnecting = false;
+        this.mongoLastError = null;
+        console.log('✅ [DataStore] 🍃 MongoDB Atlas connected successfully. Operating in Cloud Database mode.');
+
+        // Bootstrap & migrate local data to MongoDB if MongoDB is empty
+        await this.syncToMongo();
+
+        // Listen for connection status changes
+        if (!this._mongoListenersBound) {
+          this._mongoListenersBound = true;
+          mongoose.connection.on('disconnected', () => {
+            this.isMongoConnected = false;
+            console.warn('⚠️ [DataStore] MongoDB disconnected. Seamlessly switching to resilient atomic local engine.');
+          });
+          mongoose.connection.on('reconnected', () => {
+            this.isMongoConnected = true;
+            console.log('✅ [DataStore] MongoDB reconnected. Cloud synchronization resumed.');
+          });
+        }
+        return true;
+      } catch (err) {
+        this.mongoConnecting = false;
+        this.isMongoConnected = false;
+        this.mongoLastError = err.message || 'MongoDB connection failed';
+        this.mongoLastAttemptAt = Date.now();
+        console.warn(`⚠️ [DataStore] MongoDB connection unavailable (${err.message}). Using resilient atomic local store with auto-recovery.`);
+        return false;
+      } finally {
+        this.mongoPromise = null;
+      }
+    })();
+    return this.mongoPromise;
+  }
+
+  async ensureMongoReady() {
+    if (this.isMongoConnected) return true;
+    if (!config.mongoUri) return false;
+    if (this.mongoPromise) return this.mongoPromise;
+    if (this.mongoLastAttemptAt && Date.now() - this.mongoLastAttemptAt < 5000) {
+      return false;
     }
+    return this.initMongo(config.mongoUri);
   }
 
   // Sync / Migrate in-memory state to MongoDB Atlas

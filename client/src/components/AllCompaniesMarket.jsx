@@ -647,10 +647,10 @@ const MarketTableRow = React.memo(
                         ? 'var(--accent-cyan)'
                         : 'var(--warning-amber)',
                   border: `1px solid ${c.rating === 'STRONG BUY'
-                      ? 'rgba(16, 185, 129, 0.3)'
-                      : c.rating === 'BUY'
-                        ? 'rgba(6, 182, 212, 0.3)'
-                        : 'rgba(245, 158, 11, 0.3)'
+                    ? 'rgba(16, 185, 129, 0.3)'
+                    : c.rating === 'BUY'
+                      ? 'rgba(6, 182, 212, 0.3)'
+                      : 'rgba(245, 158, 11, 0.3)'
                     }`,
                   fontSize: '0.72rem',
                   fontWeight: 700
@@ -1127,7 +1127,7 @@ const MarketInvestorCard = React.memo(
                     top: 0,
                     bottom: 0,
                     width: `${posPercent}%`,
-                      background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))',
+                    background: 'linear-gradient(90deg, var(--accent-primary), var(--bull-green))',
                     borderRadius: '2px'
                   }}
                 />
@@ -2945,7 +2945,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       setSavedPresetExists(true);
       setScreenerToast('Custom screener view saved.');
       setTimeout(() => setScreenerToast(''), 2500);
-    } catch (e) {}
+    } catch (e) { }
   }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleLoadScreenerPreset = useCallback(() => {
@@ -2974,7 +2974,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       }
       setScreenerToast('Saved screener preset loaded.');
       setTimeout(() => setScreenerToast(''), 2500);
-    } catch (e) {}
+    } catch (e) { }
   }, []);
 
   // Sync custom screener presets with cloud account when signed in
@@ -2987,10 +2987,10 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         if (!active || !json?.success || !Array.isArray(json.presets)) return;
         if (json.presets.length > 0) {
           setNamedPresets(json.presets);
-          try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(json.presets)); } catch {}
+          try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(json.presets)); } catch { }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => { active = false; };
   }, [token]);
 
@@ -3000,7 +3000,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
     setNamedPresets((prev) => {
       const next = [payload, ...prev.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())].slice(0, 12);
-      try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
+      try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) { }
       return next;
     });
     if (token) {
@@ -3015,7 +3015,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             setNamedPresets(json.presets);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
     setPresetNameDraft('');
     setShowPresetNameInput(false);
@@ -3051,14 +3051,14 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const handleDeleteNamedPreset = useCallback((presetId) => {
     setNamedPresets((prev) => {
       const next = prev.filter((p) => p.id !== presetId);
-      try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) {}
+      try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) { }
       return next;
     });
     if (token) {
       fetch(`/api/auth/screener-presets/${encodeURIComponent(presetId)}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }, [token]);
 
@@ -3083,12 +3083,12 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       if (riskFilter !== 'all') params.set('risk', riskFilter);
       const url = `${window.location.origin}/?${params.toString()}`;
       if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(url).catch(() => {});
+        navigator.clipboard.writeText(url).catch(() => { });
       }
       window.history.replaceState({}, '', `?${params.toString()}`);
       setScreenerToast('Shareable screener URL copied.');
       setTimeout(() => setScreenerToast(''), 2500);
-    } catch {}
+    } catch { }
   }, [selectedRegion, selectedTier, selectedSector, activePreset, searchQuery, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleExportScreenerCsv = useCallback(() => {
@@ -3114,7 +3114,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       URL.revokeObjectURL(url);
       setScreenerToast(`Exported ${list.length} screened assets (CSV).`);
       setTimeout(() => setScreenerToast(''), 2500);
-    } catch {}
+    } catch { }
   }, [filteredRawCompanies]);
 
   // Paginated companies slice calculation on raw filtered data
@@ -3990,94 +3990,94 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             ))}
           </div>
         )}
-      {/* Live Screener Universe Telemetry & Bulk Institutional Actions */}
-      {!loading && (
-        <div className="screener-telemetry-strip">
-          <div className="screener-telemetry-metrics">
-            <div className="screener-tel-item">
-              <span className="screener-tel-label">Matches</span>
-              <strong className="font-mono screener-tel-val">
-                {filteredTelemetry.totalMatches} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {rawCompanies.length}</span>
-              </strong>
-            </div>
-            <div className="screener-tel-item screener-tel-breadth">
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', gap: '0.5rem' }}>
-                <span style={{ color: 'var(--bull-green)', fontWeight: 700 }}>{filteredTelemetry.advancing} ▲</span>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{filteredTelemetry.bullPct}% Bull</span>
-                <span style={{ color: 'var(--bear-red)', fontWeight: 700 }}>{filteredTelemetry.declining} ▼</span>
+        {/* Live Screener Universe Telemetry & Bulk Institutional Actions */}
+        {!loading && (
+          <div className="screener-telemetry-strip">
+            <div className="screener-telemetry-metrics">
+              <div className="screener-tel-item">
+                <span className="screener-tel-label">Matches</span>
+                <strong className="font-mono screener-tel-val">
+                  {filteredTelemetry.totalMatches} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {rawCompanies.length}</span>
+                </strong>
               </div>
-              <div className="screener-breadth-track">
-                <div style={{ width: `${filteredTelemetry.bullPct}%`, background: 'var(--bull-green)', height: '100%' }} />
+              <div className="screener-tel-item screener-tel-breadth">
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', gap: '0.5rem' }}>
+                  <span style={{ color: 'var(--bull-green)', fontWeight: 700 }}>{filteredTelemetry.advancing} ▲</span>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{filteredTelemetry.bullPct}% Bull</span>
+                  <span style={{ color: 'var(--bear-red)', fontWeight: 700 }}>{filteredTelemetry.declining} ▼</span>
+                </div>
+                <div className="screener-breadth-track">
+                  <div style={{ width: `${filteredTelemetry.bullPct}%`, background: 'var(--bull-green)', height: '100%' }} />
+                </div>
               </div>
+              <div className="screener-tel-item">
+                <span className="screener-tel-label">Median P/E</span>
+                <strong className="font-mono screener-tel-val">
+                  {filteredTelemetry.medianPe ? `${filteredTelemetry.medianPe}x` : 'N/A'}
+                </strong>
+              </div>
+              <div className="screener-tel-item">
+                <span className="screener-tel-label">Avg Div</span>
+                <strong className="font-mono screener-tel-val" style={{ color: 'var(--bull-green)' }}>
+                  {filteredTelemetry.avgDiv.toFixed(2)}%
+                </strong>
+              </div>
+              <div className="screener-tel-item">
+                <span className="screener-tel-label">Avg AI 30D</span>
+                <strong className="font-mono screener-tel-val" style={{ color: 'var(--accent-cyan)' }}>
+                  +{filteredTelemetry.avgUpside.toFixed(1)}%
+                </strong>
+              </div>
+              {filteredTelemetry.topAlpha && (
+                <button
+                  type="button"
+                  className="screener-top-alpha-pill"
+                  onClick={() => handleSelectSymbol(filteredTelemetry.topAlpha.symbol)}
+                  title="Open top quant-scored match in Workstation"
+                >
+                  <Sparkles size={12} style={{ color: 'var(--bull-green)' }} />
+                  <span>Top Alpha:</span>
+                  <strong className="font-mono">{filteredTelemetry.topAlpha.symbol}</strong>
+                  <span className="font-mono" style={{ color: 'var(--bull-green)' }}>Q{filteredTelemetry.topAlpha.auraScore}</span>
+                </button>
+              )}
             </div>
-            <div className="screener-tel-item">
-              <span className="screener-tel-label">Median P/E</span>
-              <strong className="font-mono screener-tel-val">
-                {filteredTelemetry.medianPe ? `${filteredTelemetry.medianPe}x` : 'N/A'}
-              </strong>
-            </div>
-            <div className="screener-tel-item">
-              <span className="screener-tel-label">Avg Div</span>
-              <strong className="font-mono screener-tel-val" style={{ color: 'var(--bull-green)' }}>
-                {filteredTelemetry.avgDiv.toFixed(2)}%
-              </strong>
-            </div>
-            <div className="screener-tel-item">
-              <span className="screener-tel-label">Avg AI 30D</span>
-              <strong className="font-mono screener-tel-val" style={{ color: 'var(--accent-cyan)' }}>
-                +{filteredTelemetry.avgUpside.toFixed(1)}%
-              </strong>
-            </div>
-            {filteredTelemetry.topAlpha && (
-              <button
-                type="button"
-                className="screener-top-alpha-pill"
-                onClick={() => handleSelectSymbol(filteredTelemetry.topAlpha.symbol)}
-                title="Open top quant-scored match in Workstation"
-              >
-                <Sparkles size={12} style={{ color: 'var(--bull-green)' }} />
-                <span>Top Alpha:</span>
-                <strong className="font-mono">{filteredTelemetry.topAlpha.symbol}</strong>
-                <span className="font-mono" style={{ color: 'var(--bull-green)' }}>Q{filteredTelemetry.topAlpha.auraScore}</span>
-              </button>
-            )}
-          </div>
 
-          {filteredRawCompanies.length >= 2 && (
-            <div className="screener-telemetry-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                onClick={() => {
-                  const top3 = filteredRawCompanies.slice(0, 3).map((item) => item.symbol);
-                  setSelectedCompareSymbols(top3);
-                  setIsCompareModalOpen(true);
-                }}
-                title="Compare top 3 filtered results side-by-side"
-              >
-                <Scale size={12} /> Compare Top 3
-              </button>
-              {onAddToWatchlist && (
+            {filteredRawCompanies.length >= 2 && (
+              <div className="screener-telemetry-actions">
                 <button
                   type="button"
                   className="btn btn-secondary"
                   style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
                   onClick={() => {
-                    const candidates = filteredRawCompanies.filter((item) => !watchlistSet.has(item.symbol)).slice(0, 5);
-                    candidates.forEach((item) => onAddToWatchlist(item.symbol));
-                    setScreenerToast(candidates.length > 0 ? `Requested watchlist sync for ${candidates.length} matches.` : 'Top matches already in watchlist.');
-                    setTimeout(() => setScreenerToast(''), 2400);
+                    const top3 = filteredRawCompanies.slice(0, 3).map((item) => item.symbol);
+                    setSelectedCompareSymbols(top3);
+                    setIsCompareModalOpen(true);
                   }}
-                  title="Bookmark top 5 filtered matches"
+                  title="Compare top 3 filtered results side-by-side"
                 >
-                  <Bookmark size={12} /> Watchlist Top 5
+                  <Scale size={12} /> Compare Top 3
                 </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+                {onAddToWatchlist && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                    onClick={() => {
+                      const candidates = filteredRawCompanies.filter((item) => !watchlistSet.has(item.symbol)).slice(0, 5);
+                      candidates.forEach((item) => onAddToWatchlist(item.symbol));
+                      setScreenerToast(candidates.length > 0 ? `Requested watchlist sync for ${candidates.length} matches.` : 'Top matches already in watchlist.');
+                      setTimeout(() => setScreenerToast(''), 2400);
+                    }}
+                    title="Bookmark top 5 filtered matches"
+                  >
+                    <Bookmark size={12} /> Watchlist Top 5
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Top Pagination Bar */}
