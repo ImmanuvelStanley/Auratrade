@@ -1048,14 +1048,18 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
     };
   });
   const [showInvoiceClientModal, setShowInvoiceClientModal] = useState(false);
-  // Honor workstationPrefs.preferredBullionHub and workstationPrefs.autoFillInvoiceProfile
+  const lastPreferredHubRef = useRef(null);
+  // Honor workstationPrefs.preferredBullionHub on initial load or when preference changes (never override manual Reset)
   useEffect(() => {
-    const hubStr = String(workstationPrefs.preferredBullionHub || '').toLowerCase();
-    if (!selectedCityForCalc && hubStr && Array.isArray(data?.cityWiseRates)) {
-      const matched = data.cityWiseRates.find((c) => hubStr.includes(String(c.city || '').toLowerCase()));
-      if (matched) setSelectedCityForCalc(matched.city);
+    const hubStr = String(workstationPrefs.preferredBullionHub || '').trim().toLowerCase();
+    if (!hubStr || !Array.isArray(data?.cityWiseRates) || data.cityWiseRates.length === 0) return;
+    if (lastPreferredHubRef.current === hubStr) return;
+    const matched = data.cityWiseRates.find((c) => hubStr.includes(String(c.city || '').toLowerCase()));
+    if (matched) {
+      lastPreferredHubRef.current = hubStr;
+      setSelectedCityForCalc(matched.city);
     }
-  }, [workstationPrefs.preferredBullionHub, data?.cityWiseRates, selectedCityForCalc]);
+  }, [workstationPrefs.preferredBullionHub, data?.cityWiseRates]);
 
   useEffect(() => {
     if (workstationPrefs.autoFillInvoiceProfile !== false && user && !invoiceClientDetails.address) {
@@ -4103,16 +4107,20 @@ export const GoldSilverMarketDesk = React.memo(function GoldSilverMarketDesk({
                   {selectedCityForCalc && (
                     <button
                       type="button"
-                      onClick={() => setSelectedCityForCalc(null)}
+                      onClick={() => {
+                        setSelectedCityForCalc(null);
+                        setProfileToast('Reset jewellery rate to National MCX Benchmark');
+                      }}
                       title="Reset to National Benchmark"
                       style={{
                         background: 'rgba(255, 255, 255, 0.05)',
                         border: '1px solid var(--border-subtle)',
-                        borderRadius: '3px',
-                        color: 'var(--text-muted)',
+                        borderRadius: '4px',
+                        color: 'var(--text-secondary)',
                         cursor: 'pointer',
-                        padding: '0.2rem 0.4rem',
-                        fontSize: '0.7rem'
+                        padding: '0.26rem 0.55rem',
+                        fontSize: '0.72rem',
+                        fontWeight: 600
                       }}
                     >
                       ✕ Reset
