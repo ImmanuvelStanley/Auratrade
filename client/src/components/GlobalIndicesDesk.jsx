@@ -692,8 +692,22 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
         <div className="world-clocks-grid">
           {WORLD_EXCHANGES.map((ex) => {
             const sess = getSessionStatus(ex.timeZone, ex.openHour, ex.closeHour);
-            const isOpen = sess.status === 'OPEN';
-            const isPre = sess.status === 'PRE-MARKET';
+            const benchSymMatch = ex.benchmark.match(/\(([^)]+)\)/);
+            const benchSym = benchSymMatch ? benchSymMatch[1] : null;
+            const liveBench = benchSym ? (indices || []).find((i) => i.symbol === benchSym) : null;
+            const liveState = String(liveBench?.marketState || '').toUpperCase();
+            const resolvedState = liveState === 'REGULAR'
+              ? 'OPEN'
+              : liveState === 'PRE'
+                ? 'PRE-MARKET'
+                : liveState === 'POST'
+                  ? 'AFTER-HOURS'
+                  : liveState === 'CLOSED'
+                    ? 'CLOSED'
+                    : sess.status;
+            const isOpen = resolvedState === 'OPEN';
+            const isPre = resolvedState === 'PRE-MARKET';
+            const isPost = resolvedState === 'AFTER-HOURS';
 
             return (
               <div
@@ -725,11 +739,11 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
                       padding: '0.12rem 0.5rem',
                       borderRadius: '4px',
                       letterSpacing: '0.2px',
-                      background: isOpen ? 'rgba(16, 185, 129, 0.15)' : isPre ? 'rgba(6, 182, 212, 0.15)' : 'rgba(245, 158, 11, 0.12)',
-                      color: isOpen ? 'var(--bull-green)' : isPre ? 'var(--accent-cyan)' : 'var(--warning-amber)'
+                      background: isOpen ? 'rgba(16, 185, 129, 0.15)' : isPre ? 'rgba(6, 182, 212, 0.15)' : isPost ? 'rgba(99, 102, 241, 0.15)' : 'rgba(245, 158, 11, 0.12)',
+                      color: isOpen ? 'var(--bull-green)' : isPre ? 'var(--accent-cyan)' : isPost ? '#818cf8' : 'var(--warning-amber)'
                     }}
                   >
-                    {isOpen ? '● OPEN' : isPre ? '▲ PRE-MKT' : '○ CLOSED'}
+                    {isOpen ? '● OPEN' : isPre ? '▲ PRE-MKT' : isPost ? '◐ AFTER-HRS' : '○ CLOSED'}
                   </span>
                 </div>
 
@@ -1179,10 +1193,23 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
                       })()}
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        <span className="status-dot online" style={{ width: '6px', height: '6px' }} />
-                        <span className="font-mono">{idx.time || 'Live'}</span>
-                      </div>
+                      {(() => {
+                        const ms = String(idx.marketState || (idx.status === 'open' ? 'REGULAR' : 'CLOSED')).toUpperCase();
+                        const isReg = ms === 'REGULAR';
+                        const isPreMkt = ms === 'PRE';
+                        const isPostMkt = ms === 'POST';
+                        const dotColor = isReg ? 'var(--bull-green)' : isPreMkt ? 'var(--accent-cyan)' : isPostMkt ? '#818cf8' : 'var(--warning-amber)';
+                        const label = isReg ? 'OPEN' : isPreMkt ? 'PRE' : isPostMkt ? 'POST' : 'CLOSED';
+                        return (
+                          <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '0.12rem' }} title={`Exchange state: ${ms}`}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.67rem', fontWeight: 800, color: dotColor }}>
+                              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: dotColor, display: 'inline-block' }} />
+                              <span>{label}</span>
+                            </div>
+                            <span className="font-mono" style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>{idx.time || '--'}</span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <button

@@ -388,64 +388,13 @@ router.post('/fetch-global', async (req, res) => {
   }
 });
 
-// Licensed Company News & Earnings Calendar (Finnhub when FINNHUB_API_KEY is configured; honest empty state otherwise)
+// Company Intelligence: Live Company News (Finnhub + Yahoo), Earnings & Dividend Calendar, Analyst Consensus, & SEC EDGAR 10-K Financials
 router.get('/company-intel/:symbol', async (req, res) => {
   try {
     const symbol = String(req.params.symbol || 'AAPL').toUpperCase().trim();
-    const marketFeedManager = require('../services/marketFeedManager');
-    const fhKey = (marketFeedManager.configState?.finnhubApiKey || '').trim();
-    if (!fhKey) {
-      return res.json({
-        success: true,
-        symbol,
-        configured: false,
-        source: null,
-        news: [],
-        earnings: [],
-        message: 'Configure FINNHUB_API_KEY to enable licensed company news and earnings calendar.'
-      });
-    }
-
-    const cacheKey = `company-intel:${symbol}`;
-    const cached = await cacheService.get(cacheKey);
-    if (cached) {
-      return res.json({ success: true, symbol, configured: true, cached: true, ...JSON.parse(cached) });
-    }
-
-    const axios = require('axios');
-    const http = axios.create({ timeout: 4000 });
-    const today = new Date().toISOString().slice(0, 10);
-    const from30d = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-    const to90d = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
-
-    const [newsRes, earnRes] = await Promise.allSettled([
-      http.get(`https://finnhub.io/api/v1/company-news?symbol=${encodeURIComponent(symbol)}&from=${from30d}&to=${today}&token=${encodeURIComponent(fhKey)}`),
-      http.get(`https://finnhub.io/api/v1/calendar/earnings?symbol=${encodeURIComponent(symbol)}&from=${today}&to=${to90d}&token=${encodeURIComponent(fhKey)}`)
-    ]);
-
-    const news = newsRes.status === 'fulfilled' && Array.isArray(newsRes.value.data)
-      ? newsRes.value.data.slice(0, 10).map((n) => ({
-          headline: n.headline,
-          source: n.source,
-          url: n.url,
-          publishedAt: n.datetime ? new Date(n.datetime * 1000).toISOString() : null,
-          summary: n.summary || ''
-        }))
-      : [];
-
-    const earnings = earnRes.status === 'fulfilled' && Array.isArray(earnRes.value.data?.earningsCalendar)
-      ? earnRes.value.data.earningsCalendar.slice(0, 4).map((e) => ({
-          date: e.date,
-          quarter: e.quarter,
-          year: e.year,
-          epsEstimate: e.epsEstimate ?? null,
-          revenueEstimate: e.revenueEstimate ?? null
-        }))
-      : [];
-
-    const payload = { source: 'Finnhub', asOf: new Date().toISOString(), news, earnings };
-    await cacheService.set(cacheKey, JSON.stringify(payload), 'EX', 1800);
-    res.json({ success: true, symbol, configured: true, cached: false, ...payload });
+    const companyIntelService = require('../services/companyIntelService');
+    const intel = await companyIntelService.getCompanyIntel(symbol);
+    res.json({ success: true, ...intel });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -48,6 +48,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
   const socketQuote = useSocketQuote(symbol);
   const [fetchedQuote, setFetchedQuote] = useState(null);
   const [tickerNews, setTickerNews] = useState([]);
+  const [companyIntel, setCompanyIntel] = useState(null);
   const [activeSubTab, setActiveSubTab] = useState('all'); // 'all' | 'trajectory' | 'valuation' | 'calculator' | 'history' | 'news' | 'shareholding'
   const [investAmount, setInvestAmount] = useState(1000);
   const [selectedHorizon, setSelectedHorizon] = useState('ipo'); // 'ipo' | 'y10' | 'y5' | 'y1'
@@ -58,6 +59,7 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
   useEffect(() => {
     setFetchedQuote(null);
     setTickerNews([]);
+    setCompanyIntel(null);
     setHoveredCursor(null);
     setActiveSubTab('all');
     if (scrollContainerRef.current) {
@@ -74,14 +76,34 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
         })
         .catch(() => {});
 
-      fetch(`/api/alerts/market-feed?focus=${encodeURIComponent(symbol)}`)
+      fetch(`/api/stocks/company-intel/${encodeURIComponent(symbol)}`)
         .then((r) => r.json())
         .then((json) => {
-          if (isMounted && json?.success && Array.isArray(json.notifications)) {
-            setTickerNews(json.notifications.slice(0, 6));
+          if (!isMounted || !json?.success) return;
+          setCompanyIntel(json);
+          if (Array.isArray(json.news) && json.news.length > 0) {
+            setTickerNews(json.news.slice(0, 8));
+          } else {
+            fetch(`/api/alerts/market-feed?focus=${encodeURIComponent(symbol)}`)
+              .then((r) => r.json())
+              .then((feed) => {
+                if (isMounted && feed?.success && Array.isArray(feed.notifications)) {
+                  setTickerNews(feed.notifications.slice(0, 6));
+                }
+              })
+              .catch(() => {});
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          fetch(`/api/alerts/market-feed?focus=${encodeURIComponent(symbol)}`)
+            .then((r) => r.json())
+            .then((feed) => {
+              if (isMounted && feed?.success && Array.isArray(feed.notifications)) {
+                setTickerNews(feed.notifications.slice(0, 6));
+              }
+            })
+            .catch(() => {});
+        });
     }
     return () => {
       isMounted = false;
@@ -1742,6 +1764,77 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
               </div>
             );
           }
+          const secAnnual = companyIntel?.secFinancials?.annual;
+          const hasSecAudited = Array.isArray(secAnnual) && secAnnual.length > 0;
+          const fmtSecUsd = (v) => {
+            if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+            const n = Number(v);
+            const sign = n < 0 ? '-' : '';
+            const abs = Math.abs(n);
+            if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
+            if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+            if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+            return `${sign}$${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+          };
+
+          if (hasSecAudited) {
+            return (
+              <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <BarChart3 size={16} style={{ color: 'var(--bull-green)' }} />
+                    <span>Audited Annual Financial Statements ({identity.symbol})</span>
+                    <span
+                      style={{
+                        fontSize: '0.66rem',
+                        fontWeight: 800,
+                        padding: '0.14rem 0.5rem',
+                        borderRadius: '999px',
+                        background: 'var(--bull-green-bg)',
+                        color: 'var(--bull-green)',
+                        border: '1px solid rgba(16, 185, 129, 0.3)'
+                      }}
+                    >
+                      SEC EDGAR 10-K Audited
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                    Official XBRL Form 10-K filings for {companyIntel.secFinancials.entityName} (CIK {companyIntel.secFinancials.cik})
+                  </div>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="custom-table" style={{ width: '100%', fontSize: '0.78rem' }}>
+                    <thead>
+                      <tr>
+                        <th>Audited Line Item (USD)</th>
+                        {secAnnual.map((r) => <th key={r.yr} style={{ textAlign: 'right' }}>{r.yr}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        { label: 'Total Revenue', key: 'revenue', fmt: fmtSecUsd },
+                        { label: 'Operating Income', key: 'operatingIncome', fmt: fmtSecUsd },
+                        { label: 'Net Income', key: 'netIncome', fmt: fmtSecUsd },
+                        { label: 'Total Assets', key: 'assets', fmt: fmtSecUsd },
+                        { label: 'Long-Term Debt', key: 'longTermDebt', fmt: fmtSecUsd },
+                        { label: 'Diluted EPS', key: 'epsDiluted', fmt: (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? `$${Number(v).toFixed(2)}` : '—') }
+                      ].map((row) => (
+                        <tr key={row.key}>
+                          <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{row.label}</td>
+                          {secAnnual.map((fy) => (
+                            <td key={`${row.key}-${fy.yr}`} className="font-mono" style={{ textAlign: 'right', color: row.key === 'netIncome' ? 'var(--bull-green)' : 'var(--text-secondary)', fontWeight: row.key === 'netIncome' || row.key === 'epsDiluted' ? 700 : 500 }}>
+                              {row.fmt(fy[row.key])}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          }
+
           const mcap = Number(identity.marketCap || mergedLiveQuote?.marketCap) || 0;
           if (mcap <= 0) {
             return (
@@ -1901,6 +1994,138 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
           );
         })()}
 
+        {/* SECTION: WALL STREET CONSENSUS, EARNINGS & DIVIDEND CALENDAR */}
+        {(activeSubTab === 'all' || activeSubTab === 'valuation' || activeSubTab === 'news') &&
+          (companyIntel?.consensus || companyIntel?.priceTarget || (companyIntel?.earnings?.length > 0) || (companyIntel?.dividends?.length > 0)) && (
+          <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Calendar size={16} style={{ color: 'var(--accent-cyan)' }} />
+                <span>Analyst Consensus, Earnings &amp; Dividend Calendar ({identity.symbol})</span>
+              </div>
+              <span
+                style={{
+                  fontSize: '0.66rem',
+                  fontWeight: 800,
+                  padding: '0.14rem 0.5rem',
+                  borderRadius: '999px',
+                  background: 'rgba(6, 182, 212, 0.14)',
+                  color: 'var(--accent-cyan)',
+                  border: '1px solid rgba(6, 182, 212, 0.3)'
+                }}
+              >
+                {companyIntel?.source || 'Verified Feed'}
+              </span>
+            </div>
+
+            {(companyIntel?.consensus || companyIntel?.priceTarget) && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem' }}>
+                {companyIntel?.consensus && (
+                  <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        Wall Street Consensus ({companyIntel.consensus.totalAnalysts} Analysts)
+                      </span>
+                      <strong className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--bull-green)' }}>{companyIntel.consensus.rating}</strong>
+                    </div>
+                    <div style={{ height: '9px', borderRadius: '999px', overflow: 'hidden', display: 'flex', background: 'var(--bg-input)' }}>
+                      {[
+                        { k: 'SB', n: companyIntel.consensus.strongBuy, c: '#10b981' },
+                        { k: 'B', n: companyIntel.consensus.buy, c: '#34d399' },
+                        { k: 'H', n: companyIntel.consensus.hold, c: '#f59e0b' },
+                        { k: 'S', n: companyIntel.consensus.sell, c: '#fb7185' },
+                        { k: 'SS', n: companyIntel.consensus.strongSell, c: '#ef4444' }
+                      ].map((seg) => (
+                        <div
+                          key={seg.k}
+                          style={{ width: `${(seg.n / Math.max(1, companyIntel.consensus.totalAnalysts)) * 100}%`, background: seg.c }}
+                          title={`${seg.k}: ${seg.n}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="font-mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: 'var(--text-secondary)', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <span>SB: {companyIntel.consensus.strongBuy}</span>
+                      <span>Buy: {companyIntel.consensus.buy}</span>
+                      <span>Hold: {companyIntel.consensus.hold}</span>
+                      <span>Sell: {companyIntel.consensus.sell + companyIntel.consensus.strongSell}</span>
+                    </div>
+                  </div>
+                )}
+
+                {companyIntel?.priceTarget && (
+                  <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>12M Analyst Price Target</span>
+                      {companyIntel.priceTarget.targetMean && priceRecord.currentPrice > 0 && (
+                        <span className="font-mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: companyIntel.priceTarget.targetMean >= priceRecord.currentPrice ? 'var(--bull-green)' : 'var(--bear-red)' }}>
+                          {companyIntel.priceTarget.targetMean >= priceRecord.currentPrice ? '+' : ''}
+                          {(((companyIntel.priceTarget.targetMean - priceRecord.currentPrice) / priceRecord.currentPrice) * 100).toFixed(1)}% implied
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem', textAlign: 'center' }}>
+                      <div>
+                        <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Low</div>
+                        <div className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 700 }}>{curr}{Number(companyIntel.priceTarget.targetLow || 0).toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.65rem', color: 'var(--accent-cyan)' }}>Mean Target</div>
+                        <div className="font-mono" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>{curr}{Number(companyIntel.priceTarget.targetMean || 0).toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>High</div>
+                        <div className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--bull-green)' }}>{curr}{Number(companyIntel.priceTarget.targetHigh || 0).toFixed(2)}</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '0.75rem' }}>
+              {Array.isArray(companyIntel?.earnings) && companyIntel.earnings.length > 0 && (
+                <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.45rem' }}>
+                    Earnings Calendar &amp; EPS Estimates
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    {companyIntel.earnings.slice(0, 4).map((e, i) => (
+                      <div key={`${e.date}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.73rem', paddingBottom: '0.28rem', borderBottom: '1px solid var(--border-subtle)' }}>
+                        <span className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {e.date} {e.quarter ? `• Q${e.quarter} ${e.year || ''}` : ''}
+                        </span>
+                        <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>
+                          {e.epsActual !== null && e.epsActual !== undefined
+                            ? `Act $${Number(e.epsActual).toFixed(2)}`
+                            : (e.epsEstimate !== null && e.epsEstimate !== undefined ? `Est $${Number(e.epsEstimate).toFixed(2)}` : 'TBA')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(companyIntel?.dividends) && companyIntel.dividends.length > 0 && (
+                <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.45rem' }}>
+                    Dividend Payout History (Ex-Dates)
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    {companyIntel.dividends.slice(0, 4).map((d, i) => (
+                      <div key={`${d.exDate}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.73rem', paddingBottom: '0.28rem', borderBottom: '1px solid var(--border-subtle)' }}>
+                        <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>{d.exDate}</span>
+                        <strong className="font-mono" style={{ color: 'var(--bull-green)' }}>
+                          {getCurrencySymbol(d.currency || identity.currency, identity.symbol)}{Number(d.amount || 0).toFixed(3)} / sh
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* SECTION: TICKER NEWS & CATALYSTS FEED */}
         {(activeSubTab === 'all' || activeSubTab === 'news') && (() => {
           const fallbackItems = [
@@ -1920,57 +2145,79 @@ export const StockDeepRecordSection = React.memo(function StockDeepRecordSection
             }
           ];
           const items = tickerNews.length > 0 ? tickerNews : fallbackItems;
+          const isRealCompanyNews = Array.isArray(companyIntel?.news) && companyIntel.news.length > 0;
           return (
             <div className="record-panel-card" style={{ padding: '1.15rem 1.35rem', borderRadius: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                   <Newspaper size={16} style={{ color: 'var(--accent-indigo)' }} />
                   <span>Latest News &amp; Catalyst Headlines ({identity.symbol})</span>
                 </div>
-                <span className="modelled-data-tag">{tickerNews.length > 0 ? 'Live Feed' : 'Desk Brief'}</span>
+                <span
+                  className="modelled-data-tag"
+                  style={isRealCompanyNews ? { background: 'var(--bull-green-bg)', color: 'var(--bull-green)', borderColor: 'rgba(16, 185, 129, 0.3)' } : undefined}
+                >
+                  {isRealCompanyNews ? (companyIntel?.source || 'Live News') : (tickerNews.length > 0 ? 'Live Feed' : 'Desk Brief')}
+                </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {items.map((item, idx) => (
-                  <div
-                    key={item.id || idx}
-                    style={{
-                      padding: '0.68rem 0.85rem',
-                      borderRadius: '8px',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.75rem',
-                      flexWrap: 'wrap'
-                    }}
-                  >
-                    <div style={{ minWidth: 0, flex: '1 1 260px' }}>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.35 }}>
-                        {item.title || item.message || `${identity.symbol} Session Update`}
+                {items.map((item, idx) => {
+                  const ts = item.publishedAt || item.timestamp;
+                  const headlineText = item.headline || item.title || item.message || `${identity.symbol} Session Update`;
+                  return (
+                    <div
+                      key={item.id || idx}
+                      style={{
+                        padding: '0.68rem 0.85rem',
+                        borderRadius: '8px',
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.75rem',
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+                        {item.url ? (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.35, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                          >
+                            <span>{headlineText}</span>
+                            <ArrowUpRight size={12} style={{ color: 'var(--accent-cyan)', flexShrink: 0 }} />
+                          </a>
+                        ) : (
+                          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.35 }}>
+                            {headlineText}
+                          </div>
+                        )}
+                        <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)', marginTop: '0.18rem' }}>
+                          {item.source || item.category || 'Market Intelligence'} • {ts ? new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Today'}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)', marginTop: '0.18rem' }}>
-                        {item.source || item.category || 'Market Intelligence'} • {item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
-                      </div>
+                      {item.impact && (
+                        <span
+                          className="font-mono"
+                          style={{
+                            fontSize: '0.65rem',
+                            fontWeight: 800,
+                            padding: '0.18rem 0.5rem',
+                            borderRadius: '999px',
+                            background: item.impact === 'BULLISH' ? 'var(--bull-green-bg)' : item.impact === 'BEARISH' ? 'var(--bear-red-bg)' : 'var(--bg-subtle)',
+                            color: item.impact === 'BULLISH' ? 'var(--bull-green)' : item.impact === 'BEARISH' ? 'var(--bear-red)' : 'var(--text-secondary)',
+                            border: '1px solid var(--border-subtle)'
+                          }}
+                        >
+                          {item.impact}
+                        </span>
+                      )}
                     </div>
-                    {item.impact && (
-                      <span
-                        className="font-mono"
-                        style={{
-                          fontSize: '0.65rem',
-                          fontWeight: 800,
-                          padding: '0.18rem 0.5rem',
-                          borderRadius: '999px',
-                          background: item.impact === 'BULLISH' ? 'var(--bull-green-bg)' : 'var(--bg-subtle)',
-                          color: item.impact === 'BULLISH' ? 'var(--bull-green)' : 'var(--text-secondary)',
-                          border: '1px solid var(--border-subtle)'
-                        }}
-                      >
-                        {item.impact}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           );

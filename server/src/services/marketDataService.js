@@ -8886,13 +8886,13 @@ class MarketDataService {
         '^NSEI': '^NSEI', '^BSESN': '^BSESN', '^NSEBANK': '^NSEBANK', '^KS11': '^KS11', '^AXJO': '^AXJO', '^TWII': '^TWII',
         'GOLDBEES.NS': 'GOLDBEES.NS', 'SILVERBEES.NS': 'SILVERBEES.NS'
       };
-      Promise.resolve().then(async () => {
+      const refreshPromise = (async () => {
         try {
           try {
             const bData = await bullionService.getLatestData();
             if (bData) {
-              if (bData.goldPriceUsd) cache.map.set('GOLD', { price: bData.goldPriceUsd, prevClose: bData.goldPriceUsd - (bData.goldChangeUsd || 16.5) });
-              if (bData.silverPriceUsd) cache.map.set('SILVER', { price: bData.silverPriceUsd, prevClose: bData.silverPriceUsd - (bData.silverChangeUsd || 0.26) });
+              if (bData.goldPriceUsd) cache.map.set('GOLD', { price: bData.goldPriceUsd, prevClose: bData.goldPriceUsd - (bData.goldChangeUsd || 16.5), marketState: 'REGULAR' });
+              if (bData.silverPriceUsd) cache.map.set('SILVER', { price: bData.silverPriceUsd, prevClose: bData.silverPriceUsd - (bData.silverChangeUsd || 0.26), marketState: 'REGULAR' });
               if (bData.mcxGoldPrice) cache.map.set('GOLD.MCX', { price: bData.mcxGoldPrice, prevClose: bData.mcxGoldPrice - (bData.mcxGoldChange || 560) });
               if (bData.mcxSilverPrice) cache.map.set('SILVER.MCX', { price: bData.mcxSilverPrice, prevClose: bData.mcxSilverPrice - (bData.mcxSilverChange || 980) });
             }
@@ -8913,7 +8913,9 @@ class MarketDataService {
                     high: meta.regularMarketDayHigh || price,
                     low: meta.regularMarketDayLow || price,
                     high52: meta.fiftyTwoWeekHigh || null,
-                    low52: meta.fiftyTwoWeekLow || null
+                    low52: meta.fiftyTwoWeekLow || null,
+                    marketState: meta.marketState || null,
+                    regularMarketTime: meta.regularMarketTime || null
                   });
                 }
               } catch (_) {}
@@ -8923,8 +8925,25 @@ class MarketDataService {
         } finally {
           cache.refreshing = false;
         }
-      });
+      })();
+      // On cold start, await up to 900ms so serverless requests get live Yahoo prices + real meta.marketState
+      if (cache.lastRefreshAt === 0) {
+        await Promise.race([refreshPromise, new Promise((resolve) => setTimeout(resolve, 900))]);
+      }
     }
+
+    const normalizeMarketState = (rawState, region) => {
+      const s = String(rawState || '').toUpperCase();
+      if (s === 'REGULAR') return { marketState: 'REGULAR', status: 'open' };
+      if (s === 'PRE' || s === 'PREPRE') return { marketState: 'PRE', status: 'pre' };
+      if (s === 'POST' || s === 'POSTPOST') return { marketState: 'POST', status: 'post' };
+      if (s === 'CLOSED') return { marketState: 'CLOSED', status: 'closed' };
+      const dow = new Date().getUTCDay();
+      const isWeekend = dow === 0 || dow === 6;
+      if (isWeekend) return { marketState: 'CLOSED', status: 'closed' };
+      if (region === 'commodities') return { marketState: 'REGULAR', status: 'open' };
+      return { marketState: 'CLOSED', status: 'closed' };
+    };
 
     const formattedList = rawIndices.map(idx => {
       const liveEntry = cache.map.get(idx.symbol) || marketState.get(idx.symbol);
@@ -8938,6 +8957,10 @@ class MarketDataService {
       const dayLow = parseFloat(Math.min(Number(liveEntry?.low || (isLive ? currentVal : idx.low)), currentVal).toFixed(2));
       const high52 = parseFloat(Math.max(Number(liveEntry?.high52 || idx.high52 || dayHigh), currentVal, dayHigh).toFixed(2));
       const low52 = parseFloat(Math.min(Number(liveEntry?.low52 || idx.low52 || dayLow), currentVal, dayLow).toFixed(2));
+      const stateMeta = normalizeMarketState(liveEntry?.marketState, idx.region);
+      const displayTime = liveEntry?.regularMarketTime
+        ? new Date(liveEntry.regularMarketTime * 1000).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : nowTimeStr;
 
       return {
         ...idx,
@@ -8948,8 +8971,10 @@ class MarketDataService {
         low: dayLow,
         high52,
         low52,
-        time: nowTimeStr,
-        status: 'open',
+        time: displayTime,
+        marketState: stateMeta.marketState,
+        status: stateMeta.status,
+        isLive,
         trend: currentChg >= 0 ? 'bull' : 'bear'
       };
     });
@@ -9671,51 +9696,179 @@ class MarketDataService {
       { pair: 'JPY/INR', ltp: 64.15, change: -0.10, changePercent: -0.15, dayHigh: 64.40, dayLow: 64.02 }
     ];
 
-    // Add subtle realistic micro-tick fluctuations matching active live order matching
-    const applyJitter = (item, priceKey = 'price', chgKey = 'change', pctKey = 'changePercent') => {
-      const jitterPct = (Math.random() - 0.495) * 0.035; // ~ +/- 0.017%
-      const oldPrice = item[priceKey];
-      if (typeof oldPrice !== 'number') return item;
-      let delta = +(oldPrice * (jitterPct / 100)).toFixed(2);
-      if (delta === 0) {
-        delta = Math.random() > 0.5 ? 0.05 : -0.05;
+    // Hydrate NSE India hero indices, flagship equities, and INR FX crosses from live Yahoo Finance (20s cache)
+    if (!this.nseLiveCache) {
+      this.nseLiveCache = { map: new Map(), lastRefreshAt: 0, refreshing: false };
+    }
+    const nseCache = this.nseLiveCache;
+    if (!nseCache.refreshing && Date.now() - nseCache.lastRefreshAt > 20000) {
+      nseCache.refreshing = true;
+      const nseTickerMap = {
+        'NIFTY 50': '^NSEI',
+        'NIFTY BANK': '^NSEBANK',
+        'BSE SENSEX': '^BSESN',
+        'INDIA VIX': '^INDIAVIX',
+        'NIFTY IT': '^CNXIT',
+        'NIFTY NEXT 50': '^NSMIDCP',
+        RELIANCE: 'RELIANCE.NS',
+        HDFCBANK: 'HDFCBANK.NS',
+        ICICIBANK: 'ICICIBANK.NS',
+        INFY: 'INFY.NS',
+        TCS: 'TCS.NS',
+        BHARTIARTL: 'BHARTIARTL.NS',
+        SBIN: 'SBIN.NS',
+        ITC: 'ITC.NS',
+        HINDUNILVR: 'HINDUNILVR.NS',
+        'BAJAJ-AUTO': 'BAJAJ-AUTO.NS',
+        SUNPHARMA: 'SUNPHARMA.NS',
+        TATASTEEL: 'TATASTEEL.NS',
+        WIPRO: 'WIPRO.NS',
+        ASIANPAINT: 'ASIANPAINT.NS',
+        TATAMOTORS: 'TATAMOTORS.NS',
+        LT: 'LT.NS',
+        KOTAKBANK: 'KOTAKBANK.NS',
+        AXISBANK: 'AXISBANK.NS',
+        'USD/INR': 'INR=X',
+        'EUR/INR': 'EURINR=X',
+        'GBP/INR': 'GBPINR=X'
+      };
+      const nseRefreshPromise = (async () => {
+        try {
+          await Promise.all(
+            Object.entries(nseTickerMap).map(async ([key, ySym]) => {
+              try {
+                const res = await this.http.get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?interval=5m&range=1d`, { timeout: 1400 });
+                const result = res.data?.chart?.result?.[0];
+                const meta = result?.meta;
+                const price = Number(meta?.regularMarketPrice);
+                const prevClose = Number(meta?.previousClose || meta?.chartPreviousClose || price);
+                if (Number.isFinite(price) && price > 0) {
+                  const change = parseFloat((price - prevClose).toFixed(2));
+                  const changePercent = prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0;
+                  const closes = (result?.indicators?.quote?.[0]?.close || []).filter((v) => typeof v === 'number' && v > 0);
+                  nseCache.map.set(key, {
+                    price: parseFloat(price.toFixed(2)),
+                    change,
+                    changePercent,
+                    dayHigh: Number(meta?.regularMarketDayHigh) || price,
+                    dayLow: Number(meta?.regularMarketDayLow) || price,
+                    high52: Number(meta?.fiftyTwoWeekHigh) || null,
+                    low52: Number(meta?.fiftyTwoWeekLow) || null,
+                    volume: Number(meta?.regularMarketVolume) || null,
+                    marketState: meta?.marketState || null,
+                    sparkline: closes.length >= 4 ? closes.slice(-12).map((v) => parseFloat(v.toFixed(2))) : null
+                  });
+                }
+              } catch (_) {}
+            })
+          );
+          nseCache.lastRefreshAt = Date.now();
+        } finally {
+          nseCache.refreshing = false;
+        }
+      })();
+      if (nseCache.lastRefreshAt === 0) {
+        await Promise.race([nseRefreshPromise, new Promise((resolve) => setTimeout(resolve, 1100))]);
       }
-      const newPrice = +(oldPrice + delta).toFixed(2);
-      const newChg = chgKey && typeof item[chgKey] === 'number' ? +(item[chgKey] + delta).toFixed(2) : item[chgKey];
-      const newPct = pctKey && typeof item[pctKey] === 'number' ? +(item[pctKey] + jitterPct).toFixed(2) : item[pctKey];
+    }
 
-      // Update sparkline if present so chart tip animates
-      let updatedSparkline = item.sparkline;
-      if (Array.isArray(item.sparkline) && item.sparkline.length > 0) {
-        updatedSparkline = [...item.sparkline];
-        updatedSparkline[updatedSparkline.length - 1] = newPrice;
-      }
+    const fmtVol = (v, fallback) => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n <= 0) return fallback;
+      if (n >= 1e7) return `${(n / 1e6).toFixed(1)}M`;
+      if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+      if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+      return String(n);
+    };
 
+    const hydrateHero = (h) => {
+      const live = nseCache.map.get(h.symbol);
+      const hydratedConstituents = Array.isArray(h.constituents)
+        ? h.constituents.map((c) => {
+            const cLive = nseCache.map.get(c.symbol);
+            return cLive ? { ...c, price: cLive.price, changePercent: cLive.changePercent, isLive: true } : c;
+          })
+        : h.constituents;
+      if (!live) return { ...h, constituents: hydratedConstituents, isLive: false };
       return {
-        ...item,
-        [priceKey]: newPrice,
-        ...(chgKey ? { [chgKey]: newChg } : {}),
-        ...(pctKey ? { [pctKey]: newPct } : {}),
-        ...(updatedSparkline ? { sparkline: updatedSparkline } : {}),
-        lastTickDirection: delta >= 0 ? 'up' : 'down'
+        ...h,
+        price: live.price,
+        change: live.change,
+        changePercent: live.changePercent,
+        dayHigh: parseFloat(Math.max(live.dayHigh, live.price).toFixed(2)),
+        dayLow: parseFloat(Math.min(live.dayLow, live.price).toFixed(2)),
+        high52: live.high52 ? parseFloat(Math.max(live.high52, live.price).toFixed(2)) : h.high52,
+        low52: live.low52 ? parseFloat(Math.min(live.low52, live.price).toFixed(2)) : h.low52,
+        sparkline: live.sparkline || h.sparkline,
+        marketState: live.marketState || null,
+        constituents: hydratedConstituents,
+        isLive: true,
+        lastTickDirection: live.change >= 0 ? 'up' : 'down'
       };
     };
 
-    const liveHeroIndices = heroIndices.map(h => applyJitter(h, 'price', 'change', 'changePercent'));
-    const liveTopGainers = topGainers.map(s => applyJitter(s, 'ltp', 'change', 'changePercent'));
-    const liveTopLosers = topLosers.map(s => applyJitter(s, 'ltp', 'change', 'changePercent'));
-    const liveActiveValue = mostActiveValue.map(s => applyJitter(s, 'ltp', null, 'changePercent'));
-    const liveActiveVolume = mostActiveVolume.map(s => applyJitter(s, 'ltp', null, 'changePercent'));
-    const liveSectoral = sectoralIndices.map(s => applyJitter(s, 'price', null, 'changePercent'));
-    const liveCurrency = currencyDesk.map(c => applyJitter(c, 'ltp', 'change', 'changePercent'));
+    const hydrateStock = (s) => {
+      const live = nseCache.map.get(s.symbol);
+      if (!live) return { ...s, isLive: false };
+      return {
+        ...s,
+        ltp: live.price,
+        change: live.change,
+        changePercent: live.changePercent,
+        volume: fmtVol(live.volume, s.volume),
+        high52: live.high52 ? parseFloat(live.high52.toFixed(2)) : s.high52,
+        low52: live.low52 ? parseFloat(live.low52.toFixed(2)) : s.low52,
+        isLive: true,
+        lastTickDirection: live.change >= 0 ? 'up' : 'down'
+      };
+    };
+
+    const liveHeroIndices = heroIndices.map(hydrateHero);
+    const hydratedPoolMap = new Map();
+    for (const s of [...topGainers, ...topLosers, ...mostActiveValue]) {
+      if (!hydratedPoolMap.has(s.symbol)) {
+        hydratedPoolMap.set(s.symbol, hydrateStock(s));
+      }
+    }
+    const hydratedPool = Array.from(hydratedPoolMap.values());
+    const liveStockCount = hydratedPool.filter((s) => s.isLive).length;
+    const liveTopGainers = liveStockCount >= 5
+      ? [...hydratedPool].sort((a, b) => b.changePercent - a.changePercent).slice(0, 5)
+      : topGainers.map(hydrateStock);
+    const liveTopLosers = liveStockCount >= 5
+      ? [...hydratedPool].sort((a, b) => a.changePercent - b.changePercent).slice(0, 5)
+      : topLosers.map(hydrateStock);
+    const liveActiveValue = mostActiveValue.map(hydrateStock);
+    const liveActiveVolume = mostActiveVolume.map(hydrateStock);
+    const liveSectoral = sectoralIndices;
+    const liveCurrency = currencyDesk.map((c) => {
+      const live = nseCache.map.get(c.pair);
+      if (!live) return c;
+      return {
+        ...c,
+        ltp: live.price,
+        change: live.change,
+        changePercent: live.changePercent,
+        dayHigh: parseFloat(Math.max(live.dayHigh, live.price).toFixed(2)),
+        dayLow: parseFloat(Math.min(live.dayLow, live.price).toFixed(2)),
+        isLive: true
+      };
+    });
+
+    const niftyLiveState = nseCache.map.get('NIFTY 50')?.marketState;
+    const effectiveIsOpen = niftyLiveState ? niftyLiveState === 'REGULAR' : isMarketHours;
+    const effectiveStatusText = effectiveIsOpen ? 'NORMAL MARKET - OPEN' : 'NORMAL MARKET - CLOSED';
 
     return {
       status: {
-        isOpen: isMarketHours,
-        statusText: marketStatusText,
+        isOpen: effectiveIsOpen,
+        marketState: niftyLiveState || (effectiveIsOpen ? 'REGULAR' : 'CLOSED'),
+        statusText: effectiveStatusText,
         asOn: `${istDateString} ${istTimeString} IST`,
-        marketSession: isMarketHours ? 'Continuous Regular Trading' : 'Trading Session Closed',
-        exchange: 'National Stock Exchange of India (NSE)'
+        marketSession: effectiveIsOpen ? 'Continuous Regular Trading' : 'Trading Session Closed',
+        exchange: 'National Stock Exchange of India (NSE)',
+        dataSource: nseCache.map.size > 0 ? 'Yahoo Finance (NSE Live/15m)' : 'Reference Snapshot',
+        liveHydratedCount: nseCache.map.size
       },
       marketBreadth: {
         totalTradedEquities: 2554,

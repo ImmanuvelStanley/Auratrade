@@ -838,4 +838,31 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.ok(typeof cronRes.filledOrdersCount === 'number');
     assert.ok(typeof cronRes.triggeredAlertsCount === 'number');
   });
+
+  it('serves live company-intel (news/dividends/SEC EDGAR), NSE live metadata, and Global Indices marketState', async () => {
+    const intelRes = await fetch(`${baseUrl}/api/stocks/company-intel/AAPL`);
+    assert.equal(intelRes.status, 200);
+    const intel = await intelRes.json();
+    assert.equal(intel.success, true);
+    assert.equal(intel.symbol, 'AAPL');
+    assert.ok(Array.isArray(intel.news), 'company-intel news array must exist');
+    assert.ok(Array.isArray(intel.dividends), 'company-intel dividends array must exist');
+    assert.ok(Array.isArray(intel.earnings), 'company-intel earnings array must exist');
+
+    const giRes = await fetch(`${baseUrl}/api/stocks/global-indices?region=all`);
+    assert.equal(giRes.status, 200);
+    const gi = await giRes.json();
+    assert.equal(gi.success, true);
+    assert.ok(Array.isArray(gi.data?.indices) && gi.data.indices.length > 10);
+    const validStates = new Set(['REGULAR', 'PRE', 'POST', 'CLOSED']);
+    assert.ok(gi.data.indices.every((i) => validStates.has(i.marketState)), 'every global index must have normalized marketState');
+
+    const nseRes = await fetch(`${baseUrl}/api/stocks/nse-india`);
+    assert.equal(nseRes.status, 200);
+    const nse = await nseRes.json();
+    assert.equal(nse.success, true);
+    assert.ok(nse.data?.status?.marketState, 'NSE status must include marketState');
+    assert.ok(nse.data?.status?.dataSource, 'NSE status must include dataSource');
+    assert.ok(Array.isArray(nse.data?.heroIndices) && nse.data.heroIndices.some((h) => h.symbol === 'NIFTY 50'));
+  });
 });
