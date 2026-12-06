@@ -23,7 +23,7 @@ import { useWorkstationPrefs } from '../utils/workstationPrefs';
 import { downloadOrderPdf, downloadStatementPdf } from '../utils/statementPdfGenerator';
 import { DepositCashModal } from './DepositCashModal';
 import { PaperTradingRibbon } from './ComplianceNotice';
-import { getFxRate, getCurrencyPrefix } from '../utils/currencyUtils';
+import { getFxRate, getCurrencyPrefix, inferCurrencyCode } from '../utils/currencyUtils';
 
 const ALLOCATION_COLORS = [
   '#06b6d4',
@@ -112,7 +112,12 @@ export const PortfolioView = React.memo(function PortfolioView({
 
   const dynamicHoldings = (safePortfolio.holdings || []).map((h) => {
     const liveQuote = quotes[h.symbol];
-    const livePrice = liveQuote?.price || h.currentPrice || h.averagePrice;
+    const holdingCurr = String(liveQuote?.currency || h.nativeCurrency || inferCurrencyCode(h.symbol, 'USD')).toUpperCase();
+    const holdingUnitsPerUsd = getFxRate(holdingCurr);
+    const holdingFxToUsd = holdingUnitsPerUsd > 0 ? (1 / holdingUnitsPerUsd) : 1;
+    const livePrice = liveQuote?.price
+      ? parseFloat((Number(liveQuote.price) * holdingFxToUsd).toFixed(4))
+      : (h.currentPrice || h.averagePrice);
     const invested = h.shares * h.averagePrice;
     const currentVal = h.shares * livePrice;
     const pnl = currentVal - invested;

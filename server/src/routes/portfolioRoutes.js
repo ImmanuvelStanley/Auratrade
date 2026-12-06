@@ -3,6 +3,8 @@ const crypto = require('crypto');
 const router = express.Router();
 const store = require('../models/store');
 const marketDataService = require('../services/marketDataService');
+const alertEngine = require('../services/alertEngine');
+const { normalizeCurrency, getFxRateToUsd, getCurrencyPrefix } = require('../utils/fxRates');
 const { requireAuth, optionalAuth } = require('../middleware/authMiddleware');
 
 // Get portfolio overview with live valuations & P&L (supports guest/demo paper trading)
@@ -34,17 +36,32 @@ router.get('/', optionalAuth, async (req, res) => {
     }
     const userId = req.user.id;
     const user = await store.findUserById(userId);
-    const portfolio = await store.getPortfolio(userId);
+    let portfolio = await store.getPortfolio(userId);
+
+    // Serverless lazy evaluation: if this user has PENDING orders, evaluate against live prices (debounced 20s)
+    if (Array.isArray(portfolio.orders) && portfolio.orders.some((o) => o.status === 'PENDING')) {
+      try {
+        await Promise.race([
+          alertEngine.evaluateAllMarkets({ userId, maxSymbols: 15, refreshFromDb: false, minIntervalMs: 20000 }),
+          new Promise((resolve) => setTimeout(resolve, 2500))
+        ]);
+        portfolio = await store.getPortfolio(userId);
+      } catch (_) {}
+    }
+
     const minBalance = (user && user.minBalance !== undefined) ? Number(user.minBalance) : 100;
 
-    // Enrich holdings with live prices and calculate unrealized P&L
+    // Enrich holdings with live prices converted to USD account currency and calculate unrealized P&L
     let totalInvested = 0;
     let currentHoldingsValue = 0;
 
     const enrichedHoldings = await Promise.all(
       portfolio.holdings.map(async (holding) => {
         const quote = await marketDataService.getQuote(holding.symbol);
-        const currentPrice = quote.price;
+        const nativeCurrency = normalizeCurrency(quote.currency || holding.nativeCurrency, holding.symbol);
+        const fxRateToUsd = getFxRateToUsd(nativeCurrency, holding.symbol);
+        const nativeCurrentPrice = Number(quote.price) || 0;
+        const currentPrice = parseFloat((nativeCurrentPrice * fxRateToUsd).toFixed(4));
         const investedCost = holding.shares * holding.averagePrice;
         const currentValue = holding.shares * currentPrice;
         const pnl = currentValue - investedCost;
@@ -56,6 +73,9 @@ router.get('/', optionalAuth, async (req, res) => {
         return {
           ...holding,
           name: quote.name,
+          nativeCurrency,
+          nativeCurrentPrice,
+          fxRateToUsd,
           currentPrice,
           investedCost: parseFloat(investedCost.toFixed(2)),
           currentValue: parseFloat(currentValue.toFixed(2)),
@@ -126,6 +146,10 @@ router.post('/trade', requireAuth, async (req, res) => {
 
     const quote = await marketDataService.getQuote(sym);
     const livePrice = quote.price;
+    const nativeCurrency = normalizeCurrency(quote.currency, sym);
+    const fxRateToUsd = getFxRateToUsd(nativeCurrency, sym);
+    const currPrefix = getCurrencyPrefix(nativeCurrency, sym);
+    const usdLivePrice = parseFloat((livePrice * fxRateToUsd).toFixed(4));
 
     if (['LIMIT', 'STOP_LOSS', 'TAKE_PROFIT'].includes(kind)) {
       const targetPx = parseFloat(limitPrice);
@@ -138,6 +162,8 @@ router.post('/trade', requireAuth, async (req, res) => {
         orderKind: kind,
         shares: qty,
         targetPrice: targetPx,
+        nativeCurrency,
+        fxRateToUsd,
         allowReserveBreach: Boolean(allowReserveBreach),
         strategyTag,
         note
@@ -145,7 +171,7 @@ router.post('/trade', requireAuth, async (req, res) => {
       return res.json({
         success: true,
         pending: true,
-        message: `Queued ${kind} ${side} ${qty} ${sym} @ $${targetPx.toFixed(2)}`,
+        message: `Queued ${kind} ${side} ${qty} ${sym} @ ${currPrefix}${targetPx.toFixed(2)}`,
         order,
         cashBalance: portfolio.cashBalance
       });
@@ -155,7 +181,10 @@ router.post('/trade', requireAuth, async (req, res) => {
       symbol: sym,
       type: side,
       shares: qty,
-      price: livePrice,
+      price: usdLivePrice,
+      nativeCurrency,
+      nativePrice: livePrice,
+      fxRateToUsd,
       allowReserveBreach: Boolean(allowReserveBreach),
       executionMode: 'MARKET',
       strategyTag,
@@ -175,6 +204,8 @@ router.post('/trade', requireAuth, async (req, res) => {
           orderKind: 'STOP_LOSS',
           shares: qty,
           targetPrice: sl,
+          nativeCurrency,
+          fxRateToUsd,
           ocoGroupId
         });
         createdBrackets.push(slRes.order);
@@ -186,15 +217,18 @@ router.post('/trade', requireAuth, async (req, res) => {
           orderKind: 'TAKE_PROFIT',
           shares: qty,
           targetPrice: tp,
+          nativeCurrency,
+          fxRateToUsd,
           ocoGroupId
         });
         createdBrackets.push(tpRes.order);
       }
     }
 
+    const fxNote = nativeCurrency !== 'USD' ? ` (~$${usdLivePrice.toFixed(2)} USD/sh)` : '';
     res.json({
       success: true,
-      message: `Executed ${side} ${qty} ${sym} at $${livePrice.toFixed(2)}`,
+      message: `Executed ${side} ${qty} ${sym} at ${currPrefix}${livePrice.toFixed(2)}${fxNote}`,
       trade: result.transaction,
       bracketOrders: createdBrackets,
       cashBalance: result.portfolio.cashBalance
@@ -209,6 +243,11 @@ router.post('/orders', requireAuth, async (req, res) => {
   try {
     const userId = req.user.id;
     const { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct, allowReserveBreach, strategyTag = '', note = '' } = req.body;
+    const sym = String(symbol || '').toUpperCase().trim();
+    const catalogInfo = sym ? marketDataService.getCatalogInfo(sym) : null;
+    const nativeCurrency = normalizeCurrency(catalogInfo?.currency, sym);
+    const fxRateToUsd = getFxRateToUsd(nativeCurrency, sym);
+    const currPrefix = getCurrencyPrefix(nativeCurrency, sym);
     const result = await store.createPendingOrder(userId, {
       symbol,
       type,
@@ -216,13 +255,15 @@ router.post('/orders', requireAuth, async (req, res) => {
       shares,
       targetPrice,
       trailingPct,
+      nativeCurrency,
+      fxRateToUsd,
       allowReserveBreach,
       strategyTag,
       note
     });
     res.json({
       success: true,
-      message: `Queued ${result.order.orderKind} ${result.order.type} ${result.order.shares} ${result.order.symbol} at $${result.order.targetPrice.toFixed(2)}`,
+      message: `Queued ${result.order.orderKind} ${result.order.type} ${result.order.shares} ${result.order.symbol} at ${currPrefix}${result.order.targetPrice.toFixed(2)}`,
       order: result.order
     });
   } catch (err) {

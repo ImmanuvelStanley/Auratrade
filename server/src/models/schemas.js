@@ -25,7 +25,10 @@ const PortfolioSchema = new mongoose.Schema({
   holdings: [{
     symbol: { type: String, required: true },
     shares: { type: Number, required: true },
-    averagePrice: { type: Number, required: true }
+    averagePrice: { type: Number, required: true },
+    nativeCurrency: { type: String, default: 'USD' },
+    nativeAveragePrice: { type: Number, default: null },
+    fxRateToUsd: { type: Number, default: 1 }
   }],
   orders: [{
     id: { type: String, required: true },
@@ -34,6 +37,10 @@ const PortfolioSchema = new mongoose.Schema({
     orderKind: { type: String, default: 'LIMIT' }, // LIMIT | STOP_LOSS | TAKE_PROFIT
     shares: { type: Number, required: true },
     targetPrice: { type: Number, required: true },
+    trailingPct: { type: Number, default: null },
+    trailingHigh: { type: Number, default: null },
+    nativeCurrency: { type: String, default: 'USD' },
+    fxRateToUsd: { type: Number, default: 1 },
     allowReserveBreach: { type: Boolean, default: false },
     ocoGroupId: { type: String, default: null },
     status: { type: String, default: 'PENDING' }, // PENDING | FILLED | CANCELLED | REJECTED
@@ -46,10 +53,13 @@ const PortfolioSchema = new mongoose.Schema({
   }],
   transactions: [{
     id: { type: String, required: true },
-    type: { type: String, required: true }, // BUY | SELL | DEPOSIT
+    type: { type: String, required: true }, // BUY | SELL | DEPOSIT | WITHDRAW
     symbol: { type: String, required: true },
     shares: { type: Number, required: true },
     price: { type: Number, required: true },
+    nativeCurrency: { type: String, default: 'USD' },
+    nativePrice: { type: Number, default: null },
+    fxRateToUsd: { type: Number, default: 1 },
     executionMode: { type: String, default: 'MARKET' },
     realizedPnL: { type: Number, default: null },
     strategyTag: { type: String, default: '' },

@@ -245,6 +245,33 @@ const ensureMongoForRequest = async (req, res, next) => {
   next();
 };
 
+// 24/7 Serverless Cron Endpoint: evaluates all active alerts & pending limit/SL/TP/trailing orders
+const handleCronEvaluateMarkets = async (req, res) => {
+  try {
+    const configuredSecret = String(process.env.CRON_SECRET || '').trim();
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearerSecret = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const headerSecret = String(req.headers['x-cron-secret'] || '').trim();
+    const providedSecret = bearerSecret || headerSecret;
+
+    if (configuredSecret) {
+      if (!providedSecret || providedSecret !== configuredSecret) {
+        return res.status(401).json({ success: false, error: 'Unauthorized cron invocation.' });
+      }
+    } else if (config.isProduction && !req.headers['x-vercel-cron']) {
+      return res.status(401).json({ success: false, error: 'CRON_SECRET is required in production.' });
+    }
+
+    const maxSymbols = Math.min(100, Math.max(1, parseInt(req.query.maxSymbols || req.body?.maxSymbols || '50', 10) || 50));
+    const summary = await alertEngine.evaluateAllMarkets({ maxSymbols, refreshFromDb: true });
+    res.json({ success: true, ...summary });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+};
+app.get('/api/cron/evaluate-markets', ensureMongoForRequest, handleCronEvaluateMarkets);
+app.post('/api/cron/evaluate-markets', ensureMongoForRequest, handleCronEvaluateMarkets);
+
 // Mount API Routes
 app.use('/api/auth', ensureMongoForRequest, authRoutes);
 app.use('/api/stocks', stockRoutes);

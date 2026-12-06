@@ -3,6 +3,12 @@
   "buildCommand": "npm run build",
   "installCommand": "npm install --include=dev",
   "outputDirectory": "dist",
+  "crons": [
+    {
+      "path": "/api/cron/evaluate-markets",
+      "schedule": "0 14 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/",

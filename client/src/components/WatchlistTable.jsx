@@ -44,6 +44,9 @@ const WatchlistRow = React.memo(function WatchlistRow({
   const formatAlertTarget = (a) => {
     if (!a) return '';
     if (a.condition === 'PCT_CHANGE') return `±${Number(a.targetPrice || 0).toFixed(1)}%`;
+    if (a.condition === 'RSI_ABOVE') return `RSI > ${Math.round(Number(a.targetPrice || 70))}`;
+    if (a.condition === 'RSI_BELOW') return `RSI < ${Math.round(Number(a.targetPrice || 30))}`;
+    if (a.condition === 'VOLUME_SPIKE') return `Vol ≥ ${Number(a.targetPrice || 2).toFixed(1)}×`;
     return `${a.condition === 'ABOVE' ? '≥' : '≤'} ${currSym}${Number(a.targetPrice || 0).toFixed(2)}`;
   };
 

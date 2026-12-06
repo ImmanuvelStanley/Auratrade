@@ -30,7 +30,7 @@ import { soundFx } from '../utils/audio';
 import { BrandLogo } from './BrandLogo';
 import { DepositCashModal } from './DepositCashModal';
 import { CountryFlag } from './CountryFlag';
-import { getCurrencyPrefix } from '../utils/currencyUtils';
+import { getCurrencyPrefix, getFxRate, inferCurrencyCode } from '../utils/currencyUtils';
 
 // Institutional quick-select chips for market titans and commodities
 const TOP_TECH_TITANS = [
@@ -185,20 +185,26 @@ export function TradeModal({
 
   const liveQuote = quotes[symbol];
   const price = liveQuote?.price || 150.00;
-  const currSym = getCurrencyPrefix(liveQuote?.currency, symbol);
+  const assetCurrency = String(liveQuote?.currency || inferCurrencyCode(symbol, 'USD')).toUpperCase();
+  const unitsPerUsd = getFxRate(assetCurrency);
+  const fxRateToUsd = unitsPerUsd > 0 ? (1 / unitsPerUsd) : 1;
+  const isForeignCurrency = assetCurrency !== 'USD';
+  const currSym = getCurrencyPrefix(assetCurrency, symbol);
   const parsedLimitPrice = parseFloat(limitPrice);
   const execPrice = orderKind === 'LIMIT' && Number.isFinite(parsedLimitPrice) && parsedLimitPrice > 0 ? parsedLimitPrice : price;
+  const usdExecPrice = execPrice * fxRateToUsd;
   const rawShares = sizeMode === 'USD'
-    ? floorShares((parseFloat(usdAmount) || 0) / execPrice)
+    ? floorShares((parseFloat(usdAmount) || 0) / (usdExecPrice || 1))
     : (parseFloat(shares) || 0);
   const numShares = Math.round(rawShares * 10000) / 10000;
   const totalCost = Math.round(numShares * execPrice * 100) / 100;
+  const totalCostUsd = Math.round(numShares * usdExecPrice * 100) / 100;
 
   const currentHolding = portfolio?.holdings?.find(h => h.symbol === symbol);
   const userCash = portfolio?.cashBalance !== undefined ? Number(portfolio.cashBalance) : 0;
   const minBalance = Number(user?.minBalance ?? portfolio?.minBalance ?? 100);
   const safeTradingPower = Math.max(0, userCash - minBalance);
-  const isSafeZoneBreach = orderType === 'BUY' && totalCost > safeTradingPower && totalCost <= userCash;
+  const isSafeZoneBreach = orderType === 'BUY' && totalCostUsd > safeTradingPower && totalCostUsd <= userCash;
   const [allowReserveBreach, setAllowReserveBreach] = useState(false);
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [confirmOrdersGuard, setConfirmOrdersGuard] = useState(() => initPrefs.confirmOrders !== false);
@@ -230,7 +236,7 @@ export function TradeModal({
         const targetUsd = Math.max(1, Math.round(deployableCash * pct * 100) / 100);
         setUsdAmount(String(targetUsd));
       } else {
-        const maxShares = floorShares(deployableCash / execPrice);
+        const maxShares = floorShares(deployableCash / (usdExecPrice || 1));
         const qty = floorShares(maxShares * pct);
         setShares(qty >= 0.0001 ? formatSharesQty(qty) : '0.0001');
       }
@@ -238,7 +244,7 @@ export function TradeModal({
       const holdingShares = Number(currentHolding?.shares || 0);
       const qty = pct === 1.0 ? holdingShares : floorShares(holdingShares * pct);
       if (sizeMode === 'USD') {
-        setUsdAmount(String(Math.max(1, Math.round(qty * execPrice * 100) / 100)));
+        setUsdAmount(String(Math.max(1, Math.round(qty * usdExecPrice * 100) / 100)));
       } else {
         setShares(qty > 0 ? formatSharesQty(qty) : '0');
       }
@@ -258,13 +264,13 @@ export function TradeModal({
       return;
     }
 
-    if (orderType === 'BUY' && totalCost > userCash) {
-      setError(`Insufficient cash. Required: ${currSym}${totalCost.toFixed(2)}, Available: $${userCash.toFixed(2)} USD`);
+    if (orderType === 'BUY' && totalCostUsd > userCash) {
+      setError(`Insufficient cash. Required: $${totalCostUsd.toFixed(2)} USD${isForeignCurrency ? ` (${currSym}${totalCost.toFixed(2)} ${assetCurrency})` : ''}, Available: $${userCash.toFixed(2)} USD`);
       return;
     }
 
-    if (orderType === 'BUY' && totalCost > safeTradingPower && !allowReserveBreach) {
-      setError(`Safe Zone Protection: This order (${currSym}${totalCost.toFixed(2)}) leaves $${(userCash - totalCost).toFixed(2)} USD, which breaches your required safe reserve of $${minBalance.toFixed(2)} USD. Max safe purchase: $${safeTradingPower.toFixed(2)} USD. Check 'Authorize Safe Zone Breach' below to proceed.`);
+    if (orderType === 'BUY' && totalCostUsd > safeTradingPower && !allowReserveBreach) {
+      setError(`Safe Zone Protection: This order ($${totalCostUsd.toFixed(2)} USD${isForeignCurrency ? ` / ${currSym}${totalCost.toFixed(2)}` : ''}) leaves $${(userCash - totalCostUsd).toFixed(2)} USD, which breaches your required safe reserve of $${minBalance.toFixed(2)} USD. Max safe purchase: $${safeTradingPower.toFixed(2)} USD. Check 'Authorize Safe Zone Breach' below to proceed.`);
       return;
     }
 
@@ -355,7 +361,7 @@ export function TradeModal({
       const updatedCash = json.cashBalance !== undefined
         ? json.cashBalance
         : (orderKind === 'MARKET'
-            ? (orderType === 'BUY' ? userCash - totalCost : userCash + totalCost)
+            ? (orderType === 'BUY' ? userCash - totalCostUsd : userCash + totalCostUsd)
             : userCash);
       setLatestCashBalance(updatedCash);
       setSuccessMsg(json.message);
@@ -1726,7 +1732,7 @@ export function TradeModal({
                   }}
                 >
                   {(() => {
-                    const isIndianAsset = /\.(NS|BO|MCX)$/i.test(String(symbol || ''));
+                    const isIndianAsset = assetCurrency === 'INR' || /\.(NS|BO|MCX)$/i.test(String(symbol || ''));
                     const brokerageFee = isIndianAsset ? Math.min(20, totalCost * 0.0003) : Math.max(0.01, Math.min(4.95, numShares * 0.005));
                     const statutoryTax = isIndianAsset ? totalCost * 0.001 : (orderType === 'SELL' ? totalCost * 0.0000278 : 0);
                     const totalWithFees = totalCost + (includeFeesPreview ? (brokerageFee + statutoryTax) : 0);
@@ -1734,6 +1740,14 @@ export function TradeModal({
                   })()}
                 </span>
               </div>
+              {isForeignCurrency && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', color: 'var(--accent-cyan)', paddingTop: '0.15rem' }}>
+                  <span>FX Account Settlement (1 USD = {unitsPerUsd} {assetCurrency}):</span>
+                  <span className="font-mono" style={{ fontWeight: 700 }}>
+                    ≈ ${totalCostUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* SAFE ZONE PROTECTION ALERT (IF BREACHED) */}
@@ -1755,7 +1769,7 @@ export function TradeModal({
                   <ShieldCheck size={16} /> Safe Zone Protection Active
                 </div>
                 <div style={{ lineHeight: 1.5 }}>
-                  This trade of <strong>{currSym}{totalCost.toFixed(2)}</strong> leaves <strong>${(userCash - totalCost).toFixed(2)} USD</strong>, which drops below your configured minimum safe reserve of <strong>${minBalance.toFixed(2)} USD</strong>.
+                  This trade of <strong>${totalCostUsd.toFixed(2)} USD{isForeignCurrency ? ` (${currSym}${totalCost.toFixed(2)})` : ''}</strong> leaves <strong>${(userCash - totalCostUsd).toFixed(2)} USD</strong>, which drops below your configured minimum safe reserve of <strong>${minBalance.toFixed(2)} USD</strong>.
                 </div>
                 <label
                   style={{

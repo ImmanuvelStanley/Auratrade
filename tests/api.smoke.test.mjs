@@ -765,4 +765,77 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
       assert.ok(verifyRes.token);
     }
   });
+
+  it('converts non-USD paper trades via FX, supports RSI/Volume alert PATCH, and runs /api/cron/evaluate-markets', async () => {
+    const email = `fx_cron_${Date.now()}@auratrade.test`;
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.88' },
+      body: JSON.stringify({ name: 'FX Cron Trader', email, password: 'Password123!' })
+    }).then((r) => r.json());
+    assert.equal(reg.success, true, `register failed: ${reg.error || ''}`);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}`, 'X-Forwarded-For': '10.20.30.88' };
+
+    // Buy 2 shares of INR-denominated RELIANCE (~₹1,285/sh -> ~$13.75/sh USD, total ~$27.50, well within $1,000 USD balance)
+    const buyInr = await fetch(`${baseUrl}/api/portfolio/trade`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'RELIANCE', type: 'BUY', shares: 2, orderKind: 'MARKET' })
+    }).then((r) => r.json());
+    assert.equal(buyInr.success, true, `INR paper buy must succeed via FX conversion: ${buyInr.error || ''}`);
+    assert.equal(buyInr.trade.nativeCurrency, 'INR');
+    assert.ok(buyInr.trade.fxRateToUsd > 0 && buyInr.trade.fxRateToUsd < 0.05, 'INR fxRateToUsd must be ~0.01');
+    assert.ok(buyInr.trade.price > 1 && buyInr.trade.price < 100, `USD unit price should be FX-converted, got ${buyInr.trade.price}`);
+    assert.ok(buyInr.cashBalance > 900 && buyInr.cashBalance < 1000, `Cash should deduct ~$27 USD, got ${buyInr.cashBalance}`);
+
+    // Queue a trailing stop-loss SELL order on RELIANCE and verify trailingPct/trailingHigh
+    const trailRes = await fetch(`${baseUrl}/api/portfolio/orders`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'RELIANCE', type: 'SELL', orderKind: 'STOP_LOSS', shares: 1, targetPrice: 900, trailingPct: 5 })
+    }).then((r) => r.json());
+    assert.equal(trailRes.success, true);
+    assert.equal(trailRes.order.trailingPct, 5);
+    assert.ok(trailRes.order.trailingHigh > 900);
+
+    // Create an alert and PATCH it to RSI_ABOVE and VOLUME_SPIKE, plus verify invalid RSI rejection
+    const createAlert = await fetch(`${baseUrl}/api/alerts`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'AAPL', condition: 'ABOVE', targetPrice: 9999 })
+    }).then((r) => r.json());
+    assert.equal(createAlert.success, true);
+
+    const patchRsi = await fetch(`${baseUrl}/api/alerts/${createAlert.alert.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ condition: 'RSI_ABOVE', targetPrice: 72 })
+    }).then((r) => r.json());
+    assert.equal(patchRsi.success, true);
+    assert.equal(patchRsi.alert.condition, 'RSI_ABOVE');
+    assert.equal(patchRsi.alert.targetPrice, 72);
+
+    const badRsi = await fetch(`${baseUrl}/api/alerts/${createAlert.alert.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ condition: 'RSI_ABOVE', targetPrice: 150 })
+    });
+    assert.equal(badRsi.status, 400);
+
+    const patchVol = await fetch(`${baseUrl}/api/alerts/${createAlert.alert.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ condition: 'VOLUME_SPIKE', targetPrice: 2.5 })
+    }).then((r) => r.json());
+    assert.equal(patchVol.success, true);
+    assert.equal(patchVol.alert.condition, 'VOLUME_SPIKE');
+    assert.equal(patchVol.alert.targetPrice, 2.5);
+
+    // Invoke serverless cron evaluator endpoint directly
+    const cronRes = await fetch(`${baseUrl}/api/cron/evaluate-markets?maxSymbols=10`).then((r) => r.json());
+    assert.equal(cronRes.success, true);
+    assert.ok(typeof cronRes.evaluatedSymbols === 'number' && cronRes.evaluatedSymbols >= 1, 'cron must evaluate active symbols');
+    assert.ok(typeof cronRes.filledOrdersCount === 'number');
+    assert.ok(typeof cronRes.triggeredAlertsCount === 'number');
+  });
 });

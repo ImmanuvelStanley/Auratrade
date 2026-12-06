@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const store = require('../models/store');
 const cacheService = require('../services/cacheService');
+const alertEngine = require('../services/alertEngine');
 const marketNotificationService = require('../services/marketNotificationService');
 const { requireAuth, optionalAuth } = require('../middleware/authMiddleware');
 
@@ -12,7 +13,17 @@ router.get('/', optionalAuth, async (req, res) => {
       return res.json({ success: true, alerts: [] });
     }
     const userId = req.user.id;
-    const alerts = await store.getAlerts(userId);
+    let alerts = await store.getAlerts(userId);
+    // Serverless lazy evaluation: if user has ACTIVE alerts, evaluate against live prices (debounced 20s)
+    if (Array.isArray(alerts) && alerts.some((a) => a.status === 'ACTIVE')) {
+      try {
+        await Promise.race([
+          alertEngine.evaluateAllMarkets({ userId, maxSymbols: 15, refreshFromDb: false, minIntervalMs: 20000 }),
+          new Promise((resolve) => setTimeout(resolve, 2500))
+        ]);
+        alerts = await store.getAlerts(userId);
+      } catch (_) {}
+    }
     res.json({ success: true, alerts });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -176,7 +187,7 @@ router.patch('/:id/trigger', requireAuth, async (req, res) => {
   }
 });
 
-// Update an existing alert (targetPrice, condition, cooldownMinutes)
+// Update an existing alert (targetPrice, condition, cooldownMinutes, notifyEmail, webhookUrl, status)
 router.patch('/:id', requireAuth, async (req, res) => {
   try {
     const alerts = await store.getAlerts(req.user.id);
@@ -184,15 +195,46 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (!alert) {
       return res.status(404).json({ success: false, error: 'Alert not found or unauthorized.' });
     }
+    const allowedConditions = ['ABOVE', 'BELOW', 'PCT_CHANGE', 'RSI_ABOVE', 'RSI_BELOW', 'VOLUME_SPIKE'];
     const updates = {};
-    if (req.body.targetPrice !== undefined && Number.isFinite(parseFloat(req.body.targetPrice))) {
-      updates.targetPrice = parseFloat(req.body.targetPrice);
+
+    const nextCondition = req.body.condition && allowedConditions.includes(String(req.body.condition).toUpperCase())
+      ? String(req.body.condition).toUpperCase()
+      : alert.condition;
+
+    if (req.body.condition !== undefined) {
+      if (!allowedConditions.includes(String(req.body.condition).toUpperCase())) {
+        return res.status(400).json({ success: false, error: `Unsupported alert condition "${req.body.condition}".` });
+      }
+      updates.condition = nextCondition;
     }
-    if (req.body.condition && ['ABOVE', 'BELOW', 'PCT_CHANGE'].includes(String(req.body.condition).toUpperCase())) {
-      updates.condition = String(req.body.condition).toUpperCase();
+
+    if (req.body.targetPrice !== undefined) {
+      const parsedTarget = parseFloat(req.body.targetPrice);
+      if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+        return res.status(400).json({ success: false, error: 'Alert threshold must be a positive number.' });
+      }
+      if ((nextCondition === 'RSI_ABOVE' || nextCondition === 'RSI_BELOW') && (parsedTarget < 1 || parsedTarget > 99)) {
+        return res.status(400).json({ success: false, error: 'RSI threshold must be between 1 and 99.' });
+      }
+      if (nextCondition === 'VOLUME_SPIKE' && (parsedTarget < 1.05 || parsedTarget > 100)) {
+        return res.status(400).json({ success: false, error: 'Volume spike multiplier must be between 1.05x and 100x.' });
+      }
+      updates.targetPrice = parsedTarget;
     }
+
     if (req.body.cooldownMinutes !== undefined && Number.isFinite(parseInt(req.body.cooldownMinutes, 10))) {
-      updates.cooldownMinutes = parseInt(req.body.cooldownMinutes, 10);
+      updates.cooldownMinutes = Math.max(1, parseInt(req.body.cooldownMinutes, 10));
+    }
+    if (req.body.notifyEmail !== undefined) {
+      updates.notifyEmail = Boolean(req.body.notifyEmail);
+    }
+    if (req.body.webhookUrl !== undefined) {
+      const candidate = String(req.body.webhookUrl || '').trim();
+      if (candidate && !/^https?:\/\//i.test(candidate)) {
+        return res.status(400).json({ success: false, error: 'Webhook URL must begin with http:// or https://' });
+      }
+      updates.webhookUrl = candidate;
     }
     if (req.body.status && ['ACTIVE', 'DISABLED'].includes(String(req.body.status).toUpperCase())) {
       updates.status = String(req.body.status).toUpperCase();

@@ -19,6 +19,8 @@ class AlertEngine {
     this.io = null;
     // Map to keep track of last observed state for crossing detection (symbol -> lastPrice)
     this.lastObservedPrices = new Map();
+    // Per-user debounce map for serverless lazy market evaluation (userId -> lastEvalMs)
+    this.lastUserEvalAt = new Map();
   }
 
   setSocketServer(io) {
@@ -30,9 +32,13 @@ class AlertEngine {
     const lastPrice = this.lastObservedPrices.get(symbol) || price;
     this.lastObservedPrices.set(symbol, price);
 
-    // 1. Evaluate pending Limit / Stop-Loss / Take-Profit Paper Trading Orders
+    let filledOrdersCount = 0;
+    let triggeredAlertsCount = 0;
+
+    // 1. Evaluate pending Limit / Stop-Loss / Take-Profit / Trailing-Stop Paper Trading Orders
     try {
-      const filledOrders = await store.evaluatePendingOrdersForTick(symbol, price);
+      const filledOrders = await store.evaluatePendingOrdersForTick(symbol, price, quote.currency);
+      filledOrdersCount = filledOrders.length;
       if (filledOrders.length > 0 && this.io) {
         for (const item of filledOrders) {
           this.io.to(`user:${item.userId}`).emit('alert-triggered', item.notification);
@@ -53,7 +59,9 @@ class AlertEngine {
     const activeAlerts = await store.getAllActiveAlerts();
     const symbolAlerts = activeAlerts.filter(a => a.symbol === symbol);
 
-    if (symbolAlerts.length === 0) return;
+    if (symbolAlerts.length === 0) {
+      return { filledOrdersCount, triggeredAlertsCount };
+    }
 
     const now = Date.now();
 
@@ -109,6 +117,7 @@ class AlertEngine {
       }
 
       if (triggered) {
+        triggeredAlertsCount += 1;
         // Mark alert as triggered
         await store.updateAlert(alert.id, {
           status: 'TRIGGERED',
@@ -164,6 +173,84 @@ class AlertEngine {
         }
       }
     }
+
+    return { filledOrdersCount, triggeredAlertsCount };
+  }
+
+  /**
+   * 24/7 Serverless Cron & Per-User Lazy Market Evaluator
+   * Evaluates all ACTIVE price/RSI/volume alerts and PENDING limit/SL/TP/trailing orders
+   * against fresh live quotes even when no WebSocket client or long-running poller is active.
+   */
+  async evaluateAllMarkets({ maxSymbols = 40, userId = null, refreshFromDb = true, minIntervalMs = 0 } = {}) {
+    const startedAt = Date.now();
+    if (userId && minIntervalMs > 0) {
+      const lastAt = this.lastUserEvalAt.get(userId) || 0;
+      if (startedAt - lastAt < minIntervalMs) {
+        return { skipped: true, evaluatedSymbols: 0, filledOrdersCount: 0, triggeredAlertsCount: 0, durationMs: 0 };
+      }
+      this.lastUserEvalAt.set(userId, startedAt);
+    }
+
+    await store.ensureMongoReady();
+
+    const [activeAlerts, pendingSymbols] = await Promise.all([
+      userId
+        ? store.getAlerts(userId).then((list) => list.filter((a) => a.status === 'ACTIVE'))
+        : store.getAllActiveAlerts({ refreshFromDb }),
+      store.getPendingOrderSymbols({ userId, refreshFromDb })
+    ]);
+
+    const symbolSet = new Set();
+    for (const a of activeAlerts) {
+      if (a && a.symbol) symbolSet.add(String(a.symbol).toUpperCase().trim());
+    }
+    for (const sym of pendingSymbols) {
+      if (sym) symbolSet.add(sym);
+    }
+
+    const symbols = Array.from(symbolSet).slice(0, Math.max(1, Math.min(Number(maxSymbols) || 40, 100)));
+    if (symbols.length === 0) {
+      return {
+        skipped: false,
+        evaluatedSymbols: 0,
+        symbols: [],
+        filledOrdersCount: 0,
+        triggeredAlertsCount: 0,
+        durationMs: Date.now() - startedAt,
+        timestamp: new Date().toISOString()
+      };
+    }
+
+    // Lazy require to avoid circular import at module bootstrap
+    const marketDataService = require('./marketDataService');
+    let filledOrdersCount = 0;
+    let triggeredAlertsCount = 0;
+
+    // Fetch live quotes in chunks of 25 using bounded-concurrency batch helper
+    for (let i = 0; i < symbols.length; i += 25) {
+      const chunk = symbols.slice(i, i + 25);
+      const quoteMap = await marketDataService.getBatchLiveQuotes(chunk);
+      for (const sym of chunk) {
+        const quote = quoteMap[sym];
+        if (!quote || !(Number(quote.price) > 0)) continue;
+        const res = await this.evaluateTick(quote);
+        if (res) {
+          filledOrdersCount += res.filledOrdersCount || 0;
+          triggeredAlertsCount += res.triggeredAlertsCount || 0;
+        }
+      }
+    }
+
+    return {
+      skipped: false,
+      evaluatedSymbols: symbols.length,
+      symbols,
+      filledOrdersCount,
+      triggeredAlertsCount,
+      durationMs: Date.now() - startedAt,
+      timestamp: new Date().toISOString()
+    };
   }
 }
 

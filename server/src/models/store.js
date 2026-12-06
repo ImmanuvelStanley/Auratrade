@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const config = require('../config');
 const { User, Portfolio, Watchlist, Alert, Notification, SecurityEvent, AppConfig } = require('./schemas');
+const { normalizeCurrency, getFxRateToUsd, getCurrencyPrefix } = require('../utils/fxRates');
 
 /**
  * Enterprise-Grade Dual-Engine DataStore
@@ -1158,8 +1159,43 @@ class DataStore {
     return Array.from(this.alerts.values()).filter(a => a.userId === userId);
   }
 
-  async getAllActiveAlerts() {
+  async getAllActiveAlerts({ refreshFromDb = false } = {}) {
+    if (refreshFromDb && this.isMongoConnected) {
+      try {
+        const docs = await Alert.find({ status: 'ACTIVE' }).lean();
+        docs.forEach((a) => this.alerts.set(a.id, a));
+        return docs;
+      } catch (e) {
+        console.error('[DataStore] Mongo getAllActiveAlerts error:', e.message);
+      }
+    }
     return Array.from(this.alerts.values()).filter(a => a.status === 'ACTIVE');
+  }
+
+  async getPendingOrderSymbols({ userId = null, refreshFromDb = false } = {}) {
+    if (refreshFromDb && this.isMongoConnected) {
+      try {
+        const query = userId
+          ? { userId, 'orders.status': 'PENDING' }
+          : { 'orders.status': 'PENDING' };
+        const docs = await Portfolio.find(query).lean();
+        docs.forEach((p) => this.portfolios.set(p.userId, p));
+      } catch (e) {
+        console.error('[DataStore] Mongo getPendingOrderSymbols error:', e.message);
+      }
+    }
+    const symbols = new Set();
+    const targetPortfolios = userId
+      ? [this.portfolios.get(userId)].filter(Boolean)
+      : Array.from(this.portfolios.values());
+    for (const p of targetPortfolios) {
+      for (const ord of p.orders || []) {
+        if (ord && ord.status === 'PENDING' && ord.symbol) {
+          symbols.add(String(ord.symbol).toUpperCase().trim());
+        }
+      }
+    }
+    return Array.from(symbols);
   }
 
   async createAlert(userId, { symbol, targetPrice, condition, cooldownMinutes, webhookUrl = '', notifyEmail = false, userEmail = '' }) {
@@ -1398,11 +1434,18 @@ class DataStore {
     return { portfolio, transaction: tx };
   }
 
-  async executeTrade(userId, { symbol, type, shares, price, allowReserveBreach = false, executionMode = 'MARKET', strategyTag = '', note = '' }) {
+  async executeTrade(userId, { symbol, type, shares, price, nativeCurrency = null, nativePrice = null, fxRateToUsd = null, allowReserveBreach = false, executionMode = 'MARKET', strategyTag = '', note = '' }) {
     const sym = symbol.toUpperCase().trim();
     const roundQty = (val) => Math.round(val * 10000) / 10000;
     let qty = roundQty(parseFloat(shares));
+    const resolvedCurrency = normalizeCurrency(nativeCurrency, nativeCurrency ? sym : 'USD');
+    const resolvedFx = (fxRateToUsd !== null && fxRateToUsd !== undefined && Number(fxRateToUsd) > 0)
+      ? Number(fxRateToUsd)
+      : (nativeCurrency ? getFxRateToUsd(resolvedCurrency, sym) : 1.0);
     const unitPrice = parseFloat(price);
+    const resolvedNativePrice = (nativePrice !== null && nativePrice !== undefined && Number(nativePrice) > 0)
+      ? Number(nativePrice)
+      : (resolvedFx > 0 ? parseFloat((unitPrice / resolvedFx).toFixed(4)) : unitPrice);
     const portfolio = await this.getPortfolio(userId);
     const user = await this.findUserById(userId);
     const minBalance = (user && user.minBalance !== undefined) ? Number(user.minBalance) : 100;
@@ -1432,9 +1475,20 @@ class DataStore {
         const totalOldCost = existingHolding.shares * existingHolding.averagePrice;
         const nextShares = roundQty(existingHolding.shares + qty);
         existingHolding.averagePrice = (totalOldCost + cost) / nextShares;
+        const oldNativeAvg = Number(existingHolding.nativeAveragePrice || (existingHolding.averagePrice / (existingHolding.fxRateToUsd || 1)));
+        existingHolding.nativeAveragePrice = parseFloat((((existingHolding.shares * oldNativeAvg) + (qty * resolvedNativePrice)) / nextShares).toFixed(4));
+        existingHolding.nativeCurrency = resolvedCurrency;
+        existingHolding.fxRateToUsd = resolvedFx;
         existingHolding.shares = nextShares;
       } else {
-        portfolio.holdings.push({ symbol: sym, shares: qty, averagePrice: unitPrice });
+        portfolio.holdings.push({
+          symbol: sym,
+          shares: qty,
+          averagePrice: unitPrice,
+          nativeCurrency: resolvedCurrency,
+          nativeAveragePrice: resolvedNativePrice,
+          fxRateToUsd: resolvedFx
+        });
       }
     } else if (type === 'SELL') {
       const existingHolding = portfolio.holdings.find(h => h.symbol === sym);
@@ -1466,6 +1520,9 @@ class DataStore {
       symbol: sym,
       shares: qty,
       price: unitPrice,
+      nativeCurrency: resolvedCurrency,
+      nativePrice: resolvedNativePrice,
+      fxRateToUsd: resolvedFx,
       executionMode,
       realizedPnL,
       strategyTag: String(strategyTag || '').trim().slice(0, 32),
@@ -1483,13 +1540,17 @@ class DataStore {
     return { portfolio, transaction: tx };
   }
 
-  async createPendingOrder(userId, { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct = null, allowReserveBreach = false, ocoGroupId = null, strategyTag = '', note = '' }) {
+  async createPendingOrder(userId, { symbol, type, orderKind = 'LIMIT', shares, targetPrice, trailingPct = null, nativeCurrency = null, fxRateToUsd = null, allowReserveBreach = false, ocoGroupId = null, strategyTag = '', note = '' }) {
     const sym = String(symbol || '').toUpperCase().trim();
     const qty = Math.round(parseFloat(shares) * 10000) / 10000;
     const trigger = parseFloat(targetPrice);
     const trail = trailingPct ? parseFloat(trailingPct) : null;
     const side = String(type || '').toUpperCase();
     const kind = String(orderKind || 'LIMIT').toUpperCase();
+    const resolvedCurrency = normalizeCurrency(nativeCurrency, sym);
+    const resolvedFx = (fxRateToUsd !== null && fxRateToUsd !== undefined && Number(fxRateToUsd) > 0)
+      ? Number(fxRateToUsd)
+      : getFxRateToUsd(resolvedCurrency, sym);
 
     if (!sym || !['BUY', 'SELL'].includes(side)) {
       throw new Error('Order symbol and valid type (BUY/SELL) are required.');
@@ -1509,12 +1570,12 @@ class DataStore {
     const minBalance = (user && user.minBalance !== undefined) ? Number(user.minBalance) : 100;
 
     if (side === 'BUY') {
-      const estCost = qty * trigger;
+      const estCost = parseFloat((qty * trigger * resolvedFx).toFixed(2));
       if (portfolio.cashBalance + 0.001 < estCost) {
-        throw new Error(`Insufficient funds for pending limit order ($${estCost.toFixed(2)} required, $${portfolio.cashBalance.toFixed(2)} available).`);
+        throw new Error(`Insufficient funds for pending limit order ($${estCost.toFixed(2)} USD required, $${portfolio.cashBalance.toFixed(2)} available).`);
       }
       if (!allowReserveBreach && (portfolio.cashBalance - estCost) + 0.001 < minBalance) {
-        throw new Error(`Safe Zone Reserve prevents queueing $${estCost.toFixed(2)} order. Enable 'Authorize Safe Zone Breach' or reduce size.`);
+        throw new Error(`Safe Zone Reserve prevents queueing $${estCost.toFixed(2)} USD order. Enable 'Authorize Safe Zone Breach' or reduce size.`);
       }
     } else {
       const existingHolding = portfolio.holdings.find(h => h.symbol === sym);
@@ -1532,6 +1593,8 @@ class DataStore {
       targetPrice: parseFloat(trigger.toFixed(2)),
       trailingPct: (kind === 'STOP_LOSS' && Number.isFinite(trail) && trail > 0 && trail <= 50) ? parseFloat(trail.toFixed(2)) : null,
       trailingHigh: (kind === 'STOP_LOSS' && Number.isFinite(trail) && trail > 0) ? parseFloat((trigger / (1 - trail / 100)).toFixed(2)) : null,
+      nativeCurrency: resolvedCurrency,
+      fxRateToUsd: resolvedFx,
       allowReserveBreach: Boolean(allowReserveBreach),
       ocoGroupId: ocoGroupId || null,
       strategyTag: String(strategyTag || '').trim().slice(0, 32),
@@ -1574,7 +1637,7 @@ class DataStore {
     return { portfolio, order };
   }
 
-  async evaluatePendingOrdersForTick(symbol, livePrice) {
+  async evaluatePendingOrdersForTick(symbol, livePrice, quoteCurrency = null) {
     const sym = String(symbol || '').toUpperCase().trim();
     const px = Number(livePrice);
     if (!sym || !Number.isFinite(px) || px <= 0) return [];
@@ -1585,6 +1648,8 @@ class DataStore {
       if (!Array.isArray(portfolio.orders) || portfolio.orders.length === 0) continue;
 
       const matchingPending = portfolio.orders.filter(o => o.symbol === sym && o.status === 'PENDING');
+      let portfolioMutated = false;
+
       for (const order of matchingPending) {
         if (order.status !== 'PENDING') continue; // May have been cancelled by OCO sibling earlier in loop
 
@@ -1600,9 +1665,10 @@ class DataStore {
             const raisedStop = parseFloat((highWater * (1 - order.trailingPct / 100)).toFixed(2));
             if (highWater > Number(order.trailingHigh || 0)) {
               order.trailingHigh = highWater;
+              portfolioMutated = true;
               if (raisedStop > order.targetPrice) {
                 order.targetPrice = raisedStop;
-                this.save();
+                portfolioMutated = true;
               }
             }
           }
@@ -1611,19 +1677,32 @@ class DataStore {
 
         if (!shouldTrigger) continue;
 
+        const resolvedCurrency = normalizeCurrency(quoteCurrency || order.nativeCurrency, sym);
+        const resolvedFx = (order.fxRateToUsd !== null && order.fxRateToUsd !== undefined && Number(order.fxRateToUsd) > 0 && resolvedCurrency === normalizeCurrency(order.nativeCurrency, sym))
+          ? Number(order.fxRateToUsd)
+          : getFxRateToUsd(resolvedCurrency, sym);
+        const usdExecPrice = parseFloat((px * resolvedFx).toFixed(4));
+        const currPrefix = getCurrencyPrefix(resolvedCurrency, sym);
+
         try {
           const result = await this.executeTrade(userId, {
             symbol: order.symbol,
             type: order.type,
             shares: order.shares,
-            price: px,
+            price: usdExecPrice,
+            nativeCurrency: resolvedCurrency,
+            nativePrice: px,
+            fxRateToUsd: resolvedFx,
             allowReserveBreach: order.allowReserveBreach,
-            executionMode: order.orderKind
+            executionMode: order.orderKind,
+            strategyTag: order.strategyTag || '',
+            note: order.note || ''
           });
 
           order.status = 'FILLED';
           order.fillPrice = px;
           order.filledAt = new Date().toISOString();
+          portfolioMutated = true;
 
           // Cancel any paired OCO protective order in the same bracket group
           if (order.ocoGroupId) {
@@ -1643,7 +1722,7 @@ class DataStore {
             orderId: order.id,
             symbol: sym,
             title: `${order.orderKind} ${order.type} Filled: ${sym}`,
-            message: `Auto-executed ${order.type} ${order.shares} ${sym} at $${px.toFixed(2)} (Trigger: $${order.targetPrice.toFixed(2)})${pnlText}`,
+            message: `Auto-executed ${order.type} ${order.shares} ${sym} at ${currPrefix}${px.toFixed(2)} (Trigger: ${currPrefix}${order.targetPrice.toFixed(2)})${pnlText}`,
             price: px
           });
           notificationsEmitted.push({ userId, order, notification: notif });
@@ -1651,8 +1730,18 @@ class DataStore {
           order.status = 'REJECTED';
           order.rejectReason = err.message;
           order.filledAt = new Date().toISOString();
+          portfolioMutated = true;
         }
+      }
+
+      if (portfolioMutated) {
         this.save(true);
+        if (this.isMongoConnected) {
+          await this._persistMongo(
+            Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }),
+            'evaluatePendingOrdersForTick'
+          );
+        }
       }
     }
 
@@ -1752,7 +1841,7 @@ class DataStore {
     user.screenerPresets = [record, ...existing.filter((p) => String(p.name || '').trim().toLowerCase() !== nameLower)].slice(0, 12);
     this.save();
     if (this.isMongoConnected) {
-      User.updateOne({ id: user.id }, { $set: { screenerPresets: user.screenerPresets } }).catch(() => {});
+      User.updateOne({ id: user.id }, { $set: { screenerPresets: user.screenerPresets } }).catch(() => { });
     }
     return user.screenerPresets;
   }
@@ -1764,7 +1853,7 @@ class DataStore {
     user.screenerPresets = existing.filter((p) => p.id !== presetId);
     this.save();
     if (this.isMongoConnected) {
-      User.updateOne({ id: user.id }, { $set: { screenerPresets: user.screenerPresets } }).catch(() => {});
+      User.updateOne({ id: user.id }, { $set: { screenerPresets: user.screenerPresets } }).catch(() => { });
     }
     return user.screenerPresets;
   }
