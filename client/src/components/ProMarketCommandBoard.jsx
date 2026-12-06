@@ -213,15 +213,15 @@ export const ProMarketCommandBoard = React.memo(function ProMarketCommandBoard({
 
     if (moverTab === 'watchlist') {
       const watchSet = new Set((watchlistSymbols || []).map((s) => String(s).toUpperCase()));
-      const list = merged.filter((c) => watchSet.has(String(c.symbol).toUpperCase())).slice(0, 5);
+      const list = merged.filter((c) => watchSet.has(String(c.symbol).toUpperCase())).slice(0, 4);
       if (list.length > 0) return list;
     }
 
     const sorted = [...merged].sort((a, b) => b.changePercent - a.changePercent);
     if (moverTab === 'losers') {
-      return sorted.slice(-5).reverse();
+      return sorted.slice(-4).reverse();
     }
-    return sorted.slice(0, 5);
+    return sorted.slice(0, 4);
   }, [rawCompanies, quotes, moverTab, watchlistSymbols]);
 
   const overviewChart = useMemo(
@@ -517,7 +517,10 @@ export const ProMarketCommandBoard = React.memo(function ProMarketCommandBoard({
       <div className="pro-intel-row-secondary">
         <div className="glass-card pro-panel-card pro-movers-card">
           <div className="pro-panel-header">
-            <h2 className="pro-panel-title">Top Movers &amp; Watchlist</h2>
+            <div className="pro-panel-title-wrap">
+              <TrendingUp size={15} className="pro-panel-icon" />
+              <h2 className="pro-panel-title">Top Movers</h2>
+            </div>
             <div className="pro-period-tabs" role="tablist" aria-label="Top movers filter">
               {[
                 { id: 'gainers', label: 'Gainers' },
@@ -549,14 +552,19 @@ export const ProMarketCommandBoard = React.memo(function ProMarketCommandBoard({
                   onClick={() => onSelectSymbol?.(item.symbol)}
                   title={`Open ${item.symbol} in Workstation`}
                 >
-                  <span className="pro-mover-coin">{String(item.symbol).slice(0, 1)}</span>
-                  <div className="pro-mover-meta">
-                    <span className="pro-mover-sym">{item.symbol}</span>
-                    <span className="pro-mover-px font-mono">{fmtPrice(item.price, item.currency, item.symbol)}</span>
+                  <div className="pro-mover-top">
+                    <div className="pro-mover-ident">
+                      <span className="pro-mover-coin">{String(item.symbol).slice(0, 1)}</span>
+                      <span className="pro-mover-sym">{item.symbol}</span>
+                    </div>
+                    <span className={`pro-mover-pct font-mono ${isPos ? 'is-bull' : 'is-bear'}`}>
+                      {fmtPct(item.changePercent)}
+                    </span>
                   </div>
-                  <span className={`pro-mover-pct font-mono ${isPos ? 'is-bull' : 'is-bear'}`}>
-                    {fmtPct(item.changePercent)}
-                  </span>
+                  <div className="pro-mover-bottom">
+                    <span className="pro-mover-px font-mono">{fmtPrice(item.price, item.currency, item.symbol)}</span>
+                    <ArrowUpRight size={12} className="pro-mover-arrow" />
+                  </div>
                 </button>
               );
             })}
@@ -572,19 +580,27 @@ export const ProMarketCommandBoard = React.memo(function ProMarketCommandBoard({
           </div>
           <div className="pro-quick-grid pro-quick-grid--four">
             <button type="button" className="pro-quick-tile" onClick={() => onFocusScreener?.()}>
-              <Search size={17} className="pro-panel-icon" />
+              <span className="pro-quick-icon-wrap">
+                <Search size={15} />
+              </span>
               <span>Screener</span>
             </button>
             <button type="button" className="pro-quick-tile" onClick={() => onOpenAlertModal?.(activeBenchmark.targetSymbol)}>
-              <Bell size={17} className="pro-panel-icon" />
+              <span className="pro-quick-icon-wrap">
+                <Bell size={15} />
+              </span>
               <span>Alerts</span>
             </button>
             <button type="button" className="pro-quick-tile" onClick={() => onNavigateTab?.('watchlist-alerts')}>
-              <BookmarkCheck size={17} className="pro-panel-icon" />
+              <span className="pro-quick-icon-wrap">
+                <BookmarkCheck size={15} />
+              </span>
               <span>Watchlist</span>
             </button>
             <button type="button" className="pro-quick-tile" onClick={() => onNavigateTab?.('portfolio')}>
-              <Briefcase size={17} className="pro-panel-icon" />
+              <span className="pro-quick-icon-wrap">
+                <Briefcase size={15} />
+              </span>
               <span>Paper Trade</span>
             </button>
           </div>
