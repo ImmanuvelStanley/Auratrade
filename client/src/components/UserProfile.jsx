@@ -5631,39 +5631,69 @@ export function UserProfile({
               </button>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-bear)' }}>Permanently Delete Account</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder='Type DELETE to confirm'
-                  aria-label="Type DELETE to confirm account deletion"
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  style={{ maxWidth: '210px', fontSize: '0.8rem' }}
-                />
-                <input
-                  type="password"
-                  className="input"
-                  placeholder="Current password (if set)"
-                  aria-label="Current password for account deletion"
-                  value={erasurePassword}
-                  onChange={(e) => setErasurePassword(e.target.value)}
-                  style={{ maxWidth: '220px', fontSize: '0.8rem' }}
-                />
+            <div
+              className="profile-erasure-panel"
+              style={{
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: '1rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.85rem'
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-bear)', marginBottom: '0.2rem' }}>
+                  Permanently Delete Account
+                </div>
+                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0 }}>
+                  Irreversibly erases your account, portfolio, watchlists, alerts, and all personal records. This action cannot be undone.
+                </p>
+              </div>
+
+              <div className="profile-delete-grid">
+                <div className="profile-delete-field">
+                  <label htmlFor="profile-delete-confirm" className="profile-delete-label">
+                    Type <span className="font-mono" style={{ color: 'var(--text-bear)', fontWeight: 800 }}>DELETE</span> to confirm
+                  </label>
+                  <input
+                    id="profile-delete-confirm"
+                    type="text"
+                    className="input-field font-mono profile-delete-input"
+                    placeholder="DELETE"
+                    aria-label="Type DELETE to confirm account deletion"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div className="profile-delete-field">
+                  <label htmlFor="profile-delete-password" className="profile-delete-label">
+                    Current Password <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>(optional for Google/Apple)</span>
+                  </label>
+                  <input
+                    id="profile-delete-password"
+                    type="password"
+                    className="input-field profile-delete-input"
+                    placeholder="Enter current password"
+                    aria-label="Current password for account deletion"
+                    value={erasurePassword}
+                    onChange={(e) => setErasurePassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                </div>
+
                 <button
                   type="button"
-                  className="btn btn-bear"
+                  className="btn btn-bear profile-delete-submit"
                   disabled={deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
                   onClick={handleDeleteMyAccount}
-                  style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}
                 >
                   {deletingAccount ? 'Deleting...' : 'Delete My Account'}
                 </button>
               </div>
-              {dataRightsErr && <p style={{ color: 'var(--text-bear)', fontSize: '0.76rem', margin: 0 }}>{dataRightsErr}</p>}
-              {dataRightsMsg && <p style={{ color: 'var(--text-bull)', fontSize: '0.76rem', margin: 0 }}>{dataRightsMsg}</p>}
+              {dataRightsErr && <p style={{ color: 'var(--text-bear)', fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>{dataRightsErr}</p>}
+              {dataRightsMsg && <p style={{ color: 'var(--text-bull)', fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>{dataRightsMsg}</p>}
             </div>
           </div>
 
@@ -5717,70 +5747,6 @@ export function UserProfile({
                 </button>
               )}
             </div>
-          </div>
-
-          {/* Danger Zone — Account Deletion */}
-          <div className="glass-card" style={{ padding: '1.5rem', border: '1px solid rgba(244, 63, 94, 0.4)', background: 'rgba(244,63,94,0.04)' }}>
-            <div style={{ marginBottom: '1rem' }}>
-              <h4 style={{ fontSize: '1rem', fontWeight: 800, color: '#f43f5e', margin: '0 0 0.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                Danger Zone — Permanent Account Deletion
-              </h4>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
-                Permanently and irreversibly deletes your account, watchlist, portfolio, all alerts, and all personal data (GDPR erasure). This cannot be undone.
-              </p>
-            </div>
-            {!['confirm', 'loading', 'error'].includes(deleteStatus) ? (
-              <button
-                type="button"
-                onClick={() => setDeleteStatus('confirm')}
-                style={{ padding: '0.55rem 1.15rem', fontSize: '0.82rem', fontWeight: 700, background: 'rgba(244,63,94,0.15)', border: '1px solid rgba(244,63,94,0.4)', borderRadius: 'var(--radius-sm)', color: '#f87171', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                Delete My Account
-              </button>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxWidth: '480px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#f87171', marginBottom: '0.3rem' }}>Enter your password to confirm</label>
-                  <input
-                    type="password"
-                    value={deletePassword}
-                    onChange={e => setDeletePassword(e.target.value)}
-                    placeholder="Account password"
-                    autoComplete="current-password"
-                    style={{ width: '100%', padding: '0.55rem 0.85rem', background: 'var(--bg-input)', border: '1px solid rgba(244,63,94,0.35)', borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', fontSize: '0.88rem', fontFamily: 'inherit', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#f87171', marginBottom: '0.3rem' }}>Type <strong style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.05em' }}>DELETE MY ACCOUNT</strong> to confirm</label>
-                  <input
-                    type="text"
-                    value={deleteConfirmPhrase}
-                    onChange={e => setDeleteConfirmPhrase(e.target.value)}
-                    placeholder="DELETE MY ACCOUNT"
-                    style={{ width: '100%', padding: '0.55rem 0.85rem', background: 'var(--bg-input)', border: '1px solid rgba(244,63,94,0.35)', borderRadius: 'var(--radius-sm)', color: '#f87171', fontSize: '0.88rem', fontFamily: 'var(--font-mono)', letterSpacing: '0.05em', boxSizing: 'border-box' }}
-                  />
-                </div>
-                {deleteError && <p style={{ color: '#f87171', fontSize: '0.78rem', margin: 0 }}>{deleteError}</p>}
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={handleDeleteAccount}
-                    disabled={deleteStatus === 'loading' || deleteConfirmPhrase !== 'DELETE MY ACCOUNT'}
-                    style={{ padding: '0.55rem 1.15rem', fontSize: '0.82rem', fontWeight: 700, background: deleteConfirmPhrase === 'DELETE MY ACCOUNT' ? '#f43f5e' : 'rgba(244,63,94,0.2)', border: 'none', borderRadius: 'var(--radius-sm)', color: '#ffffff', cursor: deleteConfirmPhrase === 'DELETE MY ACCOUNT' ? 'pointer' : 'not-allowed', opacity: deleteConfirmPhrase !== 'DELETE MY ACCOUNT' ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', transition: 'all 0.2s' }}
-                  >
-                    {deleteStatus === 'loading' && <RefreshCw size={14} className="spin" />}
-                    Permanently Delete Account
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setDeleteStatus(null); setDeleteConfirmPhrase(''); setDeletePassword(''); setDeleteError(''); }}
-                    style={{ padding: '0.55rem 1.15rem', fontSize: '0.82rem', fontWeight: 700, background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', color: 'var(--text-secondary)', cursor: 'pointer' }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}
