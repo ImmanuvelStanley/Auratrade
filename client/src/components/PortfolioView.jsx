@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Briefcase,
   ArrowUpRight,
@@ -15,7 +15,10 @@ import {
   LogOut,
   TrendingUp,
   ShieldCheck,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Upload,
+  Calendar,
+  BarChart3
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
@@ -41,6 +44,57 @@ const formatSharesQty = (val) => {
   return Number.isInteger(num) ? String(num) : String(Math.round(num * 10000) / 10000);
 };
 
+// Newton-Raphson Extended Internal Rate of Return (XIRR) for irregular dated cash flows
+function computeXirr(cashFlows) {
+  if (!Array.isArray(cashFlows) || cashFlows.length < 2) return null;
+  const hasNeg = cashFlows.some((cf) => cf.amount < 0);
+  const hasPos = cashFlows.some((cf) => cf.amount > 0);
+  if (!hasNeg || !hasPos) return null;
+
+  const t0 = cashFlows[0].dateMs;
+  const maxSpanDays = (cashFlows[cashFlows.length - 1].dateMs - t0) / 86400000;
+  if (maxSpanDays < 1) return null;
+
+  let rate = 0.12;
+  for (let iter = 0; iter < 40; iter++) {
+    let npv = 0;
+    let dNpv = 0;
+    for (const cf of cashFlows) {
+      const years = (cf.dateMs - t0) / (365.0 * 86400000);
+      const denom = Math.pow(1 + rate, years);
+      if (!Number.isFinite(denom) || denom <= 0) return null;
+      npv += cf.amount / denom;
+      if (years !== 0) {
+        dNpv -= (years * cf.amount) / (denom * (1 + rate));
+      }
+    }
+    if (Math.abs(npv) < 1e-4) break;
+    if (!Number.isFinite(dNpv) || Math.abs(dNpv) < 1e-9) return null;
+    const nextRate = rate - npv / dNpv;
+    if (!Number.isFinite(nextRate) || nextRate <= -0.99 || nextRate > 50) return null;
+    rate = nextRate;
+  }
+  const pct = rate * 100;
+  return Number.isFinite(pct) && Math.abs(pct) <= 999 ? parseFloat(pct.toFixed(2)) : null;
+}
+
+function parseHoldingsCsv(rawText) {
+  const lines = String(rawText || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const parsed = [];
+  for (const line of lines) {
+    const cols = line.split(/[,\t;]+/).map((c) => c.trim().replace(/^"|"$/g, ''));
+    if (cols.length < 3) continue;
+    const sym = cols[0].toUpperCase();
+    if (!sym || sym === 'SYMBOL' || sym === 'TICKER' || sym === 'INSTRUMENT') continue;
+    const shares = parseFloat(cols[1]);
+    const avgPrice = parseFloat(cols[2]);
+    const curr = cols[3] ? cols[3].toUpperCase() : '';
+    if (!Number.isFinite(shares) || shares <= 0 || !Number.isFinite(avgPrice) || avgPrice <= 0) continue;
+    parsed.push({ symbol: sym, shares, averagePrice: avgPrice, nativeCurrency: curr || undefined });
+  }
+  return parsed.slice(0, 50);
+}
+
 export const PortfolioView = React.memo(function PortfolioView({
   portfolio,
   onOpenTradeModal,
@@ -59,7 +113,48 @@ export const PortfolioView = React.memo(function PortfolioView({
   const [orderTab, setOrderTab] = useState('PENDING'); // 'PENDING' | 'ALL'
   const [txFilter, setTxFilter] = useState('ALL'); // 'ALL' | 'BUY' | 'SELL' | 'DEPOSIT'
   const [showAllTx, setShowAllTx] = useState(false);
-  const [showSpyBenchmark, setShowSpyBenchmark] = useState(true);
+  const [benchmarkKey, setBenchmarkKey] = useState('SPY'); // 'SPY' | '^NSEI' | 'OFF'
+  const [benchmarkCandles, setBenchmarkCandles] = useState([]);
+  const [journalBreakdown, setJournalBreakdown] = useState([]);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [csvImportText, setCsvImportText] = useState('AAPL, 2, 185.50, USD\nRELIANCE, 5, 1280.00, INR');
+  const [importLoading, setImportLoading] = useState(false);
+
+  // Fetch real historical benchmark candles (SPY or NIFTY 50) for authentic curve comparison
+  useEffect(() => {
+    if (benchmarkKey === 'OFF') {
+      setBenchmarkCandles([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/stocks/history/${encodeURIComponent(benchmarkKey)}?range=1M`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.success && Array.isArray(json.candles) && json.candles.length >= 2) {
+          setBenchmarkCandles(json.candles);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [benchmarkKey]);
+
+  // Fetch backend strategy journal analytics when authenticated
+  useEffect(() => {
+    const token = localStorage.getItem('auratrade_token');
+    if (!token || !user?.id) return;
+    let cancelled = false;
+    fetch('/api/portfolio/journal-analytics', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.success && Array.isArray(json.breakdown)) {
+          setJournalBreakdown(json.breakdown);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.id, portfolio?.transactions?.length]);
 
   const traderProfile = (() => {
     try {
@@ -352,6 +447,106 @@ export const PortfolioView = React.memo(function PortfolioView({
   const netGrowthAmount = totalValue - netFundedCapital;
   const netGrowthPercent = (netGrowthAmount / netFundedCapital) * 100;
 
+  // Cash-flow-weighted annualized XIRR (Newton-Raphson)
+  const xirrPercent = useMemo(() => {
+    const sorted = [...(allTransactions || [])].reverse();
+    const earliestTxMs = sorted.length > 0 && sorted[0].timestamp ? Date.parse(sorted[0].timestamp) : NaN;
+    const createdMs = user?.createdAt ? Date.parse(user.createdAt) : NaN;
+    const nowMs = Date.now();
+    const inceptionMs = Number.isFinite(earliestTxMs)
+      ? Math.min(earliestTxMs, Number.isFinite(createdMs) ? createdMs : earliestTxMs)
+      : (Number.isFinite(createdMs) ? createdMs : nowMs - 86400000);
+
+    const flows = [{ amount: -1000.0, dateMs: inceptionMs }];
+    for (const tx of sorted) {
+      const t = String(tx.type || '').toUpperCase();
+      const ts = tx.timestamp ? Date.parse(tx.timestamp) : NaN;
+      if (!Number.isFinite(ts)) continue;
+      if (t === 'DEPOSIT') {
+        const amt = Number(tx.price || tx.amount || 0);
+        if (amt > 0) flows.push({ amount: -amt, dateMs: ts });
+      } else if (t === 'WITHDRAW') {
+        const amt = Number(tx.price || tx.amount || 0);
+        if (amt > 0) flows.push({ amount: amt, dateMs: ts });
+      }
+    }
+    flows.push({ amount: Math.max(0.01, totalValue), dateMs: nowMs });
+    return computeXirr(flows);
+  }, [allTransactions, totalValue, user?.createdAt]);
+
+  // 42-Day (6-Week) Daily Realized P&L Calendar Heatmap
+  const pnlHeatmapDays = useMemo(() => {
+    const byDate = new Map();
+    for (const tx of allTransactions || []) {
+      if (tx.type !== 'SELL' || tx.realizedPnL === null || tx.realizedPnL === undefined || !tx.timestamp) continue;
+      const key = new Date(tx.timestamp).toISOString().slice(0, 10);
+      const prev = byDate.get(key) || { pnl: 0, trades: 0 };
+      prev.pnl += Number(tx.realizedPnL) || 0;
+      prev.trades += 1;
+      byDate.set(key, prev);
+    }
+    const days = [];
+    const today = new Date();
+    for (let i = 41; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 86400000);
+      const key = d.toISOString().slice(0, 10);
+      const rec = byDate.get(key) || { pnl: 0, trades: 0 };
+      days.push({
+        key,
+        label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        pnl: parseFloat(rec.pnl.toFixed(2)),
+        trades: rec.trades
+      });
+    }
+    return days;
+  }, [allTransactions]);
+
+  // Strategy Journal Breakdown (prefers backend /journal-analytics, falls back to local transactions)
+  const effectiveJournalBreakdown = useMemo(() => {
+    if (Array.isArray(journalBreakdown) && journalBreakdown.length > 0) return journalBreakdown;
+    const map = {};
+    for (const tx of allTransactions || []) {
+      if (tx.type !== 'BUY' && tx.type !== 'SELL') continue;
+      const tag = tx.strategyTag || 'Untagged';
+      if (!map[tag]) map[tag] = { strategy: tag, trades: 0, closedTrades: 0, wins: 0, realizedPnL: 0 };
+      map[tag].trades += 1;
+      if (tx.type === 'SELL' && tx.realizedPnL !== null && tx.realizedPnL !== undefined) {
+        const pnl = Number(tx.realizedPnL) || 0;
+        map[tag].closedTrades += 1;
+        if (pnl > 0) map[tag].wins += 1;
+        map[tag].realizedPnL = parseFloat((map[tag].realizedPnL + pnl).toFixed(2));
+      }
+    }
+    return Object.values(map).map((s) => ({
+      ...s,
+      winRate: s.closedTrades > 0 ? parseFloat(((s.wins / s.closedTrades) * 100).toFixed(1)) : null
+    }));
+  }, [journalBreakdown, allTransactions]);
+
+  const parsedCsvPreview = useMemo(() => parseHoldingsCsv(csvImportText), [csvImportText]);
+
+  const handleImportCsvHoldings = async () => {
+    if (parsedCsvPreview.length === 0) return;
+    setImportLoading(true);
+    setActionBanner(null);
+    try {
+      const res = await fetch('/api/portfolio/import-holdings', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ holdings: parsedCsvPreview })
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'CSV holdings import failed');
+      setShowImportModal(false);
+      setActionBanner({ type: 'success', text: json.message || `Imported ${parsedCsvPreview.length} holdings.` });
+      if (onTradeComplete) await onTradeComplete();
+    } catch (err) {
+      setActionBanner({ type: 'error', text: err.message });
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
   return (
     <div className="motion-entry" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
       <PaperTradingRibbon />
@@ -512,24 +707,49 @@ export const PortfolioView = React.memo(function PortfolioView({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', fontSize: '0.74rem' }}>
-            <button
-              type="button"
-              onClick={() => setShowSpyBenchmark((v) => !v)}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.74rem' }}>
+            <div style={{ display: 'inline-flex', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '2px', gap: '2px' }}>
+              {[
+                { key: 'SPY', label: 'vs SPY' },
+                { key: '^NSEI', label: 'vs NIFTY 50' },
+                { key: 'OFF', label: 'Off' }
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setBenchmarkKey(opt.key)}
+                  style={{
+                    padding: '0.22rem 0.52rem',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: benchmarkKey === opt.key ? 'rgba(99, 102, 241, 0.22)' : 'transparent',
+                    color: benchmarkKey === opt.key ? '#a5b4fc' : 'var(--text-muted)',
+                    fontWeight: 700,
+                    fontSize: '0.7rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div
               style={{
-                padding: '0.26rem 0.6rem',
+                padding: '0.28rem 0.65rem',
                 borderRadius: '8px',
-                background: showSpyBenchmark ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-subtle)',
-                border: `1px solid ${showSpyBenchmark ? 'rgba(99, 102, 241, 0.45)' : 'var(--border-subtle)'}`,
-                color: showSpyBenchmark ? '#a5b4fc' : 'var(--text-muted)',
-                fontWeight: 700,
-                fontSize: '0.72rem',
-                cursor: 'pointer'
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-subtle)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem'
               }}
-              title="Toggle S&P 500 (SPY) benchmark return curve"
+              title="Cash-flow-weighted annualized Extended Internal Rate of Return (XIRR)"
             >
-              {showSpyBenchmark ? '✓ vs SPY Benchmark' : '+ vs SPY Benchmark'}
-            </button>
+              <span style={{ color: 'var(--text-muted)' }}>XIRR:</span>
+              <strong className={`font-mono ${xirrPercent === null ? '' : xirrPercent >= 0 ? 'text-bull' : 'text-bear'}`}>
+                {xirrPercent !== null ? `${xirrPercent >= 0 ? '+' : ''}${xirrPercent.toFixed(1)}% p.a.` : 'N/A (<1d)'}
+              </strong>
+            </div>
             <div
               style={{
                 padding: '0.28rem 0.65rem',
@@ -701,20 +921,34 @@ export const PortfolioView = React.memo(function PortfolioView({
                       </linearGradient>
                     </defs>
                     <path d={areaD} fill="url(#nav-grad)" />
-                    {showSpyBenchmark && coords.length >= 2 && (() => {
-                      const spyChgPct = Number(quotes?.SPY?.changePercent ?? 1.45);
-                      const spyEndVal = 1000 * (1 + spyChgPct / 100);
-                      const spyPath = coords
-                        .map((c, idx) => {
-                          const frac = idx / Math.max(1, coords.length - 1);
-                          const valAtPt = 1000 + (spyEndVal - 1000) * frac;
-                          const yPx = Math.max(padY, Math.min(height - padY, height - padY - ((valAtPt - minVal) / range) * plotH));
-                          return `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${yPx.toFixed(1)}`;
-                        })
-                        .join(' ');
+                    {benchmarkKey !== 'OFF' && coords.length >= 2 && (() => {
+                      let benchPath = '';
+                      if (benchmarkCandles.length >= 2) {
+                        const firstClose = Number(benchmarkCandles[0].close) || 1;
+                        benchPath = benchmarkCandles
+                          .map((bar, idx) => {
+                            const frac = idx / Math.max(1, benchmarkCandles.length - 1);
+                            const xPx = padX + frac * plotW;
+                            const valAtPt = 1000 * (Number(bar.close || firstClose) / firstClose);
+                            const yPx = Math.max(padY, Math.min(height - padY, height - padY - ((valAtPt - minVal) / range) * plotH));
+                            return `${idx === 0 ? 'M' : 'L'} ${xPx.toFixed(1)} ${yPx.toFixed(1)}`;
+                          })
+                          .join(' ');
+                      } else {
+                        const fallbackChg = Number(quotes?.[benchmarkKey]?.changePercent ?? 1.2);
+                        const endVal = 1000 * (1 + fallbackChg / 100);
+                        benchPath = coords
+                          .map((c, idx) => {
+                            const frac = idx / Math.max(1, coords.length - 1);
+                            const valAtPt = 1000 + (endVal - 1000) * frac;
+                            const yPx = Math.max(padY, Math.min(height - padY, height - padY - ((valAtPt - minVal) / range) * plotH));
+                            return `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${yPx.toFixed(1)}`;
+                          })
+                          .join(' ');
+                      }
                       return (
                         <path
-                          d={spyPath}
+                          d={benchPath}
                           fill="none"
                           stroke="#818cf8"
                           strokeWidth="1.8"
@@ -1256,6 +1490,17 @@ export const PortfolioView = React.memo(function PortfolioView({
             <button
               type="button"
               className="btn btn-secondary"
+              onClick={() => setShowImportModal(true)}
+              style={{ fontSize: '0.78rem', padding: '0.38rem 0.72rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+              title="Import external broker holdings via CSV (Symbol, Shares, AvgPrice)"
+            >
+              <Upload size={13} style={{ color: 'var(--accent-cyan)' }} />
+              <span>Import CSV</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
               onClick={() => setShowDepositModal(true)}
               style={{ fontSize: '0.78rem', padding: '0.38rem 0.72rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
             >
@@ -1636,6 +1881,169 @@ export const PortfolioView = React.memo(function PortfolioView({
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Pro Analytics Grid: Daily P&L Calendar Heatmap & Strategy Journal Performance */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+        {/* Daily Realized P&L Calendar Heatmap (Last 42 Days) */}
+        <div className="glass-card" style={{ padding: '1.15rem 1.3rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+              <Calendar size={16} style={{ color: 'var(--accent-cyan)' }} />
+              <span>Daily P&amp;L Calendar Heatmap (6 Weeks)</span>
+            </div>
+            <span className="font-mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Realized P&amp;L</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.32rem' }}>
+            {pnlHeatmapDays.map((day) => {
+              const hasTrades = day.trades > 0;
+              const isPos = day.pnl > 0;
+              const isNeg = day.pnl < 0;
+              const intensity = Math.min(1, Math.abs(day.pnl) / 120);
+              const bg = !hasTrades
+                ? 'var(--bg-subtle)'
+                : isPos
+                  ? `rgba(16, 185, 129, ${(0.18 + intensity * 0.62).toFixed(2)})`
+                  : isNeg
+                    ? `rgba(244, 63, 94, ${(0.18 + intensity * 0.62).toFixed(2)})`
+                    : 'rgba(148, 163, 184, 0.22)';
+              return (
+                <div
+                  key={day.key}
+                  title={`${day.label} (${day.key}): ${hasTrades ? `${fmtSignedMoney(day.pnl)} across ${day.trades} exit${day.trades === 1 ? '' : 's'}` : 'No closed trades'}`}
+                  style={{
+                    height: '28px',
+                    borderRadius: '5px',
+                    background: bg,
+                    border: `1px solid ${hasTrades ? (isPos ? 'rgba(16, 185, 129, 0.45)' : isNeg ? 'rgba(244, 63, 94, 0.45)' : 'var(--border-subtle)') : 'var(--border-subtle)'}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '0.62rem',
+                    fontFamily: 'var(--font-mono)',
+                    fontWeight: hasTrades ? 800 : 500,
+                    color: hasTrades ? '#ffffff' : 'var(--text-muted)'
+                  }}
+                >
+                  {day.key.slice(-2)}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+            <span>Hover any day for realized P&amp;L &amp; trade count</span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ width: '9px', height: '9px', borderRadius: '2px', background: 'rgba(244, 63, 94, 0.65)', display: 'inline-block' }} /> Loss
+              <span style={{ width: '9px', height: '9px', borderRadius: '2px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'inline-block' }} /> Flat
+              <span style={{ width: '9px', height: '9px', borderRadius: '2px', background: 'rgba(16, 185, 129, 0.7)', display: 'inline-block' }} /> Gain
+            </div>
+          </div>
+        </div>
+
+        {/* Strategy Journal Analytics Breakdown */}
+        <div className="glass-card" style={{ padding: '1.15rem 1.3rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+              <BarChart3 size={16} style={{ color: 'var(--accent-indigo)' }} />
+              <span>Strategy Journal Analytics</span>
+            </div>
+            <span className="font-mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+              {effectiveJournalBreakdown.length} {effectiveJournalBreakdown.length === 1 ? 'Tag' : 'Tags'}
+            </span>
+          </div>
+          {effectiveJournalBreakdown.length === 0 ? (
+            <div style={{ padding: '1.35rem 0.75rem', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)', background: 'var(--bg-subtle)', borderRadius: '8px', border: '1px dashed var(--border-subtle)' }}>
+              Tag trades with a strategy (<strong>Breakout</strong>, <strong>Swing</strong>, <strong>Value</strong>, <strong>Earnings</strong>) in the Trade ticket to track Win Rate &amp; Realized P&amp;L by setup.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="custom-table" style={{ width: '100%', fontSize: '0.76rem' }}>
+                <thead>
+                  <tr>
+                    <th>Strategy</th>
+                    <th style={{ textAlign: 'right' }}>Trades</th>
+                    <th style={{ textAlign: 'right' }}>Win Rate</th>
+                    <th style={{ textAlign: 'right' }}>Realized P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {effectiveJournalBreakdown.map((row) => (
+                    <tr key={row.strategy}>
+                      <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{row.strategy}</td>
+                      <td className="font-mono" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>
+                        {row.trades} {row.closedTrades > 0 ? `(${row.closedTrades} cl.)` : ''}
+                      </td>
+                      <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: row.winRate !== null && row.winRate >= 50 ? 'var(--bull-green)' : 'var(--text-secondary)' }}>
+                        {row.winRate !== null ? `${row.winRate.toFixed(1)}%` : '—'}
+                      </td>
+                      <td className={`font-mono ${Number(row.realizedPnL) >= 0 ? 'text-bull' : 'text-bear'}`} style={{ textAlign: 'right', fontWeight: 700 }}>
+                        {fmtSignedMoney(row.realizedPnL)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* CSV Holdings Import Modal */}
+      {showImportModal && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setShowImportModal(false)}>
+          <div className="modal-card" style={{ maxWidth: '540px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
+            <div className="glass-card-header">
+              <div className="glass-card-title">
+                <Upload size={17} style={{ color: 'var(--accent-cyan)' }} />
+                <span>Import Broker Holdings (CSV)</span>
+              </div>
+              <button type="button" className="btn-icon" onClick={() => setShowImportModal(false)} aria-label="Close import dialog">
+                <XCircle size={16} />
+              </button>
+            </div>
+            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                Upload a CSV file or paste rows as <code className="font-mono">Symbol, Shares, AvgPrice, Currency</code> (Currency optional — auto-detected for NSE/US/EU tickers and FX-converted to USD).
+              </div>
+              <input
+                type="file"
+                accept=".csv,.txt"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => setCsvImportText(String(reader.result || ''));
+                  reader.readAsText(file);
+                }}
+                style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}
+              />
+              <textarea
+                rows={5}
+                className="input-field font-mono"
+                value={csvImportText}
+                onChange={(e) => setCsvImportText(e.target.value)}
+                placeholder={'AAPL, 5, 192.50, USD\nRELIANCE, 10, 1285.00, INR'}
+                style={{ width: '100%', padding: '0.6rem', fontSize: '0.76rem', resize: 'vertical' }}
+              />
+              <div style={{ fontSize: '0.72rem', color: parsedCsvPreview.length > 0 ? 'var(--bull-green)' : 'var(--warning-amber)', fontWeight: 700 }}>
+                {parsedCsvPreview.length > 0
+                  ? `Ready to import ${parsedCsvPreview.length} valid position${parsedCsvPreview.length === 1 ? '' : 's'}: ${parsedCsvPreview.slice(0, 4).map((p) => `${p.symbol} (${p.shares})`).join(', ')}${parsedCsvPreview.length > 4 ? '…' : ''}`
+                  : 'Enter at least one valid row (Symbol, Shares, AvgPrice).'}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowImportModal(false)}>Cancel</button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={importLoading || parsedCsvPreview.length === 0}
+                  onClick={handleImportCsvHoldings}
+                >
+                  {importLoading ? 'Importing...' : `Import ${parsedCsvPreview.length} Holding${parsedCsvPreview.length === 1 ? '' : 's'}`}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

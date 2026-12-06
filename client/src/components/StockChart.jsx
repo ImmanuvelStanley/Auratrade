@@ -387,6 +387,7 @@ export const StockChart = React.memo(function StockChart({
   onOpenAutoPredictor,
   onOpenTradeModal,
   onOpenAlertModal,
+  transactions = [],
   isActive = true
 }) {
   const { theme } = useTheme();
@@ -421,7 +422,7 @@ export const StockChart = React.memo(function StockChart({
   const tickerTimeRef = useRef(null);
   const lastInspectMetaRef = useRef({ timeStr: '', isHistorical: false });
 
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const readWorkstationPrefs = () => {
     try {
       const scopedKey = user?.id ? `trader_workstation_prefs_${user.id}` : 'trader_workstation_prefs_guest';
@@ -434,10 +435,13 @@ export const StockChart = React.memo(function StockChart({
       return null;
     }
   };
-  const mapChartTypePref = (val) => (val === 'candlestick' || val === 'candle' ? 'candle' : 'area');
+  const mapChartTypePref = (val) => (val === 'candlestick' || val === 'candle' ? 'candle' : val === 'hollow' ? 'hollow' : val === 'heikin_ashi' ? 'heikin_ashi' : 'area');
 
   const [range, setRange] = useState(() => readWorkstationPrefs()?.defaultChartInterval || '1D');
-  const [chartType, setChartType] = useState(() => mapChartTypePref(readWorkstationPrefs()?.defaultChartType)); // 'area' | 'candle'
+  const [barInterval, setBarInterval] = useState(''); // '' (auto) | '1m' | '5m' | '15m' | '1h' | '1d' | '1wk'
+  const [chartType, setChartType] = useState(() => mapChartTypePref(readWorkstationPrefs()?.defaultChartType)); // 'area' | 'candle' | 'hollow' | 'heikin_ashi'
+  const [earningsMarkers, setEarningsMarkers] = useState([]);
+  const [drawingsCloudSynced, setDrawingsCloudSynced] = useState(false);
   const [showWatermark, setShowWatermark] = useState(() => readWorkstationPrefs()?.showChartWatermarks !== false);
   const liveQuoteRef = useRef(liveQuote);
   liveQuoteRef.current = liveQuote;
@@ -546,9 +550,11 @@ export const StockChart = React.memo(function StockChart({
   });
   const [isLogScale, setIsLogScale] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [drawTool, setDrawTool] = useState(null); // null | 'trendline' | 'hline' | 'fib'
+  const [drawTool, setDrawTool] = useState(null); // null | 'trendline' | 'hline' | 'fib' | 'measure' | 'rr'
   const [pendingTrendPoint, setPendingTrendPoint] = useState(null);
   const drawingStorageKey = `auratrade_drawings_${symbol}_${range}`;
+  const cloudDrawingKey = `${symbol}_${range}`;
+  const drawingsHydratingRef = useRef(false);
   const [drawings, setDrawings] = useState(() => {
     try {
       const saved = localStorage.getItem(`auratrade_drawings_${symbol}_${range}`);
@@ -561,17 +567,45 @@ export const StockChart = React.memo(function StockChart({
   const [compareSymbol, setCompareSymbol] = useState('');
   const [compareSeries, setCompareSeries] = useState(null);
 
+  // Load saved drawings from localStorage + cloud MongoDB sync when signed in
   useEffect(() => {
+    let localList = [];
     try {
       const saved = localStorage.getItem(drawingStorageKey);
       const parsed = saved ? JSON.parse(saved) : [];
-      setDrawings(Array.isArray(parsed) ? parsed : []);
+      localList = Array.isArray(parsed) ? parsed : [];
     } catch {
-      setDrawings([]);
+      localList = [];
     }
+    drawingsHydratingRef.current = true;
+    setDrawings(localList);
     setPendingTrendPoint(null);
     setDrawTool(null);
-  }, [drawingStorageKey]);
+    setDrawingsCloudSynced(false);
+
+    let cancelled = false;
+    if (token) {
+      fetch(`/api/auth/chart-drawings/${encodeURIComponent(cloudDrawingKey)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (!cancelled && json?.success && Array.isArray(json.drawings) && json.drawings.length > 0) {
+            drawingsHydratingRef.current = true;
+            setDrawings(json.drawings);
+            setDrawingsCloudSynced(true);
+            try { localStorage.setItem(drawingStorageKey, JSON.stringify(json.drawings)); } catch {}
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          setTimeout(() => { drawingsHydratingRef.current = false; }, 100);
+        });
+    } else {
+      setTimeout(() => { drawingsHydratingRef.current = false; }, 60);
+    }
+    return () => { cancelled = true; };
+  }, [drawingStorageKey, cloudDrawingKey, token]);
 
   useEffect(() => {
     try {
@@ -581,7 +615,36 @@ export const StockChart = React.memo(function StockChart({
         localStorage.removeItem(drawingStorageKey);
       }
     } catch {}
-  }, [drawings, drawingStorageKey]);
+
+    if (!token || drawingsHydratingRef.current) return;
+    const syncTimer = setTimeout(() => {
+      fetch(`/api/auth/chart-drawings/${encodeURIComponent(cloudDrawingKey)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ drawings })
+      })
+        .then((r) => { if (r.ok) setDrawingsCloudSynced(true); })
+        .catch(() => {});
+    }, 600);
+    return () => clearTimeout(syncTimer);
+  }, [drawings, drawingStorageKey, cloudDrawingKey, token]);
+
+  // Fetch earnings dates lightly for chart event markers
+  useEffect(() => {
+    if (!symbol) return;
+    let cancelled = false;
+    fetch(`/api/stocks/company-intel/${encodeURIComponent(symbol)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.success && Array.isArray(json.earnings)) {
+          setEarningsMarkers(json.earnings.filter((e) => e && e.date));
+        } else if (!cancelled) {
+          setEarningsMarkers([]);
+        }
+      })
+      .catch(() => { if (!cancelled) setEarningsMarkers([]); });
+    return () => { cancelled = true; };
+  }, [symbol]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -624,16 +687,16 @@ export const StockChart = React.memo(function StockChart({
   const panOffsetRef = useRef(0);
   const touchStartRef = useRef(null);
 
-  // Fetch historical candles when symbol or range changes (instant zero-latency switch + background sync)
+  // Fetch historical candles when symbol, range, or explicit intraday interval changes
   useEffect(() => {
     let isMounted = true;
-    const cacheKey = `${symbol}_${range}`;
+    const cacheKey = `${symbol}_${range}_${barInterval || 'auto'}`;
     const cached = candleHistoryCache.get(cacheKey);
     const currentLivePrice = liveQuoteRef.current?.price;
 
     if (cached && cached.length > 0) {
       setCandles(normalizeAndAnchorCandles(cached, currentLivePrice, range, symbol));
-    } else {
+    } else if (!barInterval) {
       const instantSeries = generateCandles(symbol, range, currentLivePrice);
       candleHistoryCache.set(cacheKey, instantSeries);
       setCandles(instantSeries);
@@ -642,15 +705,24 @@ export const StockChart = React.memo(function StockChart({
 
     async function loadCandles() {
       try {
-        const res = await fetch(`/api/stocks/history/${encodeURIComponent(symbol)}?range=${range}`);
+        const intervalQs = barInterval ? `&interval=${encodeURIComponent(barInterval)}` : '';
+        const res = await fetch(`/api/stocks/history/${encodeURIComponent(symbol)}?range=${encodeURIComponent(range)}${intervalQs}`);
         const json = await res.json();
         if (isMounted && json.success && Array.isArray(json.candles) && json.candles.length > 0) {
-          const normalized = normalizeAndAnchorCandles(
-            json.candles,
-            liveQuoteRef.current?.price,
-            range,
-            symbol
-          );
+          const normalized = barInterval
+            ? json.candles.map((bar, idx) => {
+                const ts = bar.timestamp || (typeof bar.time === 'number' ? bar.time * 1000 : Date.parse(bar.time)) || (Date.now() - (json.candles.length - 1 - idx) * 60000);
+                return {
+                  time: Math.floor(ts / 1000),
+                  timestamp: ts,
+                  open: Number(bar.open) || Number(bar.close) || 100,
+                  high: Number(bar.high) || Number(bar.close) || 100,
+                  low: Number(bar.low) || Number(bar.close) || 100,
+                  close: Number(bar.close) || 100,
+                  volume: Math.max(12000, Number(bar.volume) || 120000)
+                };
+              })
+            : normalizeAndAnchorCandles(json.candles, liveQuoteRef.current?.price, range, symbol);
           candleHistoryCache.set(cacheKey, normalized);
           setCandles(normalized);
         }
@@ -666,7 +738,7 @@ export const StockChart = React.memo(function StockChart({
       isMounted = false;
       if (pointerRafRef.current) cancelAnimationFrame(pointerRafRef.current);
     };
-  }, [symbol, range]);
+  }, [symbol, range, barInterval]);
 
   const applyLiveQuoteUpdate = useCallback((quote) => {
     if (!quote || !quote.price) return;
@@ -1315,6 +1387,85 @@ export const StockChart = React.memo(function StockChart({
             ctx.fillText(`${lvl.label} (${pLvl.toFixed(2)})`, leftX + 6, fy - 3);
           });
           ctx.restore();
+        } else if (item.type === 'measure') {
+          const x1 = toVisibleX(item.i1);
+          const y1 = getY(item.p1);
+          const x2 = toVisibleX(item.i2);
+          const y2 = getY(item.p2);
+          const diff = Number(item.p2) - Number(item.p1);
+          const pct = Number(item.p1) > 0 ? (diff / Number(item.p1)) * 100 : 0;
+          const barsSpan = Math.abs(Math.round(item.i2 - item.i1));
+          const isUp = diff >= 0;
+          const leftX = Math.min(x1, x2);
+          const topY = Math.min(y1, y2);
+          const boxW = Math.max(6, Math.abs(x2 - x1));
+          const boxH = Math.max(6, Math.abs(y2 - y1));
+          ctx.save();
+          ctx.fillStyle = isUp ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)';
+          ctx.strokeStyle = isUp ? '#10b981' : '#f43f5e';
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(leftX, topY, boxW, boxH);
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(leftX, topY, boxW, boxH);
+          ctx.setLineDash([]);
+          const txt = `${diff >= 0 ? '+' : ''}${chartCurr}${diff.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) • ${barsSpan} bars`;
+          ctx.font = 'bold 10px monospace';
+          const tw = ctx.measureText(txt).width + 12;
+          const pillX = Math.min(padding.left + chartW - tw - 4, Math.max(padding.left + 4, leftX + boxW / 2 - tw / 2));
+          const pillY = Math.max(padding.top + 4, topY - 20);
+          ctx.fillStyle = isUp ? '#059669' : '#e11d48';
+          ctx.fillRect(pillX, pillY, tw, 17);
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'left';
+          ctx.fillText(txt, pillX + 6, pillY + 12);
+          ctx.restore();
+        } else if (item.type === 'rr') {
+          const x1 = toVisibleX(item.i1);
+          const x2 = toVisibleX(item.i2);
+          const leftX = Math.max(padding.left, Math.min(x1, x2));
+          const rightX = Math.min(padding.left + chartW, Math.max(leftX + 70, Math.max(x1, x2)));
+          const entry = Number(item.p1);
+          const target = Number(item.p2);
+          const reward = target - entry;
+          const stop = entry - reward * 0.5;
+          const entryY = getY(entry);
+          const targetY = getY(target);
+          const stopY = getY(stop);
+          const rewardPct = entry > 0 ? Math.abs((target - entry) / entry) * 100 : 0;
+          const riskPct = entry > 0 ? Math.abs((entry - stop) / entry) * 100 : 0;
+          const rrRatio = riskPct > 0 ? rewardPct / riskPct : 2.0;
+          ctx.save();
+          // Green Reward Zone
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+          ctx.fillRect(leftX, Math.min(entryY, targetY), rightX - leftX, Math.abs(targetY - entryY));
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(leftX, Math.min(entryY, targetY), rightX - leftX, Math.abs(targetY - entryY));
+          // Red Risk Zone
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+          ctx.fillRect(leftX, Math.min(entryY, stopY), rightX - leftX, Math.abs(stopY - entryY));
+          ctx.strokeStyle = '#f43f5e';
+          ctx.strokeRect(leftX, Math.min(entryY, stopY), rightX - leftX, Math.abs(stopY - entryY));
+          // Entry Line
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.beginPath();
+          ctx.moveTo(leftX, entryY);
+          ctx.lineTo(rightX, entryY);
+          ctx.stroke();
+          // R:R Label Pill
+          const rrTxt = `R:R ${rrRatio.toFixed(2)} | TP ${chartCurr}${target.toFixed(2)} (+${rewardPct.toFixed(1)}%) | SL ${chartCurr}${stop.toFixed(2)} (-${riskPct.toFixed(1)}%)`;
+          ctx.font = 'bold 9.5px monospace';
+          const tw = ctx.measureText(rrTxt).width + 10;
+          const pillX = Math.min(padding.left + chartW - tw - 4, leftX);
+          const pillY = Math.max(padding.top + 4, Math.min(targetY, stopY) - 18);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(pillX, pillY, tw, 16);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.strokeRect(pillX, pillY, tw, 16);
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'left';
+          ctx.fillText(rrTxt, pillX + 5, pillY + 11.5);
+          ctx.restore();
         } else {
           const x1 = toVisibleX(item.i1);
           const y1 = getY(item.p1);
@@ -1411,10 +1562,20 @@ export const StockChart = React.memo(function StockChart({
       ctx.lineWidth = 1.8;
       ctx.stroke();
     } else {
-      // Candlestick rendering with dynamic width based on zoom level
+      // Candlestick rendering (Standard, Hollow Candles, or Heikin-Ashi)
       const candleW = Math.max(3, Math.min(22, (plotW / (visibleCandles.length || 1)) * 0.68));
+      const renderBars = chartType === 'heikin_ashi'
+        ? visibleCandles.reduce((acc, bar, idx) => {
+            const haClose = (bar.open + bar.high + bar.low + bar.close) / 4;
+            const haOpen = idx === 0 ? (bar.open + bar.close) / 2 : (acc[idx - 1].open + acc[idx - 1].close) / 2;
+            const haHigh = Math.max(bar.high, haOpen, haClose);
+            const haLow = Math.min(bar.low, haOpen, haClose);
+            acc.push({ ...bar, open: haOpen, high: haHigh, low: haLow, close: haClose });
+            return acc;
+          }, [])
+        : visibleCandles;
 
-      visibleCandles.forEach((c, idx) => {
+      renderBars.forEach((c, idx) => {
         const x = getX(idx);
         const yOpen = getY(c.open);
         const yClose = getY(c.close);
@@ -1436,11 +1597,19 @@ export const StockChart = React.memo(function StockChart({
         const top = Math.min(yOpen, yClose);
         const barH = Math.max(2, Math.abs(yClose - yOpen));
 
-        ctx.fillStyle = color;
-        ctx.fillRect(x - candleW / 2, top, candleW, barH);
+        if (chartType === 'hollow' && bull) {
+          ctx.fillStyle = theme === 'light' ? '#ffffff' : '#0b1220';
+          ctx.fillRect(x - candleW / 2, top, candleW, barH);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(x - candleW / 2, top, candleW, barH);
+        } else {
+          ctx.fillStyle = color;
+          ctx.fillRect(x - candleW / 2, top, candleW, barH);
+        }
 
         // Real-time pulse dot on the active live candle (only when at live edge)
-        if (idx === visibleCandles.length - 1 && clampedPan === 0) {
+        if (idx === renderBars.length - 1 && clampedPan === 0) {
           ctx.beginPath();
           ctx.arc(x, yClose, 4.5, 0, Math.PI * 2);
           ctx.fillStyle = color;
@@ -1450,6 +1619,72 @@ export const StockChart = React.memo(function StockChart({
           ctx.stroke();
         }
       });
+    }
+
+    // Trade Execution Markers (B/S) & Earnings Event Markers (E) on Chart Timeline
+    if (visibleCandles.length >= 2) {
+      const symUpper = String(symbol || '').toUpperCase();
+      const firstMs = visibleCandles[0].timestamp || visibleCandles[0].time * 1000;
+      const lastMs = visibleCandles[visibleCandles.length - 1].timestamp || visibleCandles[visibleCandles.length - 1].time * 1000;
+      const findNearestCandleIdx = (targetMs) => {
+        if (!Number.isFinite(targetMs) || targetMs < firstMs - 86400000 || targetMs > lastMs + 86400000) return -1;
+        let bestIdx = 0;
+        let bestDiff = Infinity;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const cMs = visibleCandles[i].timestamp || visibleCandles[i].time * 1000;
+          const d = Math.abs(cMs - targetMs);
+          if (d < bestDiff) { bestDiff = d; bestIdx = i; }
+        }
+        return bestIdx;
+      };
+
+      const matchingTxs = Array.isArray(transactions)
+        ? transactions.filter((t) => String(t?.symbol || '').toUpperCase() === symUpper && (t.type === 'BUY' || t.type === 'SELL')).slice(0, 12)
+        : [];
+      if (matchingTxs.length > 0) {
+        ctx.save();
+        matchingTxs.forEach((tx) => {
+          const txMs = Date.parse(tx.timestamp || '');
+          const idx = findNearestCandleIdx(txMs);
+          if (idx < 0) return;
+          const bar = visibleCandles[idx];
+          const mx = getX(idx);
+          const isBuy = tx.type === 'BUY';
+          const my = isBuy ? Math.min(padding.top + chartH - 12, getY(bar.low) + 14) : Math.max(padding.top + 12, getY(bar.high) - 14);
+          ctx.beginPath();
+          ctx.arc(mx, my, 7.5, 0, Math.PI * 2);
+          ctx.fillStyle = isBuy ? '#10b981' : '#f43f5e';
+          ctx.fill();
+          ctx.strokeStyle = theme === 'light' ? '#ffffff' : '#0f172a';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.font = 'bold 9px monospace';
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.fillText(isBuy ? 'B' : 'S', mx, my + 3);
+        });
+        ctx.restore();
+      }
+
+      if (Array.isArray(earningsMarkers) && earningsMarkers.length > 0) {
+        ctx.save();
+        earningsMarkers.forEach((em) => {
+          const eMs = Date.parse(em.date);
+          const idx = findNearestCandleIdx(eMs);
+          if (idx < 0) return;
+          const mx = getX(idx);
+          const my = padding.top + chartH - 11;
+          ctx.beginPath();
+          ctx.arc(mx, my, 7.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fill();
+          ctx.font = 'bold 9px monospace';
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'center';
+          ctx.fillText('E', mx, my + 3);
+        });
+        ctx.restore();
+      }
     }
 
     // Draw Locked Profit Target, Protective Stop Loss Floor & Asymmetric Shaded Corridor
@@ -1520,7 +1755,7 @@ export const StockChart = React.memo(function StockChart({
 
       ctx.restore();
     }
-  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, drawings, pendingTrendPoint, isFullscreen, isActive]);
+  }, [visibleCandles, chartType, lockedAsset, symbol, range, canvasDimensions.width, canvasDimensions.height, theme, clampedPan, indicators, compareSeries, candles, showWatermark, isLogScale, drawings, pendingTrendPoint, isFullscreen, isActive, transactions, earningsMarkers]);
 
   // Imperative overlay crosshair renderer: runs in <0.05ms directly inside pointer rAF with zero React delay
   const drawOverlayCrosshair = useCallback((point) => {
@@ -2097,33 +2332,69 @@ export const StockChart = React.memo(function StockChart({
 
         {/* Right Chart Actions: Timeframes, Type & Auto Predictor */}
         <div className="chart-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0, flexWrap: 'wrap' }}>
-          {/* Chart Type Toggle */}
+          {/* Chart Type Toggle (Area | Candles | Hollow | Heikin-Ashi) */}
           <div className="chart-type-toggle" style={{ display: 'flex', background: 'var(--bg-input)', padding: '2px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', flexShrink: 0 }}>
             <button
               className={`btn-icon ${chartType === 'area' ? 'btn-primary' : ''}`}
-              style={{ padding: '0.3rem 0.5rem', borderRadius: 'var(--radius-sm)' }}
+              style={{ padding: '0.28rem 0.45rem', borderRadius: 'var(--radius-sm)' }}
               title="Area Line Chart"
               onClick={() => setChartType('area')}
             >
-              <LineChartIcon size={15} />
+              <LineChartIcon size={14} />
             </button>
             <button
               className={`btn-icon ${chartType === 'candle' ? 'btn-primary' : ''}`}
-              style={{ padding: '0.3rem 0.5rem', borderRadius: 'var(--radius-sm)' }}
+              style={{ padding: '0.28rem 0.45rem', borderRadius: 'var(--radius-sm)' }}
               title="Candlestick Chart"
               onClick={() => setChartType('candle')}
             >
-              <BarChart3 size={15} />
+              <BarChart3 size={14} />
+            </button>
+            <button
+              type="button"
+              className={`btn-icon ${chartType === 'hollow' ? 'btn-primary' : ''}`}
+              style={{ padding: '0.28rem 0.42rem', borderRadius: 'var(--radius-sm)', fontSize: '0.66rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
+              title="Hollow Candlesticks"
+              onClick={() => setChartType('hollow')}
+            >
+              HC
+            </button>
+            <button
+              type="button"
+              className={`btn-icon ${chartType === 'heikin_ashi' ? 'btn-primary' : ''}`}
+              style={{ padding: '0.28rem 0.42rem', borderRadius: 'var(--radius-sm)', fontSize: '0.66rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
+              title="Heikin-Ashi Smoothed Candles"
+              onClick={() => setChartType('heikin_ashi')}
+            >
+              HA
             </button>
           </div>
+
+          {/* Intraday Bar Interval Picker */}
+          <select
+            aria-label="Bar Interval"
+            title="Select Candle Bar Interval (1m, 5m, 15m, 1h, 1D, 1W)"
+            value={barInterval}
+            onChange={(e) => setBarInterval(e.target.value)}
+            className="input-field font-mono"
+            style={{ height: '28px', padding: '0 0.45rem', fontSize: '0.7rem', fontWeight: 700, width: 'auto', minWidth: '66px', cursor: 'pointer', flexShrink: 0 }}
+          >
+            <option value="">Auto</option>
+            <option value="1m">1m</option>
+            <option value="5m">5m</option>
+            <option value="15m">15m</option>
+            <option value="1h">1h</option>
+            <option value="1d">1D</option>
+            <option value="1wk">1W</option>
+          </select>
 
           {/* Timeframe Selectors */}
           <div className="chart-timeframe-bar" style={{ display: 'inline-flex', gap: '0.2rem', background: 'var(--bg-input)', padding: '2px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', minWidth: 0, flexShrink: 0, width: 'fit-content' }}>
             {['1D', '1W', '1M', '1Y', '5Y', '10Y'].map((t) => (
               <button
                 key={t}
-                className={`chart-tf-btn${range === t ? ' is-active' : ''}`}
-                onClick={() => setRange(t)}
+                className={`chart-tf-btn${range === t && !barInterval ? ' is-active' : ''}`}
+                onClick={() => { setBarInterval(''); setRange(t); }}
                 style={{
                   background: range === t ? undefined : 'transparent',
                   color: range === t ? undefined : 'var(--text-secondary)',
@@ -2779,8 +3050,47 @@ export const StockChart = React.memo(function StockChart({
             >
               {drawTool === 'fib' && pendingTrendPoint ? 'Fib End...' : drawTool === 'fib' ? 'Fib Start...' : 'Fib'}
             </button>
+            <button
+              type="button"
+              className={`chart-tool-pill${drawTool === 'measure' ? ' is-active' : ''}`}
+              aria-pressed={drawTool === 'measure'}
+              style={drawTool === 'measure' ? {
+                borderColor: 'var(--accent-cyan)',
+                background: 'rgba(6, 182, 212, 0.16)',
+                color: 'var(--accent-cyan)'
+              } : undefined}
+              onClick={() => {
+                setDrawTool((d) => (d === 'measure' ? null : 'measure'));
+                setPendingTrendPoint(null);
+              }}
+              title="Click 2 points to measure price delta, % move, and bar count"
+            >
+              {drawTool === 'measure' && pendingTrendPoint ? 'End Pt...' : drawTool === 'measure' ? 'Start Pt...' : 'Measure'}
+            </button>
+            <button
+              type="button"
+              className={`chart-tool-pill${drawTool === 'rr' ? ' is-active' : ''}`}
+              aria-pressed={drawTool === 'rr'}
+              style={drawTool === 'rr' ? {
+                borderColor: 'var(--bull-green)',
+                background: 'var(--bull-green-bg)',
+                color: 'var(--bull-green)'
+              } : undefined}
+              onClick={() => {
+                setDrawTool((d) => (d === 'rr' ? null : 'rr'));
+                setPendingTrendPoint(null);
+              }}
+              title="Click Entry then Target to plot Long/Short Risk-Reward (R:R) box"
+            >
+              {drawTool === 'rr' && pendingTrendPoint ? 'Target...' : drawTool === 'rr' ? 'Entry...' : 'R:R Box'}
+            </button>
             {drawings.length > 0 && (
               <>
+                {drawingsCloudSynced && (
+                  <span style={{ fontSize: '0.62rem', color: 'var(--bull-green)', fontWeight: 700, padding: '0 0.2rem' }} title="Drawings synced to your cloud account">
+                    ☁ Synced
+                  </span>
+                )}
                 <button
                   type="button"
                   className="chart-tool-pill"

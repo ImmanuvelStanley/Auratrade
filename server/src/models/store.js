@@ -1858,6 +1858,110 @@ class DataStore {
     return user.screenerPresets;
   }
 
+  async getChartDrawings(userId, key) {
+    const user = await this.findUserById(userId);
+    if (!user || !user.chartDrawings || typeof user.chartDrawings !== 'object') return [];
+    const list = user.chartDrawings[key];
+    return Array.isArray(list) ? list : [];
+  }
+
+  async saveChartDrawings(userId, key, drawings = []) {
+    const user = await this.findUserById(userId);
+    if (!user) throw new Error('User not found.');
+    if (!user.chartDrawings || typeof user.chartDrawings !== 'object') {
+      user.chartDrawings = {};
+    }
+    const sanitized = Array.isArray(drawings) ? drawings.slice(0, 40) : [];
+    if (sanitized.length === 0) {
+      delete user.chartDrawings[key];
+    } else {
+      user.chartDrawings[key] = sanitized;
+    }
+    const keys = Object.keys(user.chartDrawings);
+    if (keys.length > 60) {
+      keys.slice(0, keys.length - 60).forEach((k) => delete user.chartDrawings[k]);
+    }
+    this.save(true);
+    if (this.isMongoConnected) {
+      await this._persistMongo(
+        User.updateOne({ id: user.id }, { $set: { chartDrawings: user.chartDrawings } }),
+        'saveChartDrawings'
+      );
+    }
+    return sanitized;
+  }
+
+  async importHoldings(userId, items = []) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Provide at least one holding to import.');
+    }
+    const portfolio = await this.getPortfolio(userId);
+    const roundQty = (val) => Math.round(val * 10000) / 10000;
+    const imported = [];
+
+    for (const raw of items.slice(0, 50)) {
+      const sym = String(raw?.symbol || '').toUpperCase().trim().replace(/[^A-Z0-9.\-^=]/g, '');
+      const qty = roundQty(parseFloat(raw?.shares));
+      const rawAvg = parseFloat(raw?.averagePrice);
+      if (!sym || !Number.isFinite(qty) || qty < 0.0001 || !Number.isFinite(rawAvg) || rawAvg <= 0) {
+        continue;
+      }
+      const nativeCurrency = normalizeCurrency(raw?.nativeCurrency, sym);
+      const fxRateToUsd = getFxRateToUsd(nativeCurrency, sym);
+      const usdAvg = parseFloat((rawAvg * fxRateToUsd).toFixed(4));
+
+      const existing = portfolio.holdings.find((h) => h.symbol === sym);
+      if (existing) {
+        const oldCost = existing.shares * existing.averagePrice;
+        const addCost = qty * usdAvg;
+        const nextShares = roundQty(existing.shares + qty);
+        existing.averagePrice = parseFloat(((oldCost + addCost) / nextShares).toFixed(4));
+        const oldNativeAvg = Number(existing.nativeAveragePrice || (existing.averagePrice / (existing.fxRateToUsd || 1)));
+        existing.nativeAveragePrice = parseFloat((((existing.shares * oldNativeAvg) + (qty * rawAvg)) / nextShares).toFixed(4));
+        existing.nativeCurrency = nativeCurrency;
+        existing.fxRateToUsd = fxRateToUsd;
+        existing.shares = nextShares;
+      } else {
+        portfolio.holdings.push({
+          symbol: sym,
+          shares: qty,
+          averagePrice: usdAvg,
+          nativeCurrency,
+          nativeAveragePrice: rawAvg,
+          fxRateToUsd
+        });
+      }
+
+      const tx = {
+        id: `imp_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'IMPORT',
+        symbol: sym,
+        shares: qty,
+        price: usdAvg,
+        nativeCurrency,
+        nativePrice: rawAvg,
+        fxRateToUsd,
+        executionMode: 'CSV_IMPORT',
+        realizedPnL: null,
+        strategyTag: String(raw?.strategyTag || 'Imported').slice(0, 32),
+        note: `Imported ${qty} ${sym} @ ${getCurrencyPrefix(nativeCurrency, sym)}${rawAvg.toFixed(2)} via CSV`,
+        timestamp: new Date().toISOString()
+      };
+      portfolio.transactions.unshift(tx);
+      imported.push({ symbol: sym, shares: qty, averagePrice: usdAvg, nativeCurrency, nativePrice: rawAvg });
+    }
+
+    if (imported.length === 0) {
+      throw new Error('No valid holdings rows found (expected symbol, positive shares, positive average price).');
+    }
+
+    this.save(true);
+    if (this.isMongoConnected) {
+      await this._persistMongo(Portfolio.findOneAndUpdate({ userId }, portfolio, { upsert: true }), 'importHoldings');
+    }
+    return { portfolio, imported };
+  }
+
   saveMarketFeedConfig(cfg) {
     if (!cfg || typeof cfg !== 'object') return;
     this.appConfig.set('marketFeedConfig', { ...cfg });

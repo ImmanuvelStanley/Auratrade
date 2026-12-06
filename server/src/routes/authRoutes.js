@@ -1849,4 +1849,29 @@ router.delete('/screener-presets/:presetId', requireAuth, async (req, res) => {
   }
 });
 
+// =========================================================
+// Cloud-Synced Chart Drawings (per user, symbol + range key)
+// =========================================================
+router.get('/chart-drawings/:key', requireAuth, async (req, res) => {
+  try {
+    const key = String(req.params.key || '').trim().slice(0, 48);
+    if (!key) return res.status(400).json({ success: false, error: 'Drawing key is required.' });
+    const drawings = await store.getChartDrawings(req.user.id, key);
+    res.json({ success: true, key, drawings });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/chart-drawings/:key', requireAuth, async (req, res) => {
+  try {
+    const key = String(req.params.key || '').trim().slice(0, 48);
+    if (!key) return res.status(400).json({ success: false, error: 'Drawing key is required.' });
+    const drawings = await store.saveChartDrawings(req.user.id, key, req.body?.drawings || []);
+    res.json({ success: true, key, drawings });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 module.exports = router;

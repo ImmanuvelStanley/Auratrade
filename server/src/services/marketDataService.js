@@ -8400,46 +8400,60 @@ class MarketDataService {
     return results.slice(0, 10);
   }
 
-  // Get historical candles for charts matching real exchange trading hours and Google Finance (1D, 1W, 1M, 1Y, 5Y, 10Y)
-  async getHistoricalCandles(symbol, range = '1D') {
+  // Get historical candles for charts matching real exchange trading hours (supports 1D..10Y + intraday intervals 1m/5m/15m/1h/1d/1wk)
+  async getHistoricalCandles(symbol, range = '1D', requestedInterval = null) {
     const sym = resolveCanonicalSymbol(symbol);
     const cachedState = marketState.get(sym);
     const quote = (cachedState && cachedState.price > 0) ? cachedState : await this.getQuote(sym);
     const currentPrice = quote.price;
+
+    const cleanInterval = requestedInterval ? String(requestedInterval).trim().toLowerCase() : null;
+    const validIntervals = new Set(['1m', '5m', '15m', '1h', '1d', '1wk']);
+    const explicitInterval = cleanInterval && validIntervals.has(cleanInterval) ? cleanInterval : null;
 
     const yahooSym = getYahooTicker(sym);
     if (yahooSym) {
       try {
         let interval = '5m';
         let rangeParam = '5d';
-        switch (range) {
-          case '1D':
-            interval = '5m';
-            rangeParam = '5d'; // Fetch 5d of 5m bars and slice latest 78 bars so early-session charts are always full
-            break;
-          case '1W':
-            interval = '15m';
-            rangeParam = '5d';
-            break;
-          case '1M':
-            interval = '1d';
-            rangeParam = '3mo'; // Fetch 3mo of daily bars (slice latest 45 trading days) for rich 1M view
-            break;
-          case '1Y':
-            interval = '1d';
-            rangeParam = '1y';
-            break;
-          case '5Y':
-            interval = '1wk';
-            rangeParam = '5y';
-            break;
-          case '10Y':
-            interval = '1wk';
-            rangeParam = '10y';
-            break;
-          default:
-            interval = '5m';
-            rangeParam = '5d';
+        if (explicitInterval) {
+          interval = explicitInterval;
+          if (interval === '1m') rangeParam = '1d';
+          else if (interval === '5m') rangeParam = '5d';
+          else if (interval === '15m') rangeParam = '1mo';
+          else if (interval === '1h') rangeParam = range === '1Y' ? '6mo' : '3mo';
+          else if (interval === '1d') rangeParam = range === '5Y' ? '5y' : range === '10Y' ? '10y' : '1y';
+          else if (interval === '1wk') rangeParam = range === '10Y' ? '10y' : '5y';
+        } else {
+          switch (range) {
+            case '1D':
+              interval = '5m';
+              rangeParam = '5d'; // Fetch 5d of 5m bars and slice latest 78 bars so early-session charts are always full
+              break;
+            case '1W':
+              interval = '15m';
+              rangeParam = '5d';
+              break;
+            case '1M':
+              interval = '1d';
+              rangeParam = '3mo'; // Fetch 3mo of daily bars (slice latest 45 trading days) for rich 1M view
+              break;
+            case '1Y':
+              interval = '1d';
+              rangeParam = '1y';
+              break;
+            case '5Y':
+              interval = '1wk';
+              rangeParam = '5y';
+              break;
+            case '10Y':
+              interval = '1wk';
+              rangeParam = '10y';
+              break;
+            default:
+              interval = '5m';
+              rangeParam = '5d';
+          }
         }
 
         const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=${interval}&range=${rangeParam}`;
@@ -8475,10 +8489,12 @@ class MarketDataService {
             });
           }
 
-          if (range === '1D' && candles.length > 78) {
+          if (!explicitInterval && range === '1D' && candles.length > 78) {
             candles = candles.slice(-78);
-          } else if (range === '1M' && candles.length > 45) {
+          } else if (!explicitInterval && range === '1M' && candles.length > 45) {
             candles = candles.slice(-45);
+          } else if (explicitInterval && candles.length > 180) {
+            candles = candles.slice(-180);
           }
 
           if (candles.length >= 3) {

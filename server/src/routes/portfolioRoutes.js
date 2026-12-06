@@ -365,6 +365,22 @@ router.post('/reset', requireAuth, async (req, res) => {
   }
 });
 
+// Import external broker holdings via parsed CSV rows (FX-aware USD conversion)
+router.post('/import-holdings', requireAuth, async (req, res) => {
+  try {
+    const holdings = Array.isArray(req.body?.holdings) ? req.body.holdings : [];
+    const { portfolio, imported } = await store.importHoldings(req.user.id, holdings);
+    res.json({
+      success: true,
+      message: `Imported ${imported.length} holding${imported.length === 1 ? '' : 's'} into your portfolio.`,
+      imported,
+      holdingsCount: portfolio.holdings.length
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 // Update trade journal tag / note on an executed transaction
 router.patch('/transactions/:txId', requireAuth, async (req, res) => {
   try {

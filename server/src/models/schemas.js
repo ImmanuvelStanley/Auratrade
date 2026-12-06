@@ -14,6 +14,7 @@ const UserSchema = new mongoose.Schema({
   minBalance: { type: Number, default: 100 },
   traderProfile: { type: mongoose.Schema.Types.Mixed, default: null },
   screenerPresets: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  chartDrawings: { type: mongoose.Schema.Types.Mixed, default: {} },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { timestamps: true });
 

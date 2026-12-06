@@ -830,6 +830,7 @@ export function App() {
                             onOpenAutoPredictor={handleOpenAutoPredictor}
                             onOpenTradeModal={handleOpenTrade}
                             onOpenAlertModal={handleOpenAlertModal}
+                            transactions={portfolio?.transactions || []}
                             isActive={activeTab === 'dashboard'}
                           />
                         </div>

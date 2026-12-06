@@ -865,4 +865,54 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.ok(nse.data?.status?.dataSource, 'NSE status must include dataSource');
     assert.ok(Array.isArray(nse.data?.heroIndices) && nse.data.heroIndices.some((h) => h.symbol === 'NIFTY 50'));
   });
+
+  it('supports intraday chart intervals, cloud-synced chart drawings, and FX-aware CSV holdings import', async () => {
+    const histRes = await fetch(`${baseUrl}/api/stocks/history/AAPL?range=1D&interval=15m`);
+    assert.equal(histRes.status, 200);
+    const hist = await histRes.json();
+    assert.equal(hist.success, true);
+    assert.equal(hist.interval, '15m');
+    assert.ok(Array.isArray(hist.candles) && hist.candles.length >= 3, 'intraday 15m candles must exist');
+
+    const email = `chart_import_${Date.now()}@auratrade.test`;
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.99' },
+      body: JSON.stringify({ name: 'Chart Import Trader', email, password: 'Password123!' })
+    }).then((r) => r.json());
+    assert.equal(reg.success, true);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}`, 'X-Forwarded-For': '10.20.30.99' };
+
+    const sampleDrawings = [
+      { type: 'measure', i1: 5, p1: 200, i2: 20, p2: 215 },
+      { type: 'rr', i1: 10, p1: 205, i2: 25, p2: 225 }
+    ];
+    const saveDraw = await fetch(`${baseUrl}/api/auth/chart-drawings/AAPL_1D`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ drawings: sampleDrawings })
+    }).then((r) => r.json());
+    assert.equal(saveDraw.success, true);
+    assert.equal(saveDraw.drawings.length, 2);
+
+    const loadDraw = await fetch(`${baseUrl}/api/auth/chart-drawings/AAPL_1D`, { headers }).then((r) => r.json());
+    assert.equal(loadDraw.success, true);
+    assert.equal(loadDraw.drawings.length, 2);
+    assert.equal(loadDraw.drawings[1].type, 'rr');
+
+    const importRes = await fetch(`${baseUrl}/api/portfolio/import-holdings`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        holdings: [
+          { symbol: 'AAPL', shares: 3, averagePrice: 190, nativeCurrency: 'USD' },
+          { symbol: 'RELIANCE', shares: 5, averagePrice: 1280, nativeCurrency: 'INR' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(importRes.success, true);
+    assert.equal(importRes.imported.length, 2);
+    const relImport = importRes.imported.find((h) => h.symbol === 'RELIANCE');
+    assert.ok(relImport && relImport.averagePrice > 5 && relImport.averagePrice < 50, 'imported INR holding must convert averagePrice to USD');
+  });
 });

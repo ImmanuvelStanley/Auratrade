@@ -91,14 +91,15 @@ router.get('/quote/:symbol', async (req, res) => {
   }
 });
 
-// Get historical candle data for charts (1D, 1W, 1M, 1Y, 5Y, 10Y)
+// Get historical candle data for charts (1D, 1W, 1M, 1Y, 5Y, 10Y + optional interval=1m|5m|15m|1h|1d|1wk)
 router.get('/history/:symbol', async (req, res) => {
   try {
     const symbol = req.params.symbol.toUpperCase().trim();
     const range = req.query.range || '1D';
+    const interval = req.query.interval || null;
 
-    const candles = await marketDataService.getHistoricalCandles(symbol, range);
-    res.json({ success: true, symbol, range, candles });
+    const candles = await marketDataService.getHistoricalCandles(symbol, range, interval);
+    res.json({ success: true, symbol, range, interval: interval || null, candles });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
