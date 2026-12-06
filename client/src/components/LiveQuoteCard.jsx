@@ -565,7 +565,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
 
               <button
                 className="btn btn-secondary live-quote-action-btn"
-                onClick={onOpenAlertModal}
+                onClick={() => onOpenAlertModal && onOpenAlertModal(symbol)}
                 title="Configure Price Alert"
               >
                 <Bell size={14} style={{ color: 'var(--warning-amber)', flexShrink: 0 }} />
@@ -574,7 +574,7 @@ export const LiveQuoteCard = React.memo(function LiveQuoteCard({
 
               <button
                 className="btn btn-bull live-quote-action-btn live-quote-trade-btn"
-                onClick={onOpenTradeModal}
+                onClick={() => onOpenTradeModal && onOpenTradeModal(symbol)}
                 title="Simulate Paper Order"
               >
                 <ShoppingCart size={14} style={{ flexShrink: 0 }} />

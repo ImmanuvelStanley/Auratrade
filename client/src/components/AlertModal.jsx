@@ -32,27 +32,34 @@ export function AlertModal({ symbol: propSymbol = 'AAPL', currentPrice: propPric
     if (propSymbol) setSelectedSymbol(propSymbol);
   }, [propSymbol]);
 
+  // Reset sensible default ONLY when condition or symbol changes (never overwrite while typing)
   useEffect(() => {
     if (condition === 'PCT_CHANGE') {
-      if (!targetPrice || Number(targetPrice) > 50) setTargetPrice('3.0');
+      setTargetPrice('3.0');
       return;
     }
     if (condition === 'RSI_ABOVE') {
-      if (!targetPrice || Number(targetPrice) > 99 || Number(targetPrice) < 50) setTargetPrice('70');
+      setTargetPrice('70');
       return;
     }
     if (condition === 'RSI_BELOW') {
-      if (!targetPrice || Number(targetPrice) > 50 || Number(targetPrice) < 1) setTargetPrice('30');
+      setTargetPrice('30');
       return;
     }
     if (condition === 'VOLUME_SPIKE') {
-      if (!targetPrice || Number(targetPrice) > 25 || Number(targetPrice) < 1.1) setTargetPrice('2.0');
+      setTargetPrice('2.0');
       return;
     }
-    if (!targetPrice && currentPrice) {
+    if (currentPrice) {
       setTargetPrice((currentPrice * 1.02).toFixed(2));
     }
-  }, [currentPrice, condition, targetPrice]);
+  }, [condition, selectedSymbol]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if ((condition === 'ABOVE' || condition === 'BELOW') && !targetPrice && currentPrice) {
+      setTargetPrice((currentPrice * 1.02).toFixed(2));
+    }
+  }, [currentPrice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const symbolChoices = Array.from(new Set([selectedSymbol, ...(watchlistSymbols || []), ...QUICK_ALERT_SYMBOLS].filter(Boolean)));
 

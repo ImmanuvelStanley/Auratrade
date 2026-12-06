@@ -303,12 +303,20 @@ router.post('/test-notification', requireAuth, async (req, res) => {
       });
     }
 
+    const title = 'Test Alert Delivery Confirmed';
+    const message = `AuraTrade test alert verified via ${channel.toUpperCase()} channel at ${new Date().toLocaleTimeString()}.`;
+    let delivery = { delivered: true, method: 'in-app' };
+    if (channel === 'email' && user.email) {
+      const notificationService = require('../services/notificationService');
+      delivery = await notificationService.sendAlertEmail(user.email, title, message);
+    }
+
     const notif = await store.addNotification(user.id, {
       type: 'ALERT',
-      title: 'Test Alert Delivery Confirmed',
-      message: `AuraTrade test alert verified via ${channel.toUpperCase()} channel at ${new Date().toLocaleTimeString()}.`
+      title,
+      message
     });
-    res.json({ success: true, channel, notification: notif });
+    res.json({ success: true, channel, delivery, notification: notif });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

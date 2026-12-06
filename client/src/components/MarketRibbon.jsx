@@ -147,8 +147,12 @@ const MarketTickerChip = React.memo(function MarketTickerChip({ item, onSelect }
 function getRibbonConfig() {
   if (typeof window === 'undefined') return { mode: 'normal', duration: 35 };
   try {
-    const rawKey = Object.keys(localStorage).find((k) => k.startsWith('trader_workstation_prefs_'));
-    const raw = rawKey ? localStorage.getItem(rawKey) : null;
+    let activeUid = 'guest';
+    if (localStorage.getItem('auratrade_token')) {
+      const cachedUser = JSON.parse(localStorage.getItem('auratrade_user_cache') || 'null');
+      if (cachedUser?.id) activeUid = cachedUser.id;
+    }
+    const raw = localStorage.getItem(`trader_workstation_prefs_${activeUid}`);
     const prefs = raw ? JSON.parse(raw) : null;
     const mode = prefs?.tickerRibbonSpeed || 'normal';
     if (mode === 'fast') return { mode, duration: 24 };

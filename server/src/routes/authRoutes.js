@@ -205,6 +205,7 @@ router.post('/verify-otp', async (req, res) => {
       await store.persistUser(user);
     }
 
+    const tokenVersion = Number(user.tokenVersion || 1);
     const token = jwt.sign({
       userId: user.id,
       email: user.email,
@@ -212,8 +213,11 @@ router.post('/verify-otp', async (req, res) => {
       phone: user.phone || '',
       authProvider: user.authProvider || oauthProvider || null,
       minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
+
+    setRefreshCookie(res, user.id, tokenVersion);
 
     const accountVaultToken = jwt.sign({
       id: user.id,
@@ -221,7 +225,6 @@ router.post('/verify-otp', async (req, res) => {
       name: user.name,
       phone: user.phone || '',
       authProvider: user.authProvider || oauthProvider || null,
-      passwordHash: user.passwordHash,
       minBalance: user.minBalance,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '90d' });
@@ -349,7 +352,7 @@ router.post('/register', async (req, res) => {
           user.passwordHash = await bcrypt.hash(password, salt);
           if (name) user.name = name.trim();
           if (phone) user.phone = phone.trim();
-          store.save(true);
+          await store.persistUser(user);
         } else {
           return res.status(400).json({ success: false, error: 'User already exists with this email.' });
         }
@@ -359,21 +362,24 @@ router.post('/register', async (req, res) => {
     } else {
       user = await store.createUser(email, password, name, initialBalance, phone);
     }
+    const tokenVersion = Number(user.tokenVersion || 1);
     const token = jwt.sign({
       userId: user.id,
       email: user.email,
       name: user.name,
       phone: user.phone || '',
       minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
+
+    setRefreshCookie(res, user.id, tokenVersion);
 
     const accountVaultToken = jwt.sign({
       id: user.id,
       email: user.email,
       name: user.name,
       phone: user.phone || '',
-      passwordHash: user.passwordHash,
       minBalance: user.minBalance,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '90d' });
@@ -445,33 +451,25 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    // Verify the password against the stored hash
+    // Accounts created exclusively via OTP/OAuth cannot have their password overwritten via /login
+    if (user.passwordHash && user.passwordHash.startsWith('otp_verified_')) {
+      const providerHint = user.authProvider === 'apple'
+        ? 'Continue with Apple'
+        : user.authProvider === 'google'
+          ? 'Continue with Google'
+          : 'Forgot password?';
+      return res.status(401).json({
+        success: false,
+        canOtpVerify: true,
+        error: `This account does not have a password set yet. Use "${providerHint}" or click "Forgot password?" to set one securely.`
+      });
+    }
+
+    // Verify the password strictly against the stored bcrypt hash
     let isMatch = user.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
 
-    // Check casing variations (e.g. mobile auto-capitalizing first letter)
-    if (!isMatch && user.passwordHash) {
-      if (password.toLowerCase() !== password) {
-        isMatch = await bcrypt.compare(password.toLowerCase(), user.passwordHash);
-      }
-      if (!isMatch) {
-        const capitalized = password.charAt(0).toUpperCase() + password.slice(1);
-        if (capitalized !== password) {
-          isMatch = await bcrypt.compare(capitalized, user.passwordHash);
-        }
-      }
-    }
-
-    // If account was originally OTP-verified and never had a manual password set:
-    if (!isMatch && user.passwordHash && user.passwordHash.startsWith('otp_verified_') && password.length >= 6) {
-      const salt = await bcrypt.genSalt(10);
-      user.passwordHash = await bcrypt.hash(password, salt);
-      store.save(true);
-      isMatch = true;
-      console.log(`✅ [PASSWORD INITIALIZED] User ${user.email} set permanent password via login.`);
-    }
-
-    // Also check vaultToken if container has an outdated hash
-    if (!isMatch && vaultToken) {
+    // Also check signed vaultToken only if user hash was lost during a local restart
+    if (!isMatch && vaultToken && !user.passwordHash) {
       try {
         const decodedVault = jwt.verify(vaultToken, config.jwtSecret);
         if (
@@ -482,7 +480,7 @@ router.post('/login', async (req, res) => {
           const isVaultMatch = await bcrypt.compare(password, decodedVault.passwordHash);
           if (isVaultMatch) {
             user.passwordHash = decodedVault.passwordHash;
-            store.save(true);
+            await store.persistUser(user);
             isMatch = true;
           }
         }
@@ -540,12 +538,13 @@ router.post('/login', async (req, res) => {
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
 
+    setRefreshCookie(res, user.id, tokenVersion);
+
     const accountVaultToken = jwt.sign({
       id: user.id,
       email: user.email,
       name: user.name,
       phone: user.phone || '',
-      passwordHash: user.passwordHash,
       minBalance: user.minBalance,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '90d' });
@@ -608,6 +607,8 @@ router.post('/verify-2fa', async (req, res) => {
       tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
+
+    setRefreshCookie(res, user.id, tokenVersion);
 
     const portfolio = await store.getPortfolio(user.id);
     store.recordSecurityEvent({
@@ -685,7 +686,7 @@ async function handleSocialOAuth(req, res, forceProvider = null) {
     if (!isCryptographicallyVerified && emailVerifiedToken && typeof emailVerifiedToken === 'string') {
       try {
         const dec = jwt.verify(emailVerifiedToken, config.jwtSecret);
-        if (dec && dec.emailVerified === true && dec.email) {
+        if (dec && (dec.emailVerified === true || dec.verified === true) && dec.email) {
           verifiedEmail = String(dec.email).trim().toLowerCase();
           if (dec.name) verifiedName = dec.name;
           isCryptographicallyVerified = true;
@@ -747,6 +748,7 @@ async function handleSocialOAuth(req, res, forceProvider = null) {
       avatar: verifiedAvatar
     });
 
+    const tokenVersion = Number(user.tokenVersion || 1);
     const token = jwt.sign({
       userId: user.id,
       email: user.email,
@@ -754,8 +756,11 @@ async function handleSocialOAuth(req, res, forceProvider = null) {
       phone: user.phone || '',
       minBalance: user.minBalance !== undefined ? user.minBalance : 100,
       authProvider: user.authProvider || provider,
+      tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
+
+    setRefreshCookie(res, user.id, tokenVersion);
 
     const accountVaultToken = jwt.sign({
       id: user.id,
@@ -837,6 +842,7 @@ router.get('/oauth/google/callback', async (req, res) => {
       avatar: verified.avatar
     });
 
+    const tokenVersion = Number(user.tokenVersion || 1);
     const token = jwt.sign({
       userId: user.id,
       email: user.email,
@@ -844,8 +850,11 @@ router.get('/oauth/google/callback', async (req, res) => {
       phone: user.phone || '',
       minBalance: user.minBalance !== undefined ? user.minBalance : 100,
       authProvider: 'google',
+      tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
+
+    setRefreshCookie(res, user.id, tokenVersion);
 
     const vaultToken = jwt.sign({
       id: user.id,
@@ -1545,16 +1554,12 @@ router.post('/reset-password', async (req, res) => {
       return res.status(404).json({ success: false, error: 'User account not found.' });
     }
 
-    // Hash and store the new password
+    // Hash and store the new password, rotating tokenVersion to revoke stale sessions
     const salt = await bcrypt.genSalt(10);
     const hash = await bcrypt.hash(newPassword, salt);
     user.passwordHash = hash;
-    store.save(true);
-
-    if (store.isMongoConnected) {
-      const { User } = require('../models/schemas');
-      User.findOneAndUpdate({ id: user.id }, { passwordHash: hash }).catch(e => console.error('[Auth] Mongo password update error:', e.message));
-    }
+    user.tokenVersion = Number(user.tokenVersion || 1) + 1;
+    await store.persistUser(user);
 
     // Issue fresh authentication token so user is immediately logged in
     const authToken = jwt.sign({
@@ -1563,8 +1568,11 @@ router.post('/reset-password', async (req, res) => {
       name: user.name,
       phone: user.phone || '',
       minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      tokenVersion: user.tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
+
+    setRefreshCookie(res, user.id, user.tokenVersion);
 
     const portfolio = await store.getPortfolio(user.id);
     console.log(`✅ [PASSWORD RESET SUCCESS] User reset password & signed in: ${user.name} (${user.email})`);
@@ -1574,7 +1582,6 @@ router.post('/reset-password', async (req, res) => {
       email: user.email,
       name: user.name,
       phone: user.phone || '',
-      passwordHash: user.passwordHash,
       minBalance: user.minBalance,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '90d' });
@@ -1629,7 +1636,7 @@ router.post('/change-password', requireAuth, async (req, res) => {
 
     const salt = await bcrypt.genSalt(12);
     user.passwordHash = await bcrypt.hash(newPassword, salt);
-    store.save();
+    await store.persistUser(user);
 
     console.log(`✅ [PASSWORD CHANGE] User changed password: ${user.name} (${user.email})`);
     res.json({ success: true, message: 'Password updated successfully.' });
@@ -1671,8 +1678,12 @@ router.delete('/account', requireAuth, async (req, res) => {
       }
     }
 
-    // Permanently erase all user data
-    await store.deleteUser(req.user.id);
+    // Permanently erase all user data & record deletion tombstone
+    if (typeof store.deleteUserAccount === 'function') {
+      await store.deleteUserAccount(req.user.id);
+    } else {
+      await store.deleteUser(req.user.id);
+    }
 
     console.log(`🗑️ [ACCOUNT DELETED] User permanently deleted: ${user.name} (${user.email}) — GDPR erasure complete`);
     res.json({
@@ -1701,7 +1712,7 @@ router.patch('/profile', requireAuth, async (req, res) => {
     if (traderProfile && typeof traderProfile === 'object') {
       user.traderProfile = { ...(user.traderProfile || {}), ...traderProfile };
     }
-    store.save();
+    await store.persistUser(user);
 
     const portfolio = await store.getPortfolio(user.id);
 
@@ -1952,9 +1963,9 @@ const parseCookies = (cookieHeader = '') => {
   return out;
 };
 
-const setRefreshCookie = (res, userId) => {
+function setRefreshCookie(res, userId, tokenVersion = 1) {
   const refreshJwt = jwt.sign(
-    { userId, tokenType: 'refresh', jti: crypto.randomUUID() },
+    { userId, tokenType: 'refresh', tokenVersion: Number(tokenVersion || 1), jti: crypto.randomUUID() },
     config.jwtSecret,
     { expiresIn: '30d' }
   );
@@ -1967,7 +1978,7 @@ const setRefreshCookie = (res, userId) => {
   ];
   if (config.isProduction) attrs.push('Secure');
   res.setHeader('Set-Cookie', attrs.join('; '));
-};
+}
 
 router.post('/refresh', async (req, res) => {
   try {
@@ -1984,12 +1995,17 @@ router.post('/refresh', async (req, res) => {
     if (!user) {
       return res.status(401).json({ success: false, error: 'Account no longer exists.' });
     }
+    const currentVersion = Number(user.tokenVersion || 1);
+    const rtVersion = Number(decoded.tokenVersion || 1);
+    if (rtVersion < currentVersion) {
+      return res.status(401).json({ success: false, error: 'Session has been revoked. Please sign in again.' });
+    }
     const accessToken = jwt.sign(
-      { userId: user.id, email: user.email, name: user.name, tokenVersion: Number(user.tokenVersion || 1) },
+      { userId: user.id, email: user.email, name: user.name, tokenVersion: currentVersion },
       config.jwtSecret,
       { expiresIn: '7d' }
     );
-    setRefreshCookie(res, user.id);
+    setRefreshCookie(res, user.id, currentVersion);
     res.json({ success: true, token: accessToken });
   } catch {
     return res.status(401).json({ success: false, error: 'Expired or invalid refresh token.' });

@@ -685,7 +685,7 @@ export function TradeModal({
                     traderProfile,
                     cashBalance: latestCashBalance ?? userCash,
                     currency: activeCurrency,
-                    fxRate: traderProfile.fxRate || 1.0
+                    fxRate: traderProfile.fxRate || getFxRate(activeCurrency)
                   });
                 }}
                 style={{
@@ -704,7 +704,7 @@ export function TradeModal({
                   cursor: 'pointer'
                 }}
               >
-                <FileDown size={18} /> Download Official PDF Contract Note
+                <FileDown size={18} /> Download Paper Trade Summary (PDF)
               </button>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
@@ -717,7 +717,7 @@ export function TradeModal({
                       traderProfile,
                       cashBalance: latestCashBalance ?? userCash,
                       currency: activeCurrency,
-                      fxRate: traderProfile.fxRate || 1.0,
+                      fxRate: traderProfile.fxRate || getFxRate(activeCurrency),
                       isInvoice: true
                     });
                   }}

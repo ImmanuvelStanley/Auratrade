@@ -490,15 +490,6 @@ export const GlobalIndicesDesk = React.memo(function GlobalIndicesDesk({ onSelec
           >
             {livePaused ? 'Resume Live Ticks' : 'Pause Live'}
           </button>
-          <a
-            href="https://in.investing.com/indices/major-indices"
-            target="_blank"
-            rel="noreferrer"
-            className="btn btn-secondary"
-            style={{ fontSize: '0.8rem', padding: '0.45rem 0.85rem', textDecoration: 'none' }}
-          >
-            Investing.com Portal <ExternalLink size={13} style={{ marginLeft: '0.25rem' }} />
-          </a>
         </div>
       </div>
 

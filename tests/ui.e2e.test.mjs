@@ -437,11 +437,16 @@ const run = async () => {
       await sleep(700);
       await assertViewHealthy(`desktop:${tab}`);
       if (tab === 'Workstation') {
-        const barCheck = await evalJs(`(() => {
-          const bar = document.querySelector('.chart-permanent-ticker-bar');
-          const txt = bar ? bar.innerText : '';
-          return { exists: !!bar, hasOhlcClutter: txt.includes('Vol:') || txt.includes('O:') };
-        })()`);
+        let barCheck = { exists: false, hasOhlcClutter: false };
+        for (let attempt = 0; attempt < 25; attempt++) {
+          barCheck = await evalJs(`(() => {
+            const bar = document.querySelector('.chart-permanent-ticker-bar');
+            const txt = bar ? bar.innerText : '';
+            return { exists: !!bar, hasOhlcClutter: txt.includes('Vol:') || txt.includes('O:') };
+          })()`);
+          if (barCheck.exists) break;
+          await sleep(160);
+        }
         assert.equal(barCheck.exists, true, 'StockChart ticker bar must exist');
         assert.equal(barCheck.hasOhlcClutter, false, 'Top bar near time must not render inline OHLC/Vol details');
 

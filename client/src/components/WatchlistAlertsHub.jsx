@@ -67,7 +67,7 @@ export const WatchlistAlertsHub = React.memo(function WatchlistAlertsHub({
       if (perm === 'granted') {
         new window.Notification('AuraTrade Desktop Alerts Active', {
           body: 'You will receive instant browser notifications when price or technical alerts trigger.',
-          icon: '/favicon.ico'
+          icon: '/icon-192.png'
         });
       }
     } catch {}

@@ -721,7 +721,8 @@ export function App() {
 
   const handleOpenTrade = useCallback((sym) => {
     if (!token) { setIsAuthModalOpen(true); return; }
-    setTradeTargetSymbol(sym || activeSymbol);
+    const targetSym = typeof sym === 'string' && sym.trim() ? sym.trim() : activeSymbol;
+    setTradeTargetSymbol(targetSym);
     setIsTradeModalOpen(true);
   }, [activeSymbol, token]);
 

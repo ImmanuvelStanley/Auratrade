@@ -66,14 +66,19 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
 
   useEffect(() => {
     isMountedRef.current = true;
+    const onEsc = (e) => {
+      if (e.key === 'Escape' && closable && onClose) onClose();
+    };
+    window.addEventListener('keydown', onEsc);
     return () => {
       isMountedRef.current = false;
+      window.removeEventListener('keydown', onEsc);
       if (popupIntervalRef.current) {
         clearInterval(popupIntervalRef.current);
         popupIntervalRef.current = null;
       }
     };
-  }, []);
+  }, [closable, onClose]);
 
   // Sign In Form State
   const [signInEmail, setSignInEmail] = useState('');

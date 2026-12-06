@@ -523,7 +523,7 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
 
         {/* Verification & Trust Badges */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {/* Audited Model Accuracy Badge */}
+          {/* Honest Model-Estimated Badge */}
           <span
             style={{
               display: 'inline-flex',
@@ -533,15 +533,15 @@ export const MarketPredictionCard = React.memo(function MarketPredictionCard({
               borderRadius: '9999px',
               fontSize: '0.7rem',
               fontWeight: 800,
-              background: 'rgba(16, 185, 129, 0.12)',
-              border: '1px solid rgba(16, 185, 129, 0.35)',
-              color: '#34d399',
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#fbbf24',
               letterSpacing: '0.03em'
             }}
-            title="Backtested directional accuracy verified across 240 forward validation cycles"
+            title="Quantitative model estimate for educational research — not audited, guaranteed, or financial advice"
           >
             <CheckCircle2 size={12} />
-            AUDITED ACCURACY: {audit.directionalAccuracy90D}
+            MODEL ESTIMATE (SIMULATED)
           </span>
 
           {/* DCF Fair Value Status Badge */}

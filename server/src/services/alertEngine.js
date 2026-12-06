@@ -21,6 +21,68 @@ class AlertEngine {
     this.lastObservedPrices = new Map();
     // Per-user debounce map for serverless lazy market evaluation (userId -> lastEvalMs)
     this.lastUserEvalAt = new Map();
+    // 15-minute per-symbol cache for real historical Wilder RSI(14) & 20D avg volume
+    this.techBaselineCache = new Map();
+  }
+
+  async _getTechnicalBaseline(symbol, quote = {}) {
+    const hasQuoteRsi = typeof quote.rsi === 'number' && Number.isFinite(quote.rsi);
+    const hasQuoteAvgVol = typeof quote.avgVolume === 'number' && quote.avgVolume > 0;
+    if (hasQuoteRsi && hasQuoteAvgVol) {
+      return { rsi14: quote.rsi, avgVolume: quote.avgVolume };
+    }
+
+    const key = String(symbol || '').toUpperCase();
+    const cached = this.techBaselineCache.get(key);
+    if (cached && (Date.now() - cached.at) < 15 * 60 * 1000) {
+      return {
+        rsi14: hasQuoteRsi ? quote.rsi : cached.rsi14,
+        avgVolume: hasQuoteAvgVol ? quote.avgVolume : cached.avgVolume
+      };
+    }
+
+    let rsi14 = hasQuoteRsi ? quote.rsi : null;
+    let avgVolume = hasQuoteAvgVol ? quote.avgVolume : 0;
+
+    try {
+      const marketDataService = require('./marketDataService');
+      const candles = await marketDataService.getHistoricalData(key, '1M');
+      if (Array.isArray(candles) && candles.length >= 15) {
+        const closes = candles.map((c) => Number(c.close)).filter((v) => Number.isFinite(v) && v > 0);
+        if (rsi14 === null && closes.length >= 15) {
+          let gains = 0;
+          let losses = 0;
+          for (let i = 1; i <= 14; i++) {
+            const diff = closes[i] - closes[i - 1];
+            if (diff >= 0) gains += diff;
+            else losses += Math.abs(diff);
+          }
+          let avgGain = gains / 14;
+          let avgLoss = losses / 14;
+          for (let i = 15; i < closes.length; i++) {
+            const diff = closes[i] - closes[i - 1];
+            avgGain = ((avgGain * 13) + (diff > 0 ? diff : 0)) / 14;
+            avgLoss = ((avgLoss * 13) + (diff < 0 ? Math.abs(diff) : 0)) / 14;
+          }
+          rsi14 = avgLoss === 0 ? 100 : (100 - (100 / (1 + (avgGain / avgLoss))));
+        }
+
+        if (!avgVolume) {
+          const vols = candles
+            .slice(-21, -1)
+            .map((c) => Number(c.volume))
+            .filter((v) => Number.isFinite(v) && v > 0);
+          if (vols.length > 0) {
+            avgVolume = vols.reduce((a, b) => a + b, 0) / vols.length;
+          }
+        }
+      }
+    } catch {
+      // Fallback safely if upstream history is unavailable
+    }
+
+    this.techBaselineCache.set(key, { rsi14, avgVolume, at: Date.now() });
+    return { rsi14, avgVolume };
   }
 
   setSocketServer(io) {
@@ -96,23 +158,23 @@ class AlertEngine {
           reason = `${symbol} experienced a ${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}% intraday move`;
         }
       } else if (alert.condition === 'RSI_ABOVE' || alert.condition === 'RSI_BELOW') {
-        const estRsi = typeof quote.rsi === 'number'
-          ? quote.rsi
-          : Math.max(12, Math.min(88, 50 + (Number(changePercent) || 0) * 6.5));
-        if (alert.condition === 'RSI_ABOVE' && estRsi >= alert.targetPrice) {
+        const metrics = await this._getTechnicalBaseline(symbol, quote);
+        const realRsi = metrics.rsi14;
+        if (realRsi !== null && alert.condition === 'RSI_ABOVE' && realRsi >= alert.targetPrice) {
           triggered = true;
-          reason = `${symbol} RSI(14) entered overbought zone (${estRsi.toFixed(1)} ≥ ${alert.targetPrice})`;
-        } else if (alert.condition === 'RSI_BELOW' && estRsi <= alert.targetPrice) {
+          reason = `${symbol} RSI(14) entered overbought zone (${realRsi.toFixed(1)} ≥ ${alert.targetPrice})`;
+        } else if (realRsi !== null && alert.condition === 'RSI_BELOW' && realRsi <= alert.targetPrice) {
           triggered = true;
-          reason = `${symbol} RSI(14) entered oversold zone (${estRsi.toFixed(1)} ≤ ${alert.targetPrice})`;
+          reason = `${symbol} RSI(14) entered oversold zone (${realRsi.toFixed(1)} ≤ ${alert.targetPrice})`;
         }
       } else if (alert.condition === 'VOLUME_SPIKE') {
         const curVol = Number(quote.volume) || 0;
-        const avgVol = Number(quote.avgVolume) || Math.max(1, curVol * 0.72);
-        const volRatio = avgVol > 0 ? (curVol / avgVol) : 1;
-        if (curVol > 0 && volRatio >= Number(alert.targetPrice || 2)) {
+        const metrics = await this._getTechnicalBaseline(symbol, quote);
+        const avgVol = metrics.avgVolume;
+        const volRatio = avgVol > 0 ? (curVol / avgVol) : 0;
+        if (curVol > 0 && avgVol > 0 && volRatio >= Number(alert.targetPrice || 2)) {
           triggered = true;
-          reason = `${symbol} triggered a ${volRatio.toFixed(1)}x volume surge above baseline`;
+          reason = `${symbol} triggered a ${volRatio.toFixed(1)}x volume surge vs 20D baseline`;
         }
       }
 

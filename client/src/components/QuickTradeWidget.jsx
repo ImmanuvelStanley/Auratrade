@@ -3,7 +3,7 @@ import { ShoppingBag, ArrowUpRight, ArrowDownRight, Zap, DollarSign } from 'luci
 import { useSocketQuote } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 import { useWorkstationPrefs } from '../utils/workstationPrefs';
-import { getCurrencyPrefix } from '../utils/currencyUtils';
+import { getCurrencyPrefix, getFxRate, inferCurrencyCode } from '../utils/currencyUtils';
 
 export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeComplete }) {
   const { user } = useAuth();
@@ -13,20 +13,28 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
   const [quickStatus, setQuickStatus] = useState('');
   const [pendingConfirm, setPendingConfirm] = useState(null); // { side: 'BUY' | 'SELL', shares: number }
 
-  const price = liveQuote?.price || 150.0;
-  const currSym = getCurrencyPrefix(liveQuote?.currency, symbol);
+  const price = Number(liveQuote?.price || 0);
+  const assetCurrency = String(liveQuote?.currency || inferCurrencyCode(symbol, 'USD')).toUpperCase();
+  const unitsPerUsd = getFxRate(assetCurrency);
+  const fxRateToUsd = unitsPerUsd > 0 ? (1 / unitsPerUsd) : 1;
+  const priceUsd = price * fxRateToUsd;
+  const currSym = getCurrencyPrefix(assetCurrency, symbol);
   const holding = portfolio?.holdings?.find(h => h.symbol === symbol);
   const sharesOwned = holding ? holding.shares : 0;
-  const avgPrice = holding ? holding.averagePrice : 0;
-  const currentVal = sharesOwned * price;
-  const pnl = currentVal - (sharesOwned * avgPrice);
-  const pnlPct = sharesOwned > 0 && avgPrice > 0 ? (pnl / (sharesOwned * avgPrice)) * 100 : 0;
+  const avgPriceUsd = holding ? holding.averagePrice : 0;
+  const currentVal = sharesOwned * priceUsd;
+  const pnl = currentVal - (sharesOwned * avgPriceUsd);
+  const pnlPct = sharesOwned > 0 && avgPriceUsd > 0 ? (pnl / (sharesOwned * avgPriceUsd)) * 100 : 0;
   const isBull = pnl >= 0;
 
   const executeQuickBuy = async (sharesCount) => {
     const token = localStorage.getItem('auratrade_token');
     if (!token) {
       if (onOpenTradeModal) onOpenTradeModal(symbol);
+      return;
+    }
+    if (!price || price <= 0) {
+      setQuickStatus('Waiting for live market quote before placing order.');
       return;
     }
 
@@ -37,11 +45,15 @@ export function QuickTradeWidget({ symbol, portfolio, onOpenTradeModal, onTradeC
     const userCash = portfolio?.cashBalance !== undefined ? Number(portfolio.cashBalance) : 1000;
     const minBalance = Number(portfolio?.minBalance !== undefined ? portfolio.minBalance : 100);
     const safeTradingPower = Math.max(0, userCash - minBalance);
-    const orderCost = sharesCount * price;
+    const orderCostNative = sharesCount * price;
+    const orderCostUsd = sharesCount * priceUsd;
 
-    if (orderCost > safeTradingPower) {
+    if (orderCostUsd > safeTradingPower) {
+      const costLabel = assetCurrency !== 'USD'
+        ? `${currSym}${orderCostNative.toFixed(2)} (~$${orderCostUsd.toFixed(2)} USD)`
+        : `$${orderCostUsd.toFixed(2)} USD`;
       setQuickStatus(
-        `ALERT: Safe Zone Warning — Order of ${currSym}${orderCost.toFixed(2)} leaves $${(userCash - orderCost).toFixed(2)} USD, breaching your safe reserve ($${minBalance.toFixed(2)} USD).`
+        `ALERT: Safe Zone Warning — Order of ${costLabel} leaves $${(userCash - orderCostUsd).toFixed(2)} USD, breaching your safe reserve ($${minBalance.toFixed(2)} USD).`
       );
       setLoading(false);
       return;

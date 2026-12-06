@@ -323,7 +323,7 @@ app.get('*', (req, res) => {
         '/api/watchlist',
         '/api/alerts',
         '/api/portfolio',
-        '/api/ai/analyze',
+        '/api/ai/chat',
         '/api/security/status'
       ]
     });

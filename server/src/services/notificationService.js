@@ -44,7 +44,7 @@ class NotificationService {
         pass: smtpPass
       },
       tls: {
-        rejectUnauthorized: false
+        rejectUnauthorized: process.env.NODE_ENV === 'production'
       }
     });
   }
@@ -188,7 +188,8 @@ class NotificationService {
 
   // Send real Password Reset Email with clickable link & backup code
   async sendPasswordResetEmail(toEmail, resetToken, resetCode) {
-    const baseUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://auratrade.in';
+    const rawOrigin = process.env.APP_URL || process.env.CLIENT_URL || 'https://www.auratrade.in';
+    const baseUrl = String(rawOrigin).split(',')[0].trim() || 'https://www.auratrade.in';
     const resetUrl = `${baseUrl.replace(/\/$/, '')}/?action=reset-password&token=${encodeURIComponent(resetToken)}&email=${encodeURIComponent(toEmail)}`;
     const subject = `Reset Your AuraTrade Password`;
 
@@ -439,9 +440,22 @@ class NotificationService {
     }
     try {
       const parsed = new URL(raw);
-      const host = parsed.hostname.toLowerCase();
-      if (host === '169.254.169.254' || host.endsWith('.internal')) {
-        return { delivered: false, reason: 'Blocked restricted metadata host' };
+      const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      const isPrivateHost =
+        host === 'localhost' ||
+        host === '0.0.0.0' ||
+        host === '::1' ||
+        host === '169.254.169.254' ||
+        host.endsWith('.internal') ||
+        host.endsWith('.local') ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^(fc|fd|fe80)/i.test(host);
+      if (isPrivateHost) {
+        return { delivered: false, reason: 'Blocked restricted private/metadata host' };
       }
       await axios.post(parsed.toString(), payload, {
         timeout: 3500,

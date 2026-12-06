@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FileText,
   Layers,
@@ -34,6 +34,15 @@ export function Footer({
     setActiveLegalDoc(docType);
     setLegalModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!legalModalOpen) return;
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setLegalModalOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [legalModalOpen]);
 
   return (
     <footer className="pro-site-footer" id="site-global-footer">
@@ -116,7 +125,7 @@ export function Footer({
                     if (onOpenTradeModal) onOpenTradeModal();
                   }}
                 >
-                  <ChevronRight size={13} /> Live Order Execution Ticket
+                  <ChevronRight size={13} /> Paper Trade Order Ticket
                 </button>
               </li>
               <li>
@@ -141,7 +150,7 @@ export function Footer({
               </li>
               <li>
                 <button type="button" onClick={() => handleNav('profile')}>
-                  <ChevronRight size={13} /> Certified Statement & PDF Generator
+                  <ChevronRight size={13} /> Paper Portfolio PDF Statement
                 </button>
               </li>
             </ul>
@@ -182,10 +191,10 @@ export function Footer({
           {/* Left: Professional Copyright Notice */}
           <div className="footer-copyright-block">
             <div className="copyright-main">
-              © {currentYear} AuraTrade Technologies & Bullion Liquidity Corp. All Rights Reserved.
+              © {currentYear} AuraTrade. All Rights Reserved.
             </div>
             <div className="copyright-sub">
-              Patents Pending. AuraTrade™, AuraTrade Pro™, and the Interlocking Delta Monogram are registered trademarks. Direct market access software architecture.
+              Paper Trading &amp; Market Intelligence Workstation — Educational &amp; Simulation Platform Only. Not a SEBI-registered adviser or SEC/FINRA broker-dealer.
             </div>
             <div className="copyright-sub" style={{ marginTop: '0.35rem', color: 'var(--text-muted)' }}>
               Market Data Notice: Quotes use live exchange providers when configured and fall back to quantitative simulation; Level-2 depth, option chains, and forward FY models are simulated for paper trading & educational research.
@@ -207,7 +216,7 @@ export function Footer({
           INSTITUTIONAL LEGAL & REGULATORY MODAL (100% FUNCTIONAL)
           ================================================================= */}
       {legalModalOpen && (
-        <div className="modal-overlay" onClick={() => setLegalModalOpen(false)}>
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Legal and Platform Disclosures" onClick={() => setLegalModalOpen(false)}>
           <div
             className="modal-content pro-legal-modal-container"
             onClick={(e) => e.stopPropagation()}
@@ -234,7 +243,7 @@ export function Footer({
                     Institutional Governance & Legal Disclosures
                   </h3>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    AuraTrade Technologies Inc. • Corporate Regulatory Compliance Filing 2026
+                    AuraTrade • Legal, Privacy &amp; Non-Advisory Simulation Disclosures
                   </div>
                 </div>
               </div>
@@ -299,7 +308,7 @@ export function Footer({
                 onClick={() => setActiveLegalDoc('regulatory')}
                 style={{ fontSize: '0.82rem', padding: '0.4rem 0.85rem' }}
               >
-                SEC / FINRA / SIPC
+                Regulatory Notice
               </button>
             </div>
 
