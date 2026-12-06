@@ -19397,6 +19397,8 @@ select.chart-tool-pill {
   overflow: visible !important;
   padding: 0.78rem 1rem !important;
   gap: 0.65rem !important;
+  margin-top: 0 !important;
+  margin-bottom: 0.85rem !important;
 }
 
 .screener-studio-toolbar {

@@ -3848,167 +3848,6 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         }}
       />
 
-      {/* Modern Institutional Stock Screener Command Dock */}
-      <div className="market-filter-bar screener-command-dock glass-card" style={{ marginBottom: '0.85rem' }}>
-        {/* Header Bar: Stock Screener Title + Live Count + Search + Reset */}
-        <div className="screener-dock-header">
-          <div className="screener-dock-title-group">
-            <Layers size={16} className="screener-dock-icon" />
-            <h2 className="screener-dock-title">Stock Screener</h2>
-            <span className="screener-dock-count font-mono">
-              {filteredRawCompanies.length} Results
-            </span>
-          </div>
-
-          <div className="screener-band-search">
-            <div className="market-filter-search-box screener-search-wrap">
-              <Search size={13} className="screener-search-icon" />
-              <input
-                type="text"
-                id="screener-search-input"
-                name="screenerSearch"
-                autoComplete="off"
-                className="custom-input screener-search-input"
-                placeholder="Search ticker, name, or sector..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {searchQuery && (
-                <div className="screener-search-actions">
-                  <span className="screener-search-count" title="Matching Companies">
-                    {filteredRawCompanies.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="screener-search-clear"
-                    title="Clear search"
-                    aria-label="Clear search"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {hasAnyActiveFilter && (
-              <button
-                type="button"
-                className="screener-reset-btn"
-                onClick={resetAllFilters}
-                title="Reset all filters to default"
-              >
-                <RotateCcw size={12} />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Unified Compact Dropdown Filter Bar (Strategy | Market | Cap | Sector | Columns | Sort) */}
-        <div className={`screener-dropdown-bar${viewMode !== 'table' ? ' is-5col' : ''}`}>
-          <div className="screener-dd-field">
-            <span className="screener-dd-label">Strategy</span>
-            <ModernSelect
-              ariaLabel="Filter by Strategy Preset"
-              menuTitle="Screening Strategy"
-              value={activePreset}
-              onChange={setActivePreset}
-              options={presets.map((p) => ({ value: p.id, label: p.label }))}
-              menuWidth={230}
-              align="left"
-            />
-          </div>
-
-          <div className="screener-dd-field">
-            <span className="screener-dd-label">Market</span>
-            <ModernSelect
-              ariaLabel="Filter by Geographic Market"
-              menuTitle="Global Markets"
-              value={selectedRegion}
-              onChange={setSelectedRegion}
-              options={regions.map((r) => ({ value: r.id, label: r.label }))}
-              menuWidth={230}
-              align="left"
-            />
-          </div>
-
-          <div className="screener-dd-field">
-            <span className="screener-dd-label">Market Cap</span>
-            <ModernSelect
-              ariaLabel="Filter by Market Cap Tier"
-              menuTitle="Market Cap Tier"
-              value={selectedTier}
-              onChange={setSelectedTier}
-              options={tiers}
-              menuWidth={236}
-              align="left"
-            />
-          </div>
-
-          <div className="screener-dd-field">
-            <span className="screener-dd-label">Sector</span>
-            <ModernSelect
-              ariaLabel="Filter by Industry Sector"
-              menuTitle="Industry & Asset Class"
-              value={selectedSector}
-              onChange={setSelectedSector}
-              options={sectorOptions}
-              columns={2}
-              menuWidth={392}
-              align="left"
-            />
-          </div>
-
-          {viewMode === 'table' && (
-            <div className="screener-dd-field screener-dd-field--columns">
-              <span className="screener-dd-label">Columns</span>
-              <ModernSelect
-                ariaLabel="Table Column Preset"
-                menuTitle="Table Column View"
-                value={columnView}
-                onChange={setColumnView}
-                options={[
-                  { value: 'standard', label: 'Standard' },
-                  { value: 'fundamentals', label: 'Fundamentals', badge: 'ROE' },
-                  { value: 'valuation', label: 'Valuation' },
-                  { value: 'ai_quant', label: 'AI & Risk' },
-                  { value: 'technicals', label: 'Technicals' }
-                ]}
-                menuWidth={200}
-                align="right"
-              />
-            </div>
-          )}
-
-          <div className="screener-dd-field screener-dd-field--sort">
-            <span className="screener-dd-label">Sort By</span>
-            <div className="screener-sort-join">
-              <ModernSelect
-                ariaLabel="Sort companies by metric"
-                menuTitle="Sort Assets By"
-                value={sortBy}
-                onChange={setSortBy}
-                options={sortOptions}
-                menuWidth={228}
-                align="right"
-                variant="embedded"
-              />
-              <button
-                type="button"
-                className="screener-sort-dir"
-                onClick={() => setSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'))}
-                title={`Switch to ${sortOrder === 'desc' ? 'Low to High' : 'High to Low'}`}
-                aria-label="Toggle sort direction"
-              >
-                <ArrowUpDown size={12} />
-                <span>{sortOrder === 'desc' ? 'High ↓' : 'Low ↑'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Unified Institutional Screener Command Bar, Collapsible Drawers & Clean Summary Strip */}
       <div className="glass-card screener-pro-dock">
         <div className="screener-studio-toolbar">
@@ -4638,6 +4477,167 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             )}
           </div>
         )}
+      </div>
+
+      {/* Modern Institutional Stock Screener Filter & Search Card */}
+      <div className="market-filter-bar screener-command-dock glass-card" style={{ marginBottom: '0.85rem' }}>
+        {/* Header Bar: Stock Screener Title + Live Count + Search + Reset */}
+        <div className="screener-dock-header">
+          <div className="screener-dock-title-group">
+            <Layers size={16} className="screener-dock-icon" />
+            <h2 className="screener-dock-title">Stock Screener</h2>
+            <span className="screener-dock-count font-mono">
+              {filteredRawCompanies.length} Results
+            </span>
+          </div>
+
+          <div className="screener-band-search">
+            <div className="market-filter-search-box screener-search-wrap">
+              <Search size={13} className="screener-search-icon" />
+              <input
+                type="text"
+                id="screener-search-input"
+                name="screenerSearch"
+                autoComplete="off"
+                className="custom-input screener-search-input"
+                placeholder="Search ticker, name, or sector..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
+                <div className="screener-search-actions">
+                  <span className="screener-search-count" title="Matching Companies">
+                    {filteredRawCompanies.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="screener-search-clear"
+                    title="Clear search"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {hasAnyActiveFilter && (
+              <button
+                type="button"
+                className="screener-reset-btn"
+                onClick={resetAllFilters}
+                title="Reset all filters to default"
+              >
+                <RotateCcw size={12} />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Unified Compact Dropdown Filter Bar (Strategy | Market | Cap | Sector | Columns | Sort) */}
+        <div className={`screener-dropdown-bar${viewMode !== 'table' ? ' is-5col' : ''}`}>
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Strategy</span>
+            <ModernSelect
+              ariaLabel="Filter by Strategy Preset"
+              menuTitle="Screening Strategy"
+              value={activePreset}
+              onChange={setActivePreset}
+              options={presets.map((p) => ({ value: p.id, label: p.label }))}
+              menuWidth={230}
+              align="left"
+            />
+          </div>
+
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Market</span>
+            <ModernSelect
+              ariaLabel="Filter by Geographic Market"
+              menuTitle="Global Markets"
+              value={selectedRegion}
+              onChange={setSelectedRegion}
+              options={regions.map((r) => ({ value: r.id, label: r.label }))}
+              menuWidth={230}
+              align="left"
+            />
+          </div>
+
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Market Cap</span>
+            <ModernSelect
+              ariaLabel="Filter by Market Cap Tier"
+              menuTitle="Market Cap Tier"
+              value={selectedTier}
+              onChange={setSelectedTier}
+              options={tiers}
+              menuWidth={236}
+              align="left"
+            />
+          </div>
+
+          <div className="screener-dd-field">
+            <span className="screener-dd-label">Sector</span>
+            <ModernSelect
+              ariaLabel="Filter by Industry Sector"
+              menuTitle="Industry & Asset Class"
+              value={selectedSector}
+              onChange={setSelectedSector}
+              options={sectorOptions}
+              columns={2}
+              menuWidth={392}
+              align="left"
+            />
+          </div>
+
+          {viewMode === 'table' && (
+            <div className="screener-dd-field screener-dd-field--columns">
+              <span className="screener-dd-label">Columns</span>
+              <ModernSelect
+                ariaLabel="Table Column Preset"
+                menuTitle="Table Column View"
+                value={columnView}
+                onChange={setColumnView}
+                options={[
+                  { value: 'standard', label: 'Standard' },
+                  { value: 'fundamentals', label: 'Fundamentals', badge: 'ROE' },
+                  { value: 'valuation', label: 'Valuation' },
+                  { value: 'ai_quant', label: 'AI & Risk' },
+                  { value: 'technicals', label: 'Technicals' }
+                ]}
+                menuWidth={200}
+                align="right"
+              />
+            </div>
+          )}
+
+          <div className="screener-dd-field screener-dd-field--sort">
+            <span className="screener-dd-label">Sort By</span>
+            <div className="screener-sort-join">
+              <ModernSelect
+                ariaLabel="Sort companies by metric"
+                menuTitle="Sort Assets By"
+                value={sortBy}
+                onChange={setSortBy}
+                options={sortOptions}
+                menuWidth={228}
+                align="right"
+                variant="embedded"
+              />
+              <button
+                type="button"
+                className="screener-sort-dir"
+                onClick={() => setSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'))}
+                title={`Switch to ${sortOrder === 'desc' ? 'Low to High' : 'High to Low'}`}
+                aria-label="Toggle sort direction"
+              >
+                <ArrowUpDown size={12} />
+                <span>{sortOrder === 'desc' ? 'High ↓' : 'Low ↑'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Top Pagination Bar */}
