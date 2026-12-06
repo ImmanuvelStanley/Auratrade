@@ -2274,7 +2274,7 @@ export const StockChart = React.memo(function StockChart({
             }
       }
     >
-      {/* Chart Control Bar (Fixed Single Line on Desktop, Responsive Wrap on Mobile) */}
+      {/* Chart Control Bar (Fixed Single Line on Desktop, Clean 2-Row Grid on Mobile) */}
       <div className="glass-card-header chart-header-row">
         <div className="chart-header-left">
           <span className="glass-card-title font-mono chart-title-text">
@@ -2285,161 +2285,82 @@ export const StockChart = React.memo(function StockChart({
               symbol={symbol}
               size="md"
             />
-            <span className="chart-title-symbol">{symbol} Interactive Chart</span>
+            <span className="chart-title-symbol">{symbol}</span>
           </span>
           {clampedPan === 0 ? (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '0.68rem',
-                color: '#34d399',
-                background: 'rgba(16, 185, 129, 0.12)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                padding: '0.12rem 0.45rem',
-                borderRadius: '9999px',
-                fontWeight: 700,
-                letterSpacing: '0.04em',
-                flexShrink: 0
-              }}
-            >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981', boxShadow: '0 0 6px #10b981' }} />
+            <span className="chart-live-status-pill">
+              <span className="chart-live-status-dot" />
               LIVE
             </span>
           ) : (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '0.68rem',
-                color: '#f59e0b',
-                background: 'rgba(245, 158, 11, 0.15)',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
-                padding: '0.12rem 0.45rem',
-                borderRadius: '9999px',
-                fontWeight: 800,
-                letterSpacing: '0.04em',
-                flexShrink: 0
-              }}
-            >
+            <span className="chart-history-status-pill">
               <Clock size={11} />
-              HISTORY (-{clampedPan} BARS)
+              -{clampedPan} BARS
             </span>
           )}
         </div>
 
-        {/* Right Chart Actions: Timeframes, Type & Auto Predictor */}
-        <div className="chart-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0, flexWrap: 'wrap' }}>
-          {/* Chart Type Toggle (Area | Candles | Hollow | Heikin-Ashi) */}
-          <div className="chart-type-toggle" style={{ display: 'flex', background: 'var(--bg-input)', padding: '2px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', flexShrink: 0 }}>
+        {/* Right Chart Actions: Type, Timeframes, Intraday Interval & AI Predictor */}
+        <div className="chart-header-actions">
+          {/* Primary Chart Type Toggle (Area | Candles) */}
+          <div className="chart-type-toggle">
             <button
-              className={`btn-icon ${chartType === 'area' ? 'btn-primary' : ''}`}
-              style={{ padding: '0.28rem 0.45rem', borderRadius: 'var(--radius-sm)' }}
+              type="button"
+              className={`btn-icon chart-type-btn ${chartType === 'area' ? 'btn-primary' : ''}`}
               title="Area Line Chart"
+              aria-label="Area Line Chart"
               onClick={() => setChartType('area')}
             >
               <LineChartIcon size={14} />
             </button>
             <button
-              className={`btn-icon ${chartType === 'candle' ? 'btn-primary' : ''}`}
-              style={{ padding: '0.28rem 0.45rem', borderRadius: 'var(--radius-sm)' }}
-              title="Candlestick Chart"
-              onClick={() => setChartType('candle')}
+              type="button"
+              className={`btn-icon chart-type-btn ${chartType !== 'area' ? 'btn-primary' : ''}`}
+              title="Candlestick Chart (Solid / Hollow / Heikin-Ashi)"
+              aria-label="Candlestick Chart"
+              onClick={() => setChartType((prev) => (prev === 'area' ? 'candle' : prev))}
             >
               <BarChart3 size={14} />
             </button>
-            <button
-              type="button"
-              className={`btn-icon ${chartType === 'hollow' ? 'btn-primary' : ''}`}
-              style={{ padding: '0.28rem 0.42rem', borderRadius: 'var(--radius-sm)', fontSize: '0.66rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
-              title="Hollow Candlesticks"
-              onClick={() => setChartType('hollow')}
-            >
-              HC
-            </button>
-            <button
-              type="button"
-              className={`btn-icon ${chartType === 'heikin_ashi' ? 'btn-primary' : ''}`}
-              style={{ padding: '0.28rem 0.42rem', borderRadius: 'var(--radius-sm)', fontSize: '0.66rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
-              title="Heikin-Ashi Smoothed Candles"
-              onClick={() => setChartType('heikin_ashi')}
-            >
-              HA
-            </button>
           </div>
 
-          {/* Intraday Bar Interval Picker */}
-          <select
-            aria-label="Bar Interval"
-            title="Select Candle Bar Interval (1m, 5m, 15m, 1h, 1D, 1W)"
-            value={barInterval}
-            onChange={(e) => setBarInterval(e.target.value)}
-            className="input-field font-mono"
-            style={{ height: '28px', padding: '0 0.45rem', fontSize: '0.7rem', fontWeight: 700, width: 'auto', minWidth: '66px', cursor: 'pointer', flexShrink: 0 }}
-          >
-            <option value="">Auto</option>
-            <option value="1m">1m</option>
-            <option value="5m">5m</option>
-            <option value="15m">15m</option>
-            <option value="1h">1h</option>
-            <option value="1d">1D</option>
-            <option value="1wk">1W</option>
-          </select>
-
           {/* Timeframe Selectors */}
-          <div className="chart-timeframe-bar" style={{ display: 'inline-flex', gap: '0.2rem', background: 'var(--bg-input)', padding: '2px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', minWidth: 0, flexShrink: 0, width: 'fit-content' }}>
+          <div className="chart-timeframe-bar">
             {['1D', '1W', '1M', '1Y', '5Y', '10Y'].map((t) => (
               <button
                 key={t}
+                type="button"
                 className={`chart-tf-btn${range === t && !barInterval ? ' is-active' : ''}`}
                 onClick={() => { setBarInterval(''); setRange(t); }}
-                style={{
-                  background: range === t ? undefined : 'transparent',
-                  color: range === t ? undefined : 'var(--text-secondary)',
-                  border: 'none',
-                  padding: '0.28rem 0.55rem',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  flexShrink: 0
-                }}
               >
                 {t}
               </button>
             ))}
           </div>
 
+          {/* Intraday Bar Interval Picker (Non-duplicate sub-day intervals only) */}
+          <select
+            aria-label="Intraday Bar Interval"
+            title="Intraday Candle Bar Interval (Auto, 1m, 5m, 15m, 1h)"
+            value={barInterval}
+            onChange={(e) => setBarInterval(e.target.value)}
+            className={`chart-interval-select font-mono${barInterval ? ' is-active' : ''}`}
+          >
+            <option value="">Auto</option>
+            <option value="1m">1m</option>
+            <option value="5m">5m</option>
+            <option value="15m">15m</option>
+            <option value="1h">1h</option>
+          </select>
+
           {/* Auto Predictor & Profit Lock Action */}
           <button
-            className="btn chart-ai-predictor-btn"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.28rem 0.55rem',
-              fontSize: '0.72rem',
-              fontWeight: 700,
-              background: lockedAsset && lockedAsset.symbol === symbol
-                ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
-                : 'linear-gradient(135deg, rgba(6, 182, 212, 0.25) 0%, rgba(99, 102, 241, 0.25) 100%)',
-              border: lockedAsset && lockedAsset.symbol === symbol
-                ? '1px solid rgba(16, 185, 129, 0.6)'
-                : '1px solid rgba(6, 182, 212, 0.5)',
-              color: lockedAsset && lockedAsset.symbol === symbol ? '#ffffff' : 'var(--accent-cyan)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: lockedAsset && lockedAsset.symbol === symbol ? '0 0 12px rgba(16, 185, 129, 0.35)' : 'none',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              flexShrink: 0
-            }}
+            type="button"
+            className={`btn chart-ai-predictor-btn${lockedAsset && lockedAsset.symbol === symbol ? ' is-locked' : ''}`}
             onClick={onOpenAutoPredictor}
-            title="Scan 309 Global Assets & Match Your Target Return Blueprint"
+            title="Scan Global Assets & Match Your Target Return Blueprint"
           >
-            {lockedAsset && lockedAsset.symbol === symbol ? <BookmarkCheck size={12} /> : <Crosshair size={12} />}
+            {lockedAsset && lockedAsset.symbol === symbol ? <BookmarkCheck size={13} /> : <Crosshair size={13} />}
             <span>{lockedAsset && lockedAsset.symbol === symbol ? 'Plan Active' : 'AI Predictor'}</span>
           </button>
         </div>
@@ -2496,14 +2417,14 @@ export const StockChart = React.memo(function StockChart({
             }}
           >
             {isInspecting
-              ? (chartType === 'candle' ? 'INSPECTED BAR' : 'INSPECTED TICK')
+              ? (chartType !== 'area' ? 'INSPECTED BAR' : 'INSPECTED TICK')
               : calendarDateState.mode === 'past'
               ? `PAST DATE (${calendarDateState.daysDiff}D)`
               : calendarDateState.mode === 'future'
               ? `FUTURE PROJECTION (+${calendarDateState.daysDiff}D)`
               : (clampedPan > 0
                   ? `HISTORY (-${clampedPan} BARS)`
-                  : (chartType === 'candle' ? 'LATEST CANDLE' : 'LIVE TICK'))}
+                  : (chartType !== 'area' ? 'LATEST CANDLE' : 'LIVE TICK'))}
           </span>
           <ModernDatePicker
             value={calendarDateState.dateStr}
@@ -2993,6 +2914,20 @@ export const StockChart = React.memo(function StockChart({
             >
               LOG
             </button>
+
+            <select
+              aria-label="Candle style"
+              title="Chart rendering style (Area, Candles, Hollow, Heikin-Ashi)"
+              className="chart-tool-pill"
+              value={chartType}
+              onChange={(e) => setChartType(e.target.value)}
+              style={{ cursor: 'pointer', paddingRight: '0.4rem' }}
+            >
+              <option value="area">Area</option>
+              <option value="candle">Candles</option>
+              <option value="hollow">Hollow</option>
+              <option value="heikin_ashi">Heikin-Ashi</option>
+            </select>
 
             <span className="chart-toolbar-divider" aria-hidden="true" />
           </div>
