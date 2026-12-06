@@ -20568,3 +20568,80 @@ select.chart-tool-pill {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
+
+/* Macro & Commodities Live Pulse Tiles (Exact 68px Tile Geometry) */
+.pro-macro-live-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #34d399;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+[data-theme="light"] .pro-macro-live-tag {
+  color: #087b50;
+  background: rgba(8, 123, 80, 0.09);
+  border-color: rgba(8, 123, 80, 0.24);
+}
+
+.pro-macro-live-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+
+.pro-macro-tile {
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 0.18rem !important;
+  padding: 0.56rem 0.68rem !important;
+  text-align: left;
+}
+
+.pro-macro-label {
+  font-size: 0.63rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.pro-macro-val {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pro-macro-chg {
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.pro-macro-chg.is-bull {
+  color: #34d399;
+}
+
+.pro-macro-chg.is-bear {
+  color: #fb7185;
+}
+
+[data-theme="light"] .pro-macro-chg.is-bull {
+  color: #087b50;
+}
+
+[data-theme="light"] .pro-macro-chg.is-bear {
+  color: #be123c;
+}

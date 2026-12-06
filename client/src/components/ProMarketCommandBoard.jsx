@@ -4,10 +4,7 @@ import {
   TrendingDown,
   BarChart3,
   Sparkles,
-  Search,
-  Bell,
-  BookmarkCheck,
-  Briefcase,
+  Globe,
   ArrowUpRight,
   Zap,
   Activity
@@ -231,6 +228,43 @@ export const ProMarketCommandBoard = React.memo(function ProMarketCommandBoard({
 
   const topSector = sectorRows[0];
   const topAi = liveOverview?.topConviction || { symbol: 'NVDA', forecastGain: 14.2 };
+
+  // Live Cross-Asset Macro & Commodities Pulse (Gold, Silver, USD/INR, VIX)
+  const macroTiles = useMemo(() => {
+    const lookup = (symbols, fallback) => {
+      for (const sym of symbols) {
+        const up = String(sym).toUpperCase();
+        if (quotes?.[up]?.price) {
+          return {
+            ...fallback,
+            price: Number(quotes[up].price),
+            changePercent: Number(quotes[up].changePercent ?? fallback.changePercent)
+          };
+        }
+        const found = (rawCompanies || []).find((c) => String(c?.symbol || '').toUpperCase() === up);
+        if (found?.price) {
+          return {
+            ...fallback,
+            price: Number(found.price),
+            changePercent: Number(found.changePercent ?? fallback.changePercent)
+          };
+        }
+      }
+      return fallback;
+    };
+
+    const gold = lookup(['GOLD', 'GC=F', 'XAUUSD'], { label: 'Gold', symbol: 'GOLD', price: 3695.4, changePercent: 0.64, prefix: '$', decimals: 0 });
+    const silver = lookup(['SILVER', 'SI=F', 'XAGUSD'], { label: 'Silver', symbol: 'SILVER', price: 44.85, changePercent: 0.92, prefix: '$', decimals: 2 });
+    const usdInr = lookup(['USDINR', 'INR=X'], { label: 'USD / INR', symbol: 'USDINR', price: 84.45, changePercent: 0.12, prefix: '₹', decimals: 2 });
+    const vix = lookup(['VIX', '^VIX'], { label: 'VIX', symbol: 'VIX', price: 15.24, changePercent: -1.85, prefix: '', decimals: 2 });
+
+    return [
+      { ...gold, onClick: () => (onNavigateTab ? onNavigateTab('gold-silver') : onSelectSymbol?.('GOLD')), title: 'Open Gold & Silver Bullion Desk' },
+      { ...silver, onClick: () => (onNavigateTab ? onNavigateTab('gold-silver') : onSelectSymbol?.('SILVER')), title: 'Open Gold & Silver Bullion Desk' },
+      { ...usdInr, onClick: () => (onNavigateTab ? onNavigateTab('nse-india') : onSelectSymbol?.('USDINR')), title: 'Open NSE India & INR FX Desk' },
+      { ...vix, onClick: () => onSelectSymbol?.('VIX'), title: 'Inspect CBOE Volatility Index (VIX) Chart' }
+    ];
+  }, [quotes, rawCompanies, onNavigateTab, onSelectSymbol]);
 
   return (
     <section className="pro-command-board" aria-label="Institutional Market Overview and Intelligence">
@@ -574,35 +608,37 @@ export const ProMarketCommandBoard = React.memo(function ProMarketCommandBoard({
         <div className="glass-card pro-panel-card pro-actions-card">
           <div className="pro-panel-header">
             <div className="pro-panel-title-wrap">
-              <Zap size={14} className="pro-panel-icon" />
-              <h2 className="pro-panel-title">Quick Actions</h2>
+              <Globe size={14} className="pro-panel-icon" />
+              <h2 className="pro-panel-title">Macro &amp; Commodities</h2>
             </div>
+            <span className="pro-macro-live-tag font-mono">
+              <span className="pro-macro-live-dot" />
+              LIVE
+            </span>
           </div>
           <div className="pro-quick-grid pro-quick-grid--four">
-            <button type="button" className="pro-quick-tile" onClick={() => onFocusScreener?.()}>
-              <span className="pro-quick-icon-wrap">
-                <Search size={15} />
-              </span>
-              <span>Screener</span>
-            </button>
-            <button type="button" className="pro-quick-tile" onClick={() => onOpenAlertModal?.(activeBenchmark.targetSymbol)}>
-              <span className="pro-quick-icon-wrap">
-                <Bell size={15} />
-              </span>
-              <span>Alerts</span>
-            </button>
-            <button type="button" className="pro-quick-tile" onClick={() => onNavigateTab?.('watchlist-alerts')}>
-              <span className="pro-quick-icon-wrap">
-                <BookmarkCheck size={15} />
-              </span>
-              <span>Watchlist</span>
-            </button>
-            <button type="button" className="pro-quick-tile" onClick={() => onNavigateTab?.('portfolio')}>
-              <span className="pro-quick-icon-wrap">
-                <Briefcase size={15} />
-              </span>
-              <span>Paper Trade</span>
-            </button>
+            {macroTiles.map((item) => {
+              const isPos = Number(item.changePercent || 0) >= 0;
+              const formattedVal = `${item.prefix}${Number(item.price || 0).toLocaleString('en-US', {
+                minimumFractionDigits: item.decimals,
+                maximumFractionDigits: item.decimals
+              })}`;
+              return (
+                <button
+                  key={item.symbol}
+                  type="button"
+                  className="pro-quick-tile pro-macro-tile"
+                  onClick={item.onClick}
+                  title={item.title}
+                >
+                  <span className="pro-macro-label">{item.label}</span>
+                  <strong className="pro-macro-val font-mono">{formattedVal}</strong>
+                  <span className={`pro-macro-chg font-mono ${isPos ? 'is-bull' : 'is-bear'}`}>
+                    {fmtPct(item.changePercent)}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
