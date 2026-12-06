@@ -312,6 +312,14 @@ export function UserProfile({
   const handleToggle2FA = async () => {
     if (!token) return;
     try {
+      if (twoFactorSetupPending && !twoFactorEnabled) {
+        setTwoFactorSetupPending(false);
+        setTwoFactorKey('');
+        setTwoFactorQrUrl('');
+        setTwoFactorVerifyCode('');
+        setSecActionMsg('');
+        return;
+      }
       if (twoFactorEnabled) {
         const res = await fetch('/api/auth/2fa/toggle', {
           method: 'POST',
@@ -5526,19 +5534,62 @@ export function UserProfile({
 
             {/* Two-Factor Authentication (2FA) & Active Session Management */}
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem' }}>
-                <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', padding: '0.85rem 1rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)' }}>
+                <div style={{ maxWidth: '75%' }}>
                   <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>Two-Factor Authentication (2FA / Authenticator)</div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Add an extra verification key &amp; OTP safeguard on new logins.</div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleToggle2FA}
-                  className={`btn ${twoFactorEnabled ? 'btn-bull' : 'btn-secondary'}`}
-                  style={{ fontSize: '0.78rem', padding: '0.4rem 0.9rem' }}
-                >
-                  {twoFactorEnabled ? '2FA Enabled (Click to Disable)' : 'Enable 2FA Protection'}
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.05em',
+                      color: twoFactorEnabled ? '#10b981' : twoFactorSetupPending ? '#f59e0b' : 'var(--text-muted)'
+                    }}
+                  >
+                    {twoFactorEnabled ? 'ON' : twoFactorSetupPending ? 'SETUP' : 'OFF'}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={twoFactorEnabled || twoFactorSetupPending}
+                    aria-label="Toggle Two-Factor Authentication"
+                    onClick={handleToggle2FA}
+                    title={twoFactorEnabled ? '2FA Enabled — Click to turn OFF' : twoFactorSetupPending ? 'Cancel 2FA Setup' : '2FA Disabled — Click to turn ON'}
+                    style={{
+                      width: '46px',
+                      height: '24px',
+                      borderRadius: '12px',
+                      background: twoFactorEnabled
+                        ? '#10b981'
+                        : twoFactorSetupPending
+                        ? '#f59e0b'
+                        : 'rgba(100, 116, 139, 0.32)',
+                      border: 'none',
+                      position: 'relative',
+                      cursor: 'pointer',
+                      transition: 'background 0.2s ease',
+                      padding: 0,
+                      flexShrink: 0
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '3px',
+                        left: (twoFactorEnabled || twoFactorSetupPending) ? '25px' : '3px',
+                        width: '18px',
+                        height: '18px',
+                        borderRadius: '50%',
+                        background: '#ffffff',
+                        transition: 'left 0.2s ease',
+                        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)'
+                      }}
+                    />
+                  </button>
+                </div>
               </div>
               {twoFactorKey && (
                 <div style={{ padding: '0.85rem 1rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem' }}>
