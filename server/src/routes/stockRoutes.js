@@ -238,6 +238,25 @@ router.get('/popular', async (req, res) => {
   }
 });
 
+// Batch live quote hydration for visible Screener / Watchlist pages (max 25 symbols per call)
+router.post('/batch-quotes', async (req, res) => {
+  try {
+    const rawSymbols = Array.isArray(req.body?.symbols) ? req.body.symbols : [];
+    if (rawSymbols.length === 0) {
+      return res.json({ success: true, data: {}, quotes: {} });
+    }
+    const cleanSymbols = rawSymbols
+      .map((s) => String(s || '').trim().toUpperCase())
+      .filter((s) => s.length > 0 && s.length <= 20)
+      .slice(0, 25);
+
+    const data = await marketDataService.getBatchLiveQuotes(cleanSymbols);
+    res.json({ success: true, data, quotes: data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Get all market companies ranked from high to low with investment metrics
 router.get('/all-markets', async (req, res) => {
   try {

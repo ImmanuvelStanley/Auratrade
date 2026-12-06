@@ -95,6 +95,105 @@ const getCurrencyPrefix = (currency, symbol = '') => {
   }
 };
 
+const STARTER_FORMULA_PRESETS = [
+  { label: 'Quality Compounders', query: 'ROE > 18 AND DE < 0.8 AND PE < 35' },
+  { label: 'Undervalued High Margin', query: 'PE < 22 AND OPM > 18' },
+  { label: 'High Growth Leaders', query: 'GROWTH > 14 AND ROE > 15' },
+  { label: 'Low Debt Dividend', query: 'DIV >= 2 AND DE < 0.6' }
+];
+
+const getFormulaMetricValue = (fieldRaw, c, quant) => {
+  const f = String(fieldRaw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  switch (f) {
+    case 'PE':
+    case 'PERATIO': return quant.peNum || null;
+    case 'ROE': return c?.roe !== null && c?.roe !== undefined ? Number(c.roe) : null;
+    case 'ROCE': return c?.roce !== null && c?.roce !== undefined ? Number(c.roce) : null;
+    case 'PB':
+    case 'PBRATIO': return c?.pbRatio !== null && c?.pbRatio !== undefined ? Number(c.pbRatio) : null;
+    case 'PEG':
+    case 'PEGRATIO': return c?.pegRatio !== null && c?.pegRatio !== undefined ? Number(c.pegRatio) : null;
+    case 'DE':
+    case 'DEBT':
+    case 'DEBTEQUITY':
+    case 'DEBTTOEQUITY': return c?.debtToEquity !== null && c?.debtToEquity !== undefined ? Number(c.debtToEquity) : null;
+    case 'OPM':
+    case 'MARGIN':
+    case 'OPERATINGMARGIN': return c?.operatingMargin !== null && c?.operatingMargin !== undefined ? Number(c.operatingMargin) : null;
+    case 'GROWTH':
+    case 'SALESGROWTH':
+    case 'SALESGROWTH3Y': return c?.salesGrowth3Y !== null && c?.salesGrowth3Y !== undefined ? Number(c.salesGrowth3Y) : null;
+    case 'PROFITGROWTH':
+    case 'PROFITGROWTH3Y': return c?.profitGrowth3Y !== null && c?.profitGrowth3Y !== undefined ? Number(c.profitGrowth3Y) : null;
+    case 'HOLDING':
+    case 'INST':
+    case 'PROMOTER': return c?.instHolding !== null && c?.instHolding !== undefined ? Number(c.instHolding) : null;
+    case 'DIV':
+    case 'DIVIDEND':
+    case 'DIVYIELD': return quant.divNum;
+    case 'PRICE':
+    case 'PX': return Number(c?.price) || 0;
+    case 'CHG':
+    case 'CHANGE': return Number(c?.changePercent) || 0;
+    case 'MCAP':
+    case 'MARKETCAP': return (Number(c?.marketCap) || 0) / 1e9;
+    case 'RSI': return quant.rsi14;
+    case 'POS52': return quant.pos52;
+    case 'UPSIDE': return quant.upsideNum;
+    case 'SCORE': return quant.auraScore;
+    default: return undefined;
+  }
+};
+
+const compileScreenerFormula = (rawQuery) => {
+  const trimmed = String(rawQuery || '').trim();
+  if (!trimmed) return { active: false, error: null, test: () => true };
+  const orGroups = trimmed.split(/\s+OR\s+/i).map((g) => g.trim()).filter(Boolean);
+  if (orGroups.length === 0) return { active: false, error: null, test: () => true };
+
+  const parsedGroups = [];
+  for (const grp of orGroups) {
+    const clauses = grp.split(/\s+AND\s+/i).map((cl) => cl.trim()).filter(Boolean);
+    const parsedClauses = [];
+    for (const cl of clauses) {
+      const m = cl.match(/^([A-Za-z][A-Za-z0-9_/\s]{0,20}?)\s*(>=|<=|!=|>|<|=)\s*(-?\d+(?:\.\d+)?)\s*%?$/);
+      if (!m) {
+        return { active: true, error: `Invalid expression: "${cl}". Try e.g. ROE > 15 AND PE < 25`, test: () => true };
+      }
+      const field = m[1].trim();
+      const op = m[2];
+      const rhs = parseFloat(m[3]);
+      if (getFormulaMetricValue(field, { roe: 1, roce: 1, pbRatio: 1, pegRatio: 1, debtToEquity: 1, operatingMargin: 1, salesGrowth3Y: 1, profitGrowth3Y: 1, instHolding: 1, price: 1, changePercent: 0, marketCap: 1e9 }, { peNum: 1, divNum: 0, rsi14: 50, pos52: 50, upsideNum: 5, auraScore: 50 }) === undefined) {
+        return { active: true, error: `Unknown metric "${field}". Use PE, ROE, ROCE, PB, DE, OPM, GROWTH, DIV, MCAP, RSI, UPSIDE, SCORE`, test: () => true };
+      }
+      parsedClauses.push({ field, op, rhs });
+    }
+    parsedGroups.push(parsedClauses);
+  }
+
+  return {
+    active: true,
+    error: null,
+    test: (c, quant) => parsedGroups.some((clauses) => clauses.every(({ field, op, rhs }) => {
+      const lhs = getFormulaMetricValue(field, c, quant);
+      if (lhs === null || lhs === undefined || !Number.isFinite(lhs)) return false;
+      if (op === '>') return lhs > rhs;
+      if (op === '>=') return lhs >= rhs;
+      if (op === '<') return lhs < rhs;
+      if (op === '<=') return lhs <= rhs;
+      if (op === '!=') return Math.abs(lhs - rhs) > 1e-6;
+      return Math.abs(lhs - rhs) <= 1e-6;
+    }))
+  };
+};
+
+const getFeedBadgeMeta = (c) => {
+  const isRef = Boolean(c?.isSimulated) || c?.source === 'Reference-Catalog';
+  if (isRef) return { label: 'REF', color: 'var(--text-muted)', title: 'Reference catalog price (live batch refreshing)' };
+  if (c?.isDelayed) return { label: '15M', color: 'var(--accent-cyan)', title: `${c?.source || 'Yahoo Finance'} (15-min delayed)` };
+  return { label: 'LIVE', color: 'var(--text-bull)', title: `${c?.source || 'Live Market Feed'}` };
+};
+
 // Deterministic institutional quant, technical RSI & multi-factor score computation per asset
 const computeAssetQuantProfile = (c = {}) => {
   const price = Number(c.price) || 0;
@@ -548,24 +647,30 @@ const MarketTableRow = React.memo(
           {c.marketCapFormatted}
         </td>
 
-        {/* Live Price with verified indicator */}
+        {/* Live Price with truthful feed provenance badge */}
         <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: '0.95rem' }}>
           <div className={`tick-text ${c.lastTickDirection || 'neutral'}`}>
             {currSym}{price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <div
-            style={{
-              fontSize: '0.65rem',
-              color: 'var(--text-bull)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.15rem',
-              justifyContent: 'flex-end',
-              fontWeight: 600
-            }}
-          >
-            <Zap size={9} fill="currentColor" /> LIVE
-          </div>
+          {(() => {
+            const meta = getFeedBadgeMeta(c);
+            return (
+              <div
+                title={meta.title}
+                style={{
+                  fontSize: '0.65rem',
+                  color: meta.color,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.15rem',
+                  justifyContent: 'flex-end',
+                  fontWeight: 600
+                }}
+              >
+                <Zap size={9} fill="currentColor" /> {meta.label}
+              </div>
+            );
+          })()}
         </td>
 
         {/* 24h Change */}
@@ -752,6 +857,29 @@ const MarketTableRow = React.memo(
           </>
         )}
 
+        {columnView === 'fundamentals' && (
+          <>
+            <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: Number(c.roe) >= 18 ? 'var(--bull-green)' : 'var(--text-primary)' }}>
+              {c.roe !== null && c.roe !== undefined ? `${Number(c.roe).toFixed(1)}%` : 'N/A'}
+            </td>
+            <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+              {c.roce !== null && c.roce !== undefined ? `${Number(c.roce).toFixed(1)}%` : 'N/A'}
+            </td>
+            <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
+              {c.pbRatio !== null && c.pbRatio !== undefined ? `${Number(c.pbRatio).toFixed(1)}x` : 'N/A'}
+            </td>
+            <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: Number(c.debtToEquity) <= 0.6 ? 'var(--bull-green)' : Number(c.debtToEquity) > 1.5 ? 'var(--warning-amber)' : 'var(--text-secondary)' }}>
+              {c.debtToEquity !== null && c.debtToEquity !== undefined ? `${Number(c.debtToEquity).toFixed(2)}x` : 'N/A'}
+            </td>
+            <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: Number(c.operatingMargin) >= 20 ? 'var(--accent-cyan)' : 'var(--text-secondary)' }}>
+              {c.operatingMargin !== null && c.operatingMargin !== undefined ? `${Number(c.operatingMargin).toFixed(1)}%` : 'N/A'}
+            </td>
+            <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: Number(c.salesGrowth3Y) >= 12 ? 'var(--bull-green)' : 'var(--text-secondary)' }}>
+              {c.salesGrowth3Y !== null && c.salesGrowth3Y !== undefined ? `${Number(c.salesGrowth3Y) >= 0 ? '+' : ''}${Number(c.salesGrowth3Y).toFixed(1)}%` : 'N/A'}
+            </td>
+          </>
+        )}
+
         {columnView === 'technicals' && (
           <>
             {/* RSI (14D) */}
@@ -894,6 +1022,8 @@ const MarketTableRow = React.memo(
       prev.c.change === next.c.change &&
       prev.c.changePercent === next.c.changePercent &&
       prev.c.lastTickDirection === next.c.lastTickDirection &&
+      prev.c.isLive === next.c.isLive &&
+      prev.c.dataSource === next.c.dataSource &&
       prev.isInWatchlist === next.isInWatchlist &&
       prev.isCompared === next.isCompared &&
       prev.columnView === next.columnView
@@ -1031,9 +1161,14 @@ const MarketInvestorCard = React.memo(
               >
                 {currSym}{fmtNum(price)}
               </span>
-              <span style={{ fontSize: '0.62rem', color: 'var(--text-bull)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '2px', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                <Zap size={9} fill="currentColor" /> LIVE
-              </span>
+              {(() => {
+                const meta = getFeedBadgeMeta(c);
+                return (
+                  <span title={meta.title} style={{ fontSize: '0.62rem', color: meta.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '2px', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    <Zap size={9} fill="currentColor" /> {meta.label}
+                  </span>
+                );
+              })()}
             </div>
             <div
               className={`quote-change-pill ${isPos ? 'bull' : 'bear'}`}
@@ -1304,6 +1439,8 @@ const MarketInvestorCard = React.memo(
       prev.c.change === next.c.change &&
       prev.c.changePercent === next.c.changePercent &&
       prev.c.lastTickDirection === next.c.lastTickDirection &&
+      prev.c.isLive === next.c.isLive &&
+      prev.c.dataSource === next.c.dataSource &&
       prev.c.rank === next.c.rank &&
       prev.isInWatchlist === next.isInWatchlist &&
       prev.isCompared === next.isCompared
@@ -2474,12 +2611,12 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   };
   const initScreenerPrefs = readScreenerPrefs();
   const mapScreenerView = (v) => (v === 'cards' ? 'grid' : v === 'heatmap' ? 'heatmap' : v === 'matrix' ? 'matrix' : 'table');
-  const mapColView = (v) => (['standard', 'valuation', 'ai_quant', 'technicals'].includes(v) ? v : 'standard');
+  const mapColView = (v) => (['standard', 'valuation', 'fundamentals', 'ai_quant', 'technicals'].includes(v) ? v : 'standard');
 
   const [sortBy, setSortBy] = useState('marketCap');
   const [sortOrder, setSortOrder] = useState('desc');
   const [viewMode, setViewMode] = useState(() => mapScreenerView(initScreenerPrefs.defaultScreenerView)); // 'table' | 'grid' | 'heatmap' | 'matrix'
-  const [columnView, setColumnView] = useState(() => mapColView(initScreenerPrefs.defaultColumnView)); // 'standard' | 'valuation' | 'ai_quant' | 'technicals'
+  const [columnView, setColumnView] = useState(() => mapColView(initScreenerPrefs.defaultColumnView)); // 'standard' | 'valuation' | 'fundamentals' | 'ai_quant' | 'technicals'
 
   useEffect(() => {
     const onPrefs = (e) => {
@@ -2492,9 +2629,14 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
 
   // Strategy Presets & Quantitative/Technical Multi-Factor Filters
   const [activePreset, setActivePreset] = useState(() => readUrlFilter('preset', 'all')); // 'all' | 'ai_upside' | 'top_gainers' | 'breakout_momentum' | 'high_dividend' | 'strong_buy' | 'oversold_rebound' | 'near_52w_low'
-  const [showNumericFilters, setShowNumericFilters] = useState(() => Boolean(readUrlFilter('maxPe', '') || readUrlFilter('minDiv', '') || readUrlFilter('rsi', '')));
+  const [showNumericFilters, setShowNumericFilters] = useState(() => Boolean(readUrlFilter('maxPe', '') || readUrlFilter('minDiv', '') || readUrlFilter('rsi', '') || readUrlFilter('minRoe', '') || readUrlFilter('maxDe', '')));
+  const [formulaQuery, setFormulaQuery] = useState(() => readUrlFilter('formula', ''));
   const [maxPe, setMaxPe] = useState(() => readUrlFilter('maxPe', ''));
   const [minDiv, setMinDiv] = useState(() => readUrlFilter('minDiv', ''));
+  const [minRoe, setMinRoe] = useState(() => readUrlFilter('minRoe', ''));
+  const [maxDe, setMaxDe] = useState(() => readUrlFilter('maxDe', ''));
+  const [maxPb, setMaxPb] = useState(() => readUrlFilter('maxPb', ''));
+  const [minSalesGrowth, setMinSalesGrowth] = useState(() => readUrlFilter('minGr', ''));
   const [minPrice, setMinPrice] = useState(() => readUrlFilter('minPx', ''));
   const [maxPrice, setMaxPrice] = useState(() => readUrlFilter('maxPx', ''));
   const [perfFilter, setPerfFilter] = useState(() => readUrlFilter('perf', 'all')); // 'all' | 'pos' | 'gainers' | 'breakout' | 'pullback'
@@ -2503,6 +2645,8 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [minUpside, setMinUpside] = useState(() => readUrlFilter('minUp', '')); // '' | '5' | '10' | '15'
   const [ratingFilter, setRatingFilter] = useState(() => readUrlFilter('rating', 'all')); // 'all' | 'STRONG BUY' | 'BUY' | 'HOLD'
   const [riskFilter, setRiskFilter] = useState(() => readUrlFilter('risk', 'all')); // 'all' | 'low' | 'moderate' | 'high'
+  const [batchLiveQuotes, setBatchLiveQuotes] = useState({});
+  const [isRefreshingBatch, setIsRefreshingBatch] = useState(false);
   const [savedPresetExists, setSavedPresetExists] = useState(() => {
     try { return Boolean(localStorage.getItem('auratrade_screener_saved_preset')); } catch (e) { return false; }
   });
@@ -2585,7 +2729,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   // Reset pagination to page 1 on filter, preset, or search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedRegion, selectedTier, selectedSector, searchQuery, sortBy, sortOrder, activePreset, pageSize, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
+  }, [selectedRegion, selectedTier, selectedSector, searchQuery, formulaQuery, sortBy, sortOrder, activePreset, pageSize, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   // Smart server search fallback: ONLY query backend if client-side search yields 0 matches and user typed >= 3 chars
   useEffect(() => {
@@ -2767,12 +2911,18 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
 
   // High-performance deferred search filtering (0ms typing latency, non-blocking concurrent list filter)
   const deferredSearchQuery = useDeferredValue(searchQuery);
+  const deferredFormulaQuery = useDeferredValue(formulaQuery);
+  const compiledFormula = useMemo(() => compileScreenerFormula(deferredFormulaQuery), [deferredFormulaQuery]);
 
   const filteredRawCompanies = useMemo(() => {
     if (!presetFilteredCompanies || presetFilteredCompanies.length === 0) return [];
     const q = deferredSearchQuery.trim().toLowerCase();
     const peCap = maxPe !== '' ? Number(maxPe) : null;
     const divFloor = minDiv !== '' ? Number(minDiv) : null;
+    const roeFloor = minRoe !== '' ? Number(minRoe) : null;
+    const deCap = maxDe !== '' ? Number(maxDe) : null;
+    const pbCap = maxPb !== '' ? Number(maxPb) : null;
+    const growthFloor = minSalesGrowth !== '' ? Number(minSalesGrowth) : null;
     const pxMin = minPrice !== '' ? Number(minPrice) : null;
     const pxMax = maxPrice !== '' ? Number(maxPrice) : null;
     const upsideMin = minUpside !== '' ? Number(minUpside) : null;
@@ -2790,11 +2940,26 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         if (!matchesSearch) return false;
       }
       const quant = computeAssetQuantProfile(c);
+      if (compiledFormula.active && !compiledFormula.error) {
+        if (!compiledFormula.test(c, quant)) return false;
+      }
       if (peCap !== null && Number.isFinite(peCap) && peCap > 0) {
         if (!quant.peNum || quant.peNum > peCap) return false;
       }
       if (divFloor !== null && Number.isFinite(divFloor) && divFloor > 0) {
         if (quant.divNum < divFloor) return false;
+      }
+      if (roeFloor !== null && Number.isFinite(roeFloor)) {
+        if (c?.roe === null || c?.roe === undefined || Number(c.roe) < roeFloor) return false;
+      }
+      if (deCap !== null && Number.isFinite(deCap) && deCap >= 0) {
+        if (c?.debtToEquity === null || c?.debtToEquity === undefined || Number(c.debtToEquity) > deCap) return false;
+      }
+      if (pbCap !== null && Number.isFinite(pbCap) && pbCap > 0) {
+        if (c?.pbRatio === null || c?.pbRatio === undefined || Number(c.pbRatio) > pbCap) return false;
+      }
+      if (growthFloor !== null && Number.isFinite(growthFloor)) {
+        if (c?.salesGrowth3Y === null || c?.salesGrowth3Y === undefined || Number(c.salesGrowth3Y) < growthFloor) return false;
       }
       const pxVal = Number(c?.price) || 0;
       if (pxMin !== null && Number.isFinite(pxMin) && pxMin > 0 && pxVal < pxMin) return false;
@@ -2822,6 +2987,17 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     // Apply instantaneous client-side sorting (keeps technical & quant sort columns 0ms responsive)
     const dir = sortOrder === 'asc' ? 1 : -1;
     const ratingRank = (r) => (r === 'STRONG BUY' ? 3 : r === 'BUY' ? 2 : 1);
+    const compareNullableNum = (rawA, rawB) => {
+      const okA = rawA !== null && rawA !== undefined && Number.isFinite(Number(rawA));
+      const okB = rawB !== null && rawB !== undefined && Number.isFinite(Number(rawB));
+      if (!okA && !okB) return 0;
+      if (!okA) return 1;
+      if (!okB) return -1;
+      const na = Number(rawA);
+      const nb = Number(rawB);
+      if (na === nb) return 0;
+      return (na > nb ? 1 : -1) * dir;
+    };
     return [...matched].sort((a, b) => {
       let va = 0;
       let vb = 0;
@@ -2859,6 +3035,18 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           else { va = peA; vb = peB; }
           break;
         }
+        case 'roe':
+          return compareNullableNum(a.roe, b.roe);
+        case 'roce':
+          return compareNullableNum(a.roce, b.roce);
+        case 'pbRatio':
+          return compareNullableNum(a.pbRatio, b.pbRatio);
+        case 'debtToEquity':
+          return compareNullableNum(a.debtToEquity, b.debtToEquity);
+        case 'operatingMargin':
+          return compareNullableNum(a.operatingMargin, b.operatingMargin);
+        case 'salesGrowth3Y':
+          return compareNullableNum(a.salesGrowth3Y, b.salesGrowth3Y);
         case 'dividendYield':
           va = computeAssetQuantProfile(a).divNum;
           vb = computeAssetQuantProfile(b).divNum;
@@ -2884,7 +3072,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       if (va === vb) return 0;
       return (va > vb ? 1 : -1) * dir;
     });
-  }, [presetFilteredCompanies, deferredSearchQuery, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter, sortBy, sortOrder]);
+  }, [presetFilteredCompanies, deferredSearchQuery, compiledFormula, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter, sortBy, sortOrder]);
 
   // Filtered Universe Live Telemetry Summary (updates cleanly whenever match set changes)
   const filteredTelemetry = useMemo(() => {
@@ -2948,19 +3136,19 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
     } else {
       setSortBy(colKey);
-      setSortOrder(colKey === 'peRatio' || colKey === 'symbol' ? 'asc' : 'desc');
+      setSortOrder(['peRatio', 'pbRatio', 'debtToEquity', 'symbol'].includes(colKey) ? 'asc' : 'desc');
     }
   }, [sortBy]);
 
   const handleSaveScreenerPreset = useCallback(() => {
     try {
-      const payload = { selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
+      const payload = { selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, formulaQuery, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
       localStorage.setItem('auratrade_screener_saved_preset', JSON.stringify(payload));
       setSavedPresetExists(true);
       setScreenerToast('Custom screener view saved.');
       setTimeout(() => setScreenerToast(''), 2500);
     } catch (e) { }
-  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, formulaQuery, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleLoadScreenerPreset = useCallback(() => {
     try {
@@ -2973,8 +3161,13 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       if (p.activePreset) setActivePreset(p.activePreset);
       if (p.sortBy) setSortBy(p.sortBy);
       if (p.sortOrder) setSortOrder(p.sortOrder);
+      setFormulaQuery(p.formulaQuery ?? '');
       setMaxPe(p.maxPe ?? '');
       setMinDiv(p.minDiv ?? '');
+      setMinRoe(p.minRoe ?? '');
+      setMaxDe(p.maxDe ?? '');
+      setMaxPb(p.maxPb ?? '');
+      setMinSalesGrowth(p.minSalesGrowth ?? '');
       setMinPrice(p.minPrice ?? '');
       setMaxPrice(p.maxPrice ?? '');
       setPerfFilter(p.perfFilter ?? 'all');
@@ -2983,7 +3176,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       setMinUpside(p.minUpside ?? '');
       setRatingFilter(p.ratingFilter ?? 'all');
       setRiskFilter(p.riskFilter ?? 'all');
-      if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice || p.perfFilter !== 'all' || p.range52Filter !== 'all' || p.rsiFilter !== 'all' || p.minUpside || p.ratingFilter !== 'all' || p.riskFilter !== 'all') {
+      if (p.maxPe || p.minDiv || p.minRoe || p.maxDe || p.maxPb || p.minSalesGrowth || p.minPrice || p.maxPrice || p.perfFilter !== 'all' || p.range52Filter !== 'all' || p.rsiFilter !== 'all' || p.minUpside || p.ratingFilter !== 'all' || p.riskFilter !== 'all') {
         setShowNumericFilters(true);
       }
       setScreenerToast('Saved screener preset loaded.');
@@ -3011,7 +3204,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const handleSaveNamedPreset = useCallback((customName) => {
     const clean = String(customName || '').trim().slice(0, 28);
     if (!clean) return;
-    const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
+    const payload = { id: `pre_${Date.now()}`, name: clean, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, formulaQuery, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter };
     setNamedPresets((prev) => {
       const next = [payload, ...prev.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())].slice(0, 12);
       try { localStorage.setItem('auratrade_screener_named_presets', JSON.stringify(next)); } catch (e) { }
@@ -3035,7 +3228,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     setShowPresetNameInput(false);
     setScreenerToast(token ? `Saved "${clean}" to your account.` : `Saved preset "${clean}".`);
     setTimeout(() => setScreenerToast(''), 2500);
-  }, [token, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
+  }, [token, selectedRegion, selectedTier, selectedSector, activePreset, sortBy, sortOrder, formulaQuery, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleApplyNamedPreset = useCallback((p) => {
     if (!p) return;
@@ -3045,8 +3238,13 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     if (p.activePreset) setActivePreset(p.activePreset);
     if (p.sortBy) setSortBy(p.sortBy);
     if (p.sortOrder) setSortOrder(p.sortOrder);
+    setFormulaQuery(p.formulaQuery ?? '');
     setMaxPe(p.maxPe ?? '');
     setMinDiv(p.minDiv ?? '');
+    setMinRoe(p.minRoe ?? '');
+    setMaxDe(p.maxDe ?? '');
+    setMaxPb(p.maxPb ?? '');
+    setMinSalesGrowth(p.minSalesGrowth ?? '');
     setMinPrice(p.minPrice ?? '');
     setMaxPrice(p.maxPrice ?? '');
     setPerfFilter(p.perfFilter ?? 'all');
@@ -3055,7 +3253,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     setMinUpside(p.minUpside ?? '');
     setRatingFilter(p.ratingFilter ?? 'all');
     setRiskFilter(p.riskFilter ?? 'all');
-    if (p.maxPe || p.minDiv || p.minPrice || p.maxPrice || (p.perfFilter && p.perfFilter !== 'all') || (p.range52Filter && p.range52Filter !== 'all') || (p.rsiFilter && p.rsiFilter !== 'all') || p.minUpside || (p.ratingFilter && p.ratingFilter !== 'all') || (p.riskFilter && p.riskFilter !== 'all')) {
+    if (p.maxPe || p.minDiv || p.minRoe || p.maxDe || p.maxPb || p.minSalesGrowth || p.minPrice || p.maxPrice || (p.perfFilter && p.perfFilter !== 'all') || (p.range52Filter && p.range52Filter !== 'all') || (p.rsiFilter && p.rsiFilter !== 'all') || p.minUpside || (p.ratingFilter && p.ratingFilter !== 'all') || (p.riskFilter && p.riskFilter !== 'all')) {
       setShowNumericFilters(true);
     }
     setScreenerToast(`Applied "${p.name}".`);
@@ -3085,8 +3283,13 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       if (selectedSector !== 'all') params.set('sector', selectedSector);
       if (activePreset !== 'all') params.set('preset', activePreset);
       if (searchQuery) params.set('sq', searchQuery);
+      if (formulaQuery.trim()) params.set('formula', formulaQuery.trim());
       if (maxPe) params.set('maxPe', maxPe);
       if (minDiv) params.set('minDiv', minDiv);
+      if (minRoe) params.set('minRoe', minRoe);
+      if (maxDe) params.set('maxDe', maxDe);
+      if (maxPb) params.set('maxPb', maxPb);
+      if (minSalesGrowth) params.set('minGr', minSalesGrowth);
       if (minPrice) params.set('minPx', minPrice);
       if (maxPrice) params.set('maxPx', maxPrice);
       if (perfFilter !== 'all') params.set('perf', perfFilter);
@@ -3103,18 +3306,19 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       setScreenerToast('Shareable screener URL copied.');
       setTimeout(() => setScreenerToast(''), 2500);
     } catch { }
-  }, [selectedRegion, selectedTier, selectedSector, activePreset, searchQuery, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, searchQuery, formulaQuery, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter]);
 
   const handleExportScreenerCsv = useCallback(() => {
     try {
       const list = filteredRawCompanies || [];
       if (list.length === 0) return;
       const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const headers = ['Symbol', 'Name', 'Sector', 'Country', 'Exchange', 'Currency', 'Price', 'Change%', 'MarketCap', 'PE', 'DividendYield%', '52WHigh', '52WLow', 'TargetGain%'];
+      const headers = ['Symbol', 'Name', 'Sector', 'Country', 'Exchange', 'Currency', 'Price', 'Change%', 'MarketCap', 'PE', 'ROE%', 'ROCE%', 'P/B', 'Debt/Eq', 'OpMargin%', 'SalesGrowth3Y%', 'DividendYield%', '52WHigh', '52WLow', 'TargetGain%'];
       const rows = list.map((c) => [
         esc(c.symbol), esc(c.name), esc(c.sector), esc(c.country), esc(c.exchange), esc(c.currency),
         Number(c.price || 0).toFixed(2), Number(c.changePercent || 0).toFixed(2), esc(c.marketCapFormatted || c.marketCap),
-        c.peRatio || '', c.dividendYield || '', c.high52 ?? c.fiftyTwoWeekHigh ?? '', c.low52 ?? c.fiftyTwoWeekLow ?? '', c.forecastGainPercent || ''
+        c.peRatio ?? '', c.roe ?? '', c.roce ?? '', c.pbRatio ?? '', c.debtToEquity ?? '', c.operatingMargin ?? '', c.salesGrowth3Y ?? '',
+        c.dividendYield || '', c.high52 ?? c.fiftyTwoWeekHigh ?? '', c.low52 ?? c.fiftyTwoWeekLow ?? '', c.forecastGainPercent || ''
       ].join(','));
       const csv = [headers.join(','), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3149,14 +3353,17 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   // This enables React.memo on MarketTableRow and MarketInvestorCard to skip 98%+ of DOM re-renders
   const stableCompanyCacheRef = useRef(new Map());
 
-  // Merge live WebSocket quotes ONLY for the visible displayed companies (24 items instead of 309!)
-  // This reduces reference checking and object creation by 92% on every live tick!
+  // Merge live WebSocket + HTTP batch quotes ONLY for the visible displayed companies (24 items instead of 307!)
   const displayedCompanies = useMemo(() => {
-    if (!isActive || !quotes) return displayedRawCompanies;
+    if (!isActive) return displayedRawCompanies;
     const cacheMap = stableCompanyCacheRef.current;
 
     return (displayedRawCompanies || []).map((c) => {
-      const live = quotes[c.symbol];
+      const wsLive = quotes?.[c.symbol];
+      const httpLive = batchLiveQuotes?.[c.symbol];
+      const live = wsLive && Number(wsLive.price) > 0
+        ? wsLive
+        : (httpLive && Number(httpLive.price) > 0 ? httpLive : null);
       const prev = cacheMap.get(c.symbol);
 
       if (!live) {
@@ -3175,6 +3382,8 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       const liveChange = live.change !== undefined && Number.isFinite(Number(live.change)) ? Number(live.change) : (Number(c.change) || 0);
       const liveChangePercent = live.changePercent !== undefined && Number.isFinite(Number(live.changePercent)) ? Number(live.changePercent) : (Number(c.changePercent) || 0);
       const liveDirection = live.lastTickDirection || 'neutral';
+      const liveFlag = Boolean(live.isLive || wsLive);
+      const liveSource = live.dataSource || (wsLive ? 'WebSocket' : c.dataSource || 'Catalog');
 
       if (
         prev &&
@@ -3182,7 +3391,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         prev.price === livePrice &&
         prev.change === liveChange &&
         prev.changePercent === liveChangePercent &&
-        prev.lastTickDirection === liveDirection
+        prev.lastTickDirection === liveDirection &&
+        prev.isLive === liveFlag &&
+        prev.dataSource === liveSource
       ) {
         return prev;
       }
@@ -3195,6 +3406,11 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         price: livePrice,
         change: liveChange,
         changePercent: liveChangePercent,
+        volume: Number(live.volume) > 0 ? Number(live.volume) : c.volume,
+        dayHigh: Number(live.dayHigh) > 0 ? Number(live.dayHigh) : c.dayHigh,
+        dayLow: Number(live.dayLow) > 0 ? Number(live.dayLow) : c.dayLow,
+        isLive: liveFlag,
+        dataSource: liveSource,
         lastTickDirection: liveDirection,
         forecastPrice30d: forecastPrice,
         _rawRef: c
@@ -3202,23 +3418,58 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
       cacheMap.set(c.symbol, updated);
       return updated;
     });
-  }, [displayedRawCompanies, isActive ? quotes : null, isActive]);
+  }, [displayedRawCompanies, isActive ? quotes : null, batchLiveQuotes, isActive]);
 
-  // DYNAMIC WEBSOCKET BATCH SUBSCRIPTION FOR VISIBLE STOCKS
+  // DYNAMIC WEBSOCKET + SERVERLESS HTTP BATCH QUOTE REFRESH FOR VISIBLE PAGE SYMBOLS
   // Compute stable visible symbols key so subscription ONLY updates when the list of visible
   // tickers changes (e.g. page turn or filter change), NEVER on incoming price ticks!
   const visibleSymbolsKey = useMemo(() => {
-    return (displayedRawCompanies || []).map(c => c?.symbol).filter(Boolean).join(',');
+    return (displayedRawCompanies || []).slice(0, 25).map(c => c?.symbol).filter(Boolean).join(',');
   }, [displayedRawCompanies]);
 
   useEffect(() => {
-    if (!isActive || !subscribeBatch || !visibleSymbolsKey) return;
+    if (!isActive || !visibleSymbolsKey) return;
     const syms = visibleSymbolsKey.split(',').filter(Boolean);
     if (syms.length === 0) return;
 
-    subscribeBatch(syms);
+    if (subscribeBatch) subscribeBatch(syms);
+
+    let cancelled = false;
+    let controller = null;
+    const fetchBatch = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        if (controller) controller.abort();
+        controller = new AbortController();
+        setIsRefreshingBatch(true);
+        const res = await fetch('/api/stocks/batch-quotes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbols: syms }),
+          signal: controller.signal
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        const incoming = json?.quotes || json?.data;
+        if (!cancelled && json?.success && incoming) {
+          setBatchLiveQuotes((prev) => ({ ...prev, ...incoming }));
+        }
+      } catch {
+        // Silent fallback to catalog / websocket quotes
+      } finally {
+        if (!cancelled) setIsRefreshingBatch(false);
+      }
+    };
+
+    const initialTimer = setTimeout(fetchBatch, 250);
+    const pollTimer = setInterval(fetchBatch, 45000);
 
     return () => {
+      cancelled = true;
+      clearTimeout(initialTimer);
+      clearInterval(pollTimer);
+      if (controller) controller.abort();
       if (unsubscribeBatch && syms.length > 0) {
         unsubscribeBatch(syms);
       }
@@ -3427,6 +3678,12 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     { value: 'volume', label: 'Trading Volume', shortLabel: 'Volume' },
     { value: 'forecastGain', label: 'AI 30D Upside (%)', badge: '30D' },
     { value: 'rating', label: 'Analyst Consensus', shortLabel: 'Consensus' },
+    { value: 'roe', label: 'ROE (%)', shortLabel: 'ROE %' },
+    { value: 'roce', label: 'ROCE (%)', shortLabel: 'ROCE %' },
+    { value: 'operatingMargin', label: 'Operating Margin (%)', shortLabel: 'OPM %' },
+    { value: 'salesGrowth3Y', label: '3Y Sales Growth (%)', shortLabel: '3Y Growth' },
+    { value: 'pbRatio', label: 'P/B Ratio', shortLabel: 'P/B' },
+    { value: 'debtToEquity', label: 'Debt / Equity', shortLabel: 'Debt/Eq' },
     { value: 'rsi14', label: 'RSI (14D)', shortLabel: 'RSI (14D)' },
     { value: 'pos52', label: '52W Range Position', shortLabel: '52W Pos %' },
     { value: 'peRatio', label: 'P/E Ratio' },
@@ -3439,10 +3696,15 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     setSelectedSector('all');
     setActivePreset('all');
     setSearchQuery('');
+    setFormulaQuery('');
     setSortBy('marketCap');
     setSortOrder('desc');
     setMaxPe('');
     setMinDiv('');
+    setMinRoe('');
+    setMaxDe('');
+    setMaxPb('');
+    setMinSalesGrowth('');
     setMinPrice('');
     setMaxPrice('');
     setPerfFilter('all');
@@ -3459,10 +3721,15 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     selectedSector !== 'all' ||
     activePreset !== 'all' ||
     Boolean(searchQuery) ||
+    Boolean(formulaQuery.trim()) ||
     sortBy !== 'marketCap' ||
     sortOrder !== 'desc' ||
     Boolean(maxPe) ||
     Boolean(minDiv) ||
+    Boolean(minRoe) ||
+    Boolean(maxDe) ||
+    Boolean(maxPb) ||
+    Boolean(minSalesGrowth) ||
     Boolean(minPrice) ||
     Boolean(maxPrice) ||
     perfFilter !== 'all' ||
@@ -3479,8 +3746,13 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     if (selectedTier !== 'all') chips.push({ key: 'tier', label: `Tier: ${selectedTier}`, clear: () => setSelectedTier('all') });
     if (selectedSector !== 'all') chips.push({ key: 'sector', label: `Sector: ${selectedSector}`, clear: () => setSelectedSector('all') });
     if (activePreset !== 'all') chips.push({ key: 'preset', label: `Strategy: ${activePreset.replace(/_/g, ' ')}`, clear: () => setActivePreset('all') });
+    if (formulaQuery.trim()) chips.push({ key: 'formula', label: `Formula: ${formulaQuery.trim().slice(0, 32)}`, clear: () => setFormulaQuery('') });
     if (maxPe) chips.push({ key: 'maxPe', label: `P/E <= ${maxPe}x`, clear: () => setMaxPe('') });
     if (minDiv) chips.push({ key: 'minDiv', label: `Div >= ${minDiv}%`, clear: () => setMinDiv('') });
+    if (minRoe) chips.push({ key: 'minRoe', label: `ROE >= ${minRoe}%`, clear: () => setMinRoe('') });
+    if (maxDe) chips.push({ key: 'maxDe', label: `D/E <= ${maxDe}x`, clear: () => setMaxDe('') });
+    if (maxPb) chips.push({ key: 'maxPb', label: `P/B <= ${maxPb}x`, clear: () => setMaxPb('') });
+    if (minSalesGrowth) chips.push({ key: 'minSalesGrowth', label: `3Y Growth >= ${minSalesGrowth}%`, clear: () => setMinSalesGrowth('') });
     if (minPrice) chips.push({ key: 'minPrice', label: `Price >= ${minPrice}`, clear: () => setMinPrice('') });
     if (maxPrice) chips.push({ key: 'maxPrice', label: `Price <= ${maxPrice}`, clear: () => setMaxPrice('') });
     if (perfFilter !== 'all') chips.push({ key: 'perf', label: `24h: ${perfFilter}`, clear: () => setPerfFilter('all') });
@@ -3491,7 +3763,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
     if (riskFilter !== 'all') chips.push({ key: 'risk', label: `Risk: ${riskFilter}`, clear: () => setRiskFilter('all') });
     if (searchQuery) chips.push({ key: 'q', label: `"${searchQuery}"`, clear: () => setSearchQuery('') });
     return chips;
-  }, [selectedRegion, selectedTier, selectedSector, activePreset, maxPe, minDiv, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter, searchQuery]);
+  }, [selectedRegion, selectedTier, selectedSector, activePreset, formulaQuery, maxPe, minDiv, minRoe, maxDe, maxPb, minSalesGrowth, minPrice, maxPrice, perfFilter, range52Filter, rsiFilter, minUpside, ratingFilter, riskFilter, searchQuery]);
 
   return (
     <div className="all-markets-container motion-entry stagger-2">
@@ -3651,6 +3923,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 onChange={setColumnView}
                 options={[
                   { value: 'standard', label: 'Standard' },
+                  { value: 'fundamentals', label: 'Fundamentals', badge: 'ROE' },
                   { value: 'valuation', label: 'Valuation' },
                   { value: 'ai_quant', label: 'AI & Risk' },
                   { value: 'technicals', label: 'Technicals' }
@@ -3699,7 +3972,7 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
               onClick={() => setShowNumericFilters((p) => !p)}
               title="Open fundamental, technical & AI multi-factor filters"
             >
-              <SlidersHorizontal size={12} /> Filter Studio {(maxPe || minDiv || minPrice || maxPrice || perfFilter !== 'all' || range52Filter !== 'all' || rsiFilter !== 'all' || minUpside || ratingFilter !== 'all' || riskFilter !== 'all') ? `(${activeFilterChips.length})` : ''}
+              <SlidersHorizontal size={12} /> Filter Studio {(maxPe || minDiv || minRoe || maxDe || maxPb || minSalesGrowth || minPrice || maxPrice || perfFilter !== 'all' || range52Filter !== 'all' || rsiFilter !== 'all' || minUpside || ratingFilter !== 'all' || riskFilter !== 'all') ? `(${activeFilterChips.length})` : ''}
             </button>
             <button
               type="button"
@@ -3801,6 +4074,102 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
           </div>
         </div>
 
+        {/* Custom Formula Query Engine (Screener.in-style expressions) */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.45rem',
+            padding: '0.6rem 0.75rem',
+            background: 'var(--bg-subtle)',
+            border: `1px solid ${compiledFormula.error ? 'rgba(239, 68, 68, 0.45)' : 'var(--border-subtle)'}`,
+            borderRadius: 'var(--radius-md)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>
+              Formula Query
+            </span>
+            <div style={{ position: 'relative', flex: '1 1 280px', minWidth: '210px' }}>
+              <input
+                type="text"
+                id="screener-formula-input"
+                name="screenerFormula"
+                autoComplete="off"
+                className="input-field font-mono"
+                placeholder="e.g. ROE > 18 AND DE < 0.8 AND PE < 30 (metrics: PE, ROE, ROCE, PB, DE, OPM, GROWTH, DIV, MCAP, RSI, UPSIDE)"
+                value={formulaQuery}
+                onChange={(e) => setFormulaQuery(e.target.value)}
+                style={{ width: '100%', padding: '0.32rem 2rem 0.32rem 0.55rem', fontSize: '0.74rem' }}
+              />
+              {formulaQuery && (
+                <button
+                  type="button"
+                  onClick={() => setFormulaQuery('')}
+                  title="Clear formula"
+                  aria-label="Clear formula"
+                  style={{
+                    position: 'absolute',
+                    right: '6px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    padding: '2px',
+                    display: 'inline-flex'
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            {compiledFormula.active && !compiledFormula.error && (
+              <span className="font-mono" style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--bull-green)', whiteSpace: 'nowrap' }}>
+                {filteredRawCompanies.length} matched
+              </span>
+            )}
+            {isRefreshingBatch && (
+              <span className="font-mono" style={{ fontSize: '0.66rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                Syncing live quotes…
+              </span>
+            )}
+          </div>
+          {compiledFormula.error ? (
+            <div style={{ fontSize: '0.7rem', color: 'var(--bear-red)', fontWeight: 600 }}>
+              {compiledFormula.error}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Quick formulas:</span>
+              {STARTER_FORMULA_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setFormulaQuery(preset.query);
+                    if (viewMode === 'table') setColumnView('fundamentals');
+                  }}
+                  style={{
+                    fontSize: '0.67rem',
+                    padding: '0.16rem 0.48rem',
+                    borderRadius: '999px',
+                    border: '1px solid var(--border-subtle)',
+                    background: formulaQuery === preset.query ? 'rgba(6, 182, 212, 0.14)' : 'var(--bg-card)',
+                    color: formulaQuery === preset.query ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+                    cursor: 'pointer',
+                    fontWeight: 600
+                  }}
+                  title={preset.query}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {showScreenerGuide && (
           <div className="screener-guide-panel" role="region" aria-label="Screener options guide">
             <div className="screener-guide-card">
@@ -3863,6 +4232,56 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 className="input-field font-mono"
                 value={minDiv}
                 onChange={(e) => setMinDiv(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Min ROE (%)</label>
+              <input
+                type="number"
+                step="1"
+                placeholder="e.g. 15"
+                className="input-field font-mono"
+                value={minRoe}
+                onChange={(e) => setMinRoe(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Max Debt / Eq</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                placeholder="e.g. 0.8"
+                className="input-field font-mono"
+                value={maxDe}
+                onChange={(e) => setMaxDe(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Max P/B Ratio</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0.1"
+                placeholder="e.g. 6.0"
+                className="input-field font-mono"
+                value={maxPb}
+                onChange={(e) => setMaxPb(e.target.value)}
+                style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Min 3Y Growth (%)</label>
+              <input
+                type="number"
+                step="1"
+                placeholder="e.g. 10"
+                className="input-field font-mono"
+                value={minSalesGrowth}
+                onChange={(e) => setMinSalesGrowth(e.target.value)}
                 style={{ width: '100%', padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
               />
             </div>
@@ -3969,6 +4388,10 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 onClick={() => {
                   setMaxPe('');
                   setMinDiv('');
+                  setMinRoe('');
+                  setMaxDe('');
+                  setMaxPb('');
+                  setMinSalesGrowth('');
                   setMinPrice('');
                   setMaxPrice('');
                   setPerfFilter('all');
@@ -4072,6 +4495,22 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 >
                   <Scale size={12} /> Compare Top 3
                 </button>
+                {onAddToWatchlist && selectedCompareSymbols.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                    onClick={() => {
+                      const candidates = selectedCompareSymbols.filter((sym) => !watchlistSet.has(sym));
+                      candidates.forEach((sym) => onAddToWatchlist(sym));
+                      setScreenerToast(candidates.length > 0 ? `Added ${candidates.length} selected tickers to watchlist.` : 'All selected tickers are already in your watchlist.');
+                      setTimeout(() => setScreenerToast(''), 2400);
+                    }}
+                    title="Add all checked tickers to your watchlist"
+                  >
+                    <Bookmark size={12} /> Watchlist Selected ({selectedCompareSymbols.length})
+                  </button>
+                )}
                 {onAddToWatchlist && (
                   <button
                     type="button"
@@ -4239,6 +4678,29 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                     <th style={{ textAlign: 'center' }}>Risk Profile</th>
                   </>
                 )}
+                {columnView === 'fundamentals' && (
+                  <>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('roe')} title="Sort by Return on Equity">
+                      ROE {sortBy === 'roe' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('roce')} title="Sort by Return on Capital Employed">
+                      ROCE {sortBy === 'roce' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('pbRatio')} title="Sort by Price-to-Book Ratio">
+                      P/B {sortBy === 'pbRatio' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('debtToEquity')} title="Sort by Debt-to-Equity Ratio">
+                      Debt/Eq {sortBy === 'debtToEquity' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('operatingMargin')} title="Sort by Operating Margin">
+                      Op. Margin {sortBy === 'operatingMargin' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="screener-sortable-th" style={{ textAlign: 'right' }} onClick={() => handleSortColumn('salesGrowth3Y')} title="Sort by 3-Year Revenue Growth">
+                      3Y Growth {sortBy === 'salesGrowth3Y' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                  </>
+                )}
+
                 {columnView === 'technicals' && (
                   <>
                     <th className="screener-sortable-th" style={{ textAlign: 'center' }} onClick={() => handleSortColumn('rsi14')} title="Sort by 14-Day RSI">

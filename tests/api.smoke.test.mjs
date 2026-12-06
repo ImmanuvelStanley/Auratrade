@@ -88,13 +88,28 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     assert.ok(statusBody.data?.exchangeRoutes?.US && statusBody.data?.exchangeRoutes?.NSE);
   });
 
-  it('returns 300+ companies in /api/stocks/all-markets', async () => {
+  it('returns 300+ companies with fundamentals in /api/stocks/all-markets and serves /api/stocks/batch-quotes', async () => {
     const res = await fetch(`${baseUrl}/api/stocks/all-markets?region=all&tier=all&sector=all&sortBy=marketCap&order=desc&search=`);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.success, true);
     assert.ok(Array.isArray(body.data?.companies), 'companies array must exist');
     assert.ok(body.data.companies.length >= 300, `expected >= 300 assets, got ${body.data.companies.length}`);
+    const aapl = body.data.companies.find((c) => c.symbol === 'AAPL');
+    assert.ok(aapl && Number(aapl.roe) > 50 && Number(aapl.operatingMargin) > 20, 'AAPL must include curated ROE and OPM');
+    const gold = body.data.companies.find((c) => c.symbol === 'GOLD');
+    assert.equal(gold?.roe ?? null, null, 'Non-equity GOLD must have null ROE');
+
+    const batchRes = await fetch(`${baseUrl}/api/stocks/batch-quotes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbols: ['AAPL', 'MSFT', 'RELIANCE'] })
+    });
+    assert.equal(batchRes.status, 200);
+    const batchBody = await batchRes.json();
+    assert.equal(batchBody.success, true);
+    assert.ok(batchBody.quotes?.AAPL?.price > 0, 'batch quotes must return AAPL price');
+    assert.ok(batchBody.quotes?.RELIANCE?.price > 0, 'batch quotes must return RELIANCE price');
   });
 
   it('returns valid historical OHLCV candles for 1D and 1Y ranges without crashing', async () => {
