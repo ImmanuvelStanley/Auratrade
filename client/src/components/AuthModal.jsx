@@ -681,52 +681,26 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
 
                 {/* Password OR 6-Digit Email Code */}
                 <div className="input-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.22rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.22rem', gap: '0.5rem' }}>
                     <label className="input-label" style={{ fontSize: '0.74rem', color: 'var(--text-secondary, #94a3b8)' }}>
-                      {signInMethod === 'otp' ? 'Email Verification Code' : 'Password'}
+                      Password
                     </label>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setError('');
-                          setSuccessMsg('');
-                          setSignInOtpSent(false);
-                          setSignInOtpCode('');
-                          setSignInMethod((m) => (m === 'password' ? 'otp' : 'password'));
-                        }}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-indigo, var(--accent-primary))',
-                          fontSize: '0.74rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: 0
-                        }}
-                        id="auth-toggle-otp-signin-btn"
-                      >
-                        {signInMethod === 'otp' ? 'Use Password' : 'Sign in with Email Code'}
-                      </button>
-                      {signInMethod === 'password' && (
-                        <button
-                          type="button"
-                          onClick={() => handleSwitchMode('forgot')}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--accent-cyan, #06b6d4)',
-                            fontSize: '0.74rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            padding: 0
-                          }}
-                          id="auth-forgot-password-link"
-                        >
-                          Forgot password?
-                        </button>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode('forgot')}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--accent-cyan, #06b6d4)',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        padding: 0
+                      }}
+                      id="auth-forgot-password-link"
+                    >
+                      Forgot password?
+                    </button>
                   </div>
 
                   {signInMethod === 'password' ? (
