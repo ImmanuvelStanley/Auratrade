@@ -1211,15 +1211,13 @@ export function UserProfile({
                 <p style={{ color: '#f87171', fontSize: '0.75rem', margin: '0.1rem 0' }}>{nameError}</p>
               )}
 
-              {/* Clean Subline */}
+              {/* Clean Single-Line Subline */}
               <div className="profile-hero-subline">
                 <span>{traderProfile.tradingPersona || 'Active Trader'}</span>
-                <span className="subline-bullet">•</span>
-                <span>{traderProfile.preferredHub || currentRegion.defaultCity}</span>
-                <span className="subline-bullet">•</span>
+                <span className="subline-bullet" aria-hidden="true">·</span>
                 <span>Risk: <strong>{traderProfile.riskAppetite || 'Moderate Growth'}</strong></span>
-                <span className="subline-bullet">•</span>
-                <span>Clearance: <strong style={{ color: '#34d399' }}>Spot &amp; Margin (T+0)</strong></span>
+                <span className="subline-bullet" aria-hidden="true">·</span>
+                <span>Clearance: <strong className="profile-clearance-val">Spot &amp; Margin (T+0)</strong></span>
               </div>
             </div>
           </div>
@@ -1228,167 +1226,170 @@ export function UserProfile({
           <div className="profile-hero-actions-cluster">
             <button
               type="button"
-              className="btn btn-deposit-modern"
+              className="btn btn-primary btn-deposit-modern"
               onClick={() => setShowDepositModal(true)}
               title="Deposit Cash & Fund Simulation Portfolio"
             >
-              <PlusCircle size={14} /> Deposit Funds
+              <PlusCircle size={15} />
+              <span>Deposit Funds</span>
             </button>
 
             <button
               type="button"
-              className="btn btn-workstation-modern"
+              className="btn btn-secondary btn-workstation-modern"
               onClick={() => onNavigateTab && onNavigateTab('dashboard')}
               title="Launch Trading Workstation"
             >
-              <Zap size={14} /> Workstation
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-edit-modern"
-              onClick={() => setActiveSubTab('profile-edit')}
-              title="Configure Profile & Settings"
-            >
-              <Edit3 size={14} /> Edit Profile
+              <Zap size={14} />
+              <span>Workstation</span>
             </button>
           </div>
         </div>
 
-        {/* Clean Single-Row Horizontal Metadata Strip */}
+        {/* Structured Account Identity Metadata Grid */}
         <div className="profile-meta-strip">
-          <div className="profile-meta-pill" title={`Client UID: ${(user.id || 'usr_demo').toUpperCase()}`}>
-            <span className="profile-meta-pill-label">Client UID:</span>
-            <span className="profile-meta-pill-val font-mono" style={{ color: 'var(--accent-cyan)' }}>
-              {(user.id || 'usr_demo').slice(0, 16).toUpperCase()}
-            </span>
-            <button
-              type="button"
-              className="profile-copy-btn"
-              onClick={handleCopyUid}
-              title="Copy Client Account UID"
-            >
-              {copiedUid ? <Check size={12} style={{ color: '#34d399' }} /> : <Copy size={12} />}
-            </button>
+          <div className="profile-meta-cell" title={`Client UID: ${(user.id || 'usr_demo').toUpperCase()}`}>
+            <span className="profile-meta-cell-label">Client UID</span>
+            <div className="profile-meta-cell-val-row">
+              <span className="profile-meta-cell-val font-mono profile-meta-uid">
+                {(user.id || 'usr_demo').slice(0, 16).toUpperCase()}
+              </span>
+              <button
+                type="button"
+                className="profile-copy-btn"
+                onClick={handleCopyUid}
+                title="Copy Client Account UID"
+                aria-label="Copy Client Account UID"
+              >
+                {copiedUid ? <Check size={12} style={{ color: 'var(--bull-green)' }} /> : <Copy size={12} />}
+              </button>
+            </div>
           </div>
 
-          <div className="profile-meta-pill" title={user.email}>
-            <Mail size={13} style={{ color: 'var(--text-muted)' }} />
-            <span className="profile-meta-pill-label">Email:</span>
-            <span className="profile-meta-pill-val">{user.email}</span>
+          <div className="profile-meta-cell" title={user.email}>
+            <span className="profile-meta-cell-label">
+              <Mail size={11} /> Email
+            </span>
+            <div className="profile-meta-cell-val-row">
+              <span className="profile-meta-cell-val">{user.email}</span>
+            </div>
           </div>
 
           {/* Contact Mobile with Inline Editor & Add button */}
-          <div className="profile-meta-pill" title="Contact Phone Number">
-            <Smartphone size={13} style={{ color: user.phone ? 'var(--accent-cyan)' : 'var(--text-muted)' }} />
-            <span className="profile-meta-pill-label">Mobile:</span>
-            {isEditingPhone ? (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                <input
-                  type="tel"
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="+1 555-0100"
-                  style={{
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--accent-cyan)',
-                    color: 'var(--text-primary)',
-                    borderRadius: '4px',
-                    padding: '2px 6px',
-                    fontSize: '0.75rem',
-                    width: '130px',
-                    fontFamily: 'var(--font-mono)'
-                  }}
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleSavePhone}
-                  disabled={updatingPhone}
-                  style={{ padding: '2px 5px', fontSize: '0.7rem' }}
-                  title="Save Phone"
-                >
-                  {updatingPhone ? <RefreshCw size={10} className="spin" /> : <Check size={11} />}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => { setIsEditingPhone(false); setPhoneInput(user.phone || ''); }}
-                  style={{ padding: '2px 5px', fontSize: '0.7rem' }}
-                  title="Cancel"
-                >
-                  <X size={11} />
-                </button>
-              </div>
-            ) : user.phone ? (
-              <span className="profile-meta-pill-val font-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <span>{user.phone}</span>
-                <button
-                  type="button"
-                  onClick={() => { setIsEditingPhone(true); setPhoneInput(user.phone || ''); }}
-                  className="profile-meta-edit-btn"
-                  title="Edit Phone Number"
-                >
-                  <Edit2 size={10} />
-                </button>
-              </span>
-            ) : (
-              <span className="profile-meta-pill-val empty">
-                <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Not Provided</span>
-                <button
-                  type="button"
-                  onClick={() => { setIsEditingPhone(true); setPhoneInput(''); }}
-                  className="profile-meta-add-btn"
-                  title="Add contact phone number"
-                >
-                  + Add
-                </button>
-              </span>
-            )}
-          </div>
-
-          {/* KYC ID Proof - dynamic and clean */}
-          <div className="profile-meta-pill" title="Regulatory KYC & ID Proof">
-            <IdCard size={13} style={{ color: isKycVerified ? '#34d399' : 'var(--text-muted)' }} />
-            <span className="profile-meta-pill-label">KYC ID:</span>
-            {isKycVerified && traderProfile.idNumber ? (
-              <span className="profile-meta-pill-val font-mono" style={{ color: '#34d399' }}>
-                {traderProfile.idType || 'ID'} • {maskIdNumber(traderProfile.idNumber)}
-              </span>
-            ) : (
-              <span className="profile-meta-pill-val empty">
-                <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Not Submitted</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSubTab('profile-edit');
-                    setTimeout(() => {
-                      const el = document.getElementById('mandatory-kyc-section');
-                      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }, 100);
-                  }}
-                  className="profile-meta-add-btn"
-                  title="Complete verification"
-                >
-                  Verify →
-                </button>
-              </span>
-            )}
-          </div>
-
-          <div className="profile-meta-pill" title="Primary Execution Hub">
-            <Globe size={13} style={{ color: 'var(--text-muted)' }} />
-            <span className="profile-meta-pill-label">Trade Hub:</span>
-            <span className="profile-meta-pill-val">
-              {traderProfile.preferredHub || currentRegion.defaultCity}
+          <div className="profile-meta-cell" title="Contact Phone Number">
+            <span className="profile-meta-cell-label">
+              <Smartphone size={11} /> Mobile
             </span>
+            <div className="profile-meta-cell-val-row">
+              {isEditingPhone ? (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', width: '100%' }}>
+                  <input
+                    type="tel"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    placeholder="+1 555-0100"
+                    className="input-field font-mono"
+                    style={{
+                      height: '24px',
+                      padding: '0 6px',
+                      fontSize: '0.74rem',
+                      width: '125px',
+                      borderRadius: '6px'
+                    }}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleSavePhone}
+                    disabled={updatingPhone}
+                    style={{ height: '24px', padding: '0 6px', fontSize: '0.7rem' }}
+                    title="Save Phone"
+                  >
+                    {updatingPhone ? <RefreshCw size={10} className="spin" /> : <Check size={11} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => { setIsEditingPhone(false); setPhoneInput(user.phone || ''); }}
+                    style={{ height: '24px', padding: '0 6px', fontSize: '0.7rem' }}
+                    title="Cancel"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ) : user.phone ? (
+                <>
+                  <span className="profile-meta-cell-val font-mono">{user.phone}</span>
+                  <button
+                    type="button"
+                    onClick={() => { setIsEditingPhone(true); setPhoneInput(user.phone || ''); }}
+                    className="profile-meta-edit-btn"
+                    title="Edit Phone Number"
+                    aria-label="Edit Phone Number"
+                  >
+                    <Edit2 size={11} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="profile-meta-cell-val is-muted">Not Provided</span>
+                  <button
+                    type="button"
+                    onClick={() => { setIsEditingPhone(true); setPhoneInput(''); }}
+                    className="profile-meta-add-btn"
+                    title="Add contact phone number"
+                  >
+                    + Add
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className="profile-meta-pill" title="Account Onboarding Date">
-            <Calendar size={13} style={{ color: 'var(--text-muted)' }} />
-            <span className="profile-meta-pill-label">Onboarded:</span>
-            <span className="profile-meta-pill-val">{formattedDate}</span>
+          {/* KYC ID Proof */}
+          <div className="profile-meta-cell" title="Regulatory KYC & ID Proof">
+            <span className="profile-meta-cell-label">
+              <IdCard size={11} /> KYC ID
+            </span>
+            <div className="profile-meta-cell-val-row">
+              {isKycVerified && traderProfile.idNumber ? (
+                <span className="profile-meta-cell-val font-mono" style={{ color: 'var(--bull-green)' }}>
+                  {traderProfile.idType || 'ID'} · {maskIdNumber(traderProfile.idNumber)}
+                </span>
+              ) : (
+                <>
+                  <span className="profile-meta-cell-val is-muted">Not Submitted</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('profile-edit');
+                      setTimeout(() => {
+                        const el = document.getElementById('mandatory-kyc-section');
+                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 100);
+                    }}
+                    className="profile-meta-add-btn"
+                    title="Complete verification"
+                  >
+                    Verify →
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Trade Hub & Onboarding Date */}
+          <div className="profile-meta-cell" title={`Trade Hub: ${traderProfile.preferredHub || currentRegion.defaultCity} • Onboarded ${formattedDate}`}>
+            <span className="profile-meta-cell-label">
+              <Globe size={11} /> Trade Hub · Joined
+            </span>
+            <div className="profile-meta-cell-val-row">
+              <span className="profile-meta-cell-val">
+                {traderProfile.preferredHub || currentRegion.defaultCity}
+                <span className="profile-meta-cell-sub"> · {formattedDate}</span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
