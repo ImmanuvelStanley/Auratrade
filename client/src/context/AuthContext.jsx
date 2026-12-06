@@ -207,10 +207,28 @@ export function AuthProvider({ children }) {
       throw err;
     }
 
+    if (data.requiresTwoFactor && data.challengeToken) {
+      return { requiresTwoFactor: true, challengeToken: data.challengeToken, message: data.message };
+    }
+
     if (data.vaultToken && cleanId) {
       localStorage.setItem('auratrade_vault_' + cleanId, data.vaultToken);
     }
 
+    applyAuthSession(data.user, data.token);
+    return data.user;
+  };
+
+  const verifyTwoFactorLogin = async ({ challengeToken, code }) => {
+    const res = await fetch('/api/auth/verify-2fa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challengeToken, code: String(code || '').trim() })
+    });
+    const data = await parseJsonSafe(res);
+    if (!data.success) {
+      throw new Error(data.error || 'Invalid 2FA authenticator code.');
+    }
     applyAuthSession(data.user, data.token);
     return data.user;
   };
@@ -432,6 +450,7 @@ export function AuthProvider({ children }) {
         verifyOtp,
         verifyEmailOnly,
         login,
+        verifyTwoFactorLogin,
         register,
         loginWithOAuthToken,
         signInWithOAuth,

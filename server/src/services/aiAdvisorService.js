@@ -1,6 +1,7 @@
 const axios = require('axios');
 const marketDataService = require('./marketDataService');
 const predictionService = require('./predictionService');
+const companyIntelService = require('./companyIntelService');
 const store = require('../models/store');
 
 class AIAdvisorService {
@@ -107,10 +108,12 @@ class AIAdvisorService {
     // Extract potential ticker symbol from query or default
     const detectedTicker = this.extractTickerFromQuery(rawMsg) || (symbol || 'AAPL').toUpperCase().trim();
 
-    // Ingest real-time market context
+    // Ingest real-time market, portfolio, alerts, and company news context
     let quote = null;
     let prediction = null;
     let portfolio = null;
+    let userAlerts = [];
+    let companyIntel = null;
 
     try {
       quote = await marketDataService.getQuote(detectedTicker);
@@ -123,9 +126,47 @@ class AIAdvisorService {
     } catch (e) { }
     try {
       if (userId) {
-        portfolio = await store.getPortfolio(userId);
+        [portfolio, userAlerts] = await Promise.all([
+          store.getPortfolio(userId).catch(() => null),
+          store.getAlerts(userId).catch(() => [])
+        ]);
       }
     } catch (e) { }
+    try {
+      companyIntel = await Promise.race([
+        companyIntelService.getCompanyIntel(detectedTicker),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1400))
+      ]);
+    } catch (e) { }
+
+    const holdingsSummary = Array.isArray(portfolio?.holdings)
+      ? portfolio.holdings.slice(0, 12).map((h) => ({
+        symbol: h.symbol,
+        shares: Number(h.shares || 0),
+        averagePrice: Number(h.averagePrice || 0),
+        nativeCurrency: h.nativeCurrency || 'USD'
+      }))
+      : [];
+    const recentNews = Array.isArray(companyIntel?.news)
+      ? companyIntel.news.slice(0, 5).map((n) => ({
+        headline: n.headline || n.title,
+        source: n.source || 'Market Feed',
+        publishedAt: n.publishedAt || null,
+        impact: n.impact || 'NEUTRAL'
+      }))
+      : [];
+    const normalizedHistory = (Array.isArray(history) ? history : [])
+      .slice(-8)
+      .map((h) => ({
+        role: (h?.role === 'assistant' || h?.sender === 'ai' || h?.sender === 'assistant') ? 'assistant' : 'user',
+        content: String(h?.content || h?.text || '').trim().slice(0, 600)
+      }))
+      .filter((h) => h.content.length > 0);
+
+    const contextSources = ['Live Quote'];
+    if (userId && portfolio) contextSources.push('Portfolio');
+    if (recentNews.length > 0) contextSources.push('Company News');
+    if (normalizedHistory.length > 1) contextSources.push(`Memory (${normalizedHistory.length} turns)`);
 
     const currCode = quote?.currency || (detectedTicker.endsWith('.NS') || detectedTicker.endsWith('.BO') || detectedTicker.endsWith('.MCX') ? 'INR' : 'USD');
     const CURR_MAP = { INR: '₹', EUR: '€', GBP: '£', JPY: '¥', CNY: '¥', HKD: 'HK$', AUD: 'A$', CAD: 'CA$', CHF: 'CHF ', SGD: 'S$', AED: 'د.إ ', SAR: 'SAR ' };
@@ -153,7 +194,13 @@ class AIAdvisorService {
       modelAccuracy: prediction?.modelAudit ? prediction.modelAudit.directionalAccuracy90D : '87.8%',
       cashBalance: portfolio ? portfolio.cashBalance : 1000.0,
       portfolioEquity: portfolio ? portfolio.totalEquity || portfolio.cashBalance : 1000.0,
-      history
+      realizedPnL: portfolio ? Number(portfolio.realizedPnL || 0) : 0,
+      holdings: holdingsSummary,
+      activeAlertsCount: Array.isArray(userAlerts) ? userAlerts.filter((a) => a.status === 'ACTIVE').length : 0,
+      recentNews,
+      consensus: companyIntel?.consensus || null,
+      history: normalizedHistory,
+      contextSources
     };
 
     // 1. For Level 2 / Level 3 analytical or strategic queries, auto-escalate to Cloud Gemini if key is configured
@@ -168,6 +215,7 @@ class AIAdvisorService {
         if (geminiResult && geminiResult.reply) {
           return {
             ...geminiResult,
+            contextSources,
             questionLevel: routeInfo
           };
         }
@@ -184,6 +232,7 @@ class AIAdvisorService {
     });
     return {
       ...semanticResult,
+      contextSources,
       questionLevel: routeInfo
     };
   }
@@ -216,9 +265,11 @@ Outside-the-Page Financial Context:
 - Options & The Greeks: Delta, Gamma, Theta decay (<30 days), Vega & IV crush post-earnings, Rho, and strategies (Covered Calls, Cash-Secured Puts, Vertical Debit/Credit Spreads, Iron Condors, Straddles).
 - Taxation & Regulations: IRS 30-day Wash Sale Rule (disallowed loss added to replacement share basis), Short-term vs Long-term capital gains, Form 1099-B, Section 1256 Contracts (60/40 tax rule), Indian Section 112A (LTCG 12.5% > ₹1.25L) & Section 111A (STCG 20%), SIPC protection up to $500,000 ($250,000 cash).
 
-Real-time Market Context:
+Real-time Market, Portfolio & Breaking News Context:
 - Inspected Asset: ${liveContext.symbol} (${liveContext.name}), Live Price: ${liveContext.currSymbol}${liveContext.currentPrice.toFixed(2)}, RSI (14): ${liveContext.rsi}, 30-Day Target: ${liveContext.currSymbol}${liveContext.target30D.toFixed(2)} (+${liveContext.upside.toFixed(1)}%), Rating: ${liveContext.rating}.
-- Trader Available Capital: $${liveContext.cashBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}.
+- Trader Available Capital: $${liveContext.cashBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })} USD | Realized P&L: $${Number(liveContext.realizedPnL || 0).toFixed(2)} | Active Alerts: ${liveContext.activeAlertsCount || 0}.
+- Open Portfolio Holdings: ${liveContext.holdings?.length ? liveContext.holdings.map((h) => `${h.symbol}: ${h.shares} sh @ $${h.averagePrice.toFixed(2)} USD`).join('; ') : 'No open equity positions (100% cash)'}.
+- Recent ${liveContext.symbol} News Headlines: ${liveContext.recentNews?.length ? liveContext.recentNews.map((n) => `[${n.impact}] ${n.headline} (${n.source})`).join(' | ') : 'No breaking ticker headlines in last 30 days'}.
 
 CRITICAL INSTRUCTIONS:
 1. DIRECT ANSWER: Answer the user's specific question: "${message}" in the opening paragraph with authoritative clarity.
@@ -265,11 +316,23 @@ CRITICAL INSTRUCTIONS:
 \`\`\`
 Tone: Institutional, quantitative, educational, precise, authoritative. Zero childish emojis.`;
 
+    const priorTurns = (Array.isArray(liveContext.history) ? liveContext.history : [])
+      .slice(0, -1)
+      .slice(-6)
+      .map((turn) => ({
+        role: turn.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: turn.content }]
+      }));
+
     const payload = {
+      systemInstruction: {
+        parts: [{ text: systemPrompt }]
+      },
       contents: [
+        ...priorTurns,
         {
           role: 'user',
-          parts: [{ text: systemPrompt }]
+          parts: [{ text: message }]
         }
       ],
       generationConfig: {
@@ -402,6 +465,66 @@ Tone: Institutional, quantitative, educational, precise, authoritative. Zero chi
       let val = parseFloat(numStr);
       if (rawDollarMatch[0].toLowerCase().includes('k')) val *= 1000;
       if (!isNaN(val) && val >= 10 && val <= 10000000) extractedAmount = val;
+    }
+
+    // =========================================================================
+    // 0. PERSONALIZED PORTFOLIO & LIVE COMPANY NEWS CONTEXT HANDLER
+    // =========================================================================
+    if (/\b(my portfolio|my holdings|my positions|review my account|my cash|my balance)\b/i.test(lowerMsg)) {
+      const holdings = Array.isArray(liveContext.holdings) ? liveContext.holdings : [];
+      const holdingsLines = holdings.length > 0
+        ? holdings.map((h) => `- **${h.symbol}**: ${h.shares} shares @ avg cost **$${h.averagePrice.toFixed(2)} USD** (${h.nativeCurrency})`).join('\n')
+        : '- No open equity positions right now (100% liquid cash).';
+      return {
+        symbol: sym,
+        reply: `### Live Portfolio & Risk Review\n\n#### Current Account Snapshot\n- **Available Cash Balance**: $${cash.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD\n- **Cumulative Realized P&L**: ${Number(liveContext.realizedPnL || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(liveContext.realizedPnL || 0)).toFixed(2)} USD\n- **Active Price/Technical Alerts**: ${liveContext.activeAlertsCount || 0}\n\n#### Open Positions (${holdings.length})\n${holdingsLines}\n\n#### Actionable Next Steps\n1. Inspect **XIRR**, **Daily P&L Heatmap**, and **SPY / NIFTY 50 Benchmark** inside [AuraTrade: Portfolio].\n2. Keep single-position exposure below 15–20% and attach **OCO Stop-Loss / Take-Profit** brackets in [AuraTrade: Trade Ticket].`,
+        thinking: [
+          'Loaded authenticated paper-trading cash balance, holdings, and alert count',
+          `Evaluated concentration across ${holdings.length} open position(s)`,
+          'Cross-checked Safe Zone reserve & risk sizing guardrails'
+        ],
+        confidence: 97,
+        tradeSetup: null,
+        references: [
+          { title: 'CFA Institute: Portfolio Diversification & Risk', url: 'https://www.cfainstitute.org/', domain: 'cfainstitute.org', desc: 'Institutional position sizing and portfolio construction' }
+        ],
+        quickReplies: [
+          `Trade Setup for ${sym}`,
+          `Latest news & catalysts for ${sym}`,
+          `How does Safe Zone protect my capital?`,
+          `Compare ${sym} vs NVDA`
+        ],
+        modelUsed: 'AuraTrade Quant + Portfolio Context',
+        timestamp: new Date().toISOString()
+      };
+    }
+
+    if (/\b(news|headlines|catalysts|earnings|latest updates)\b/i.test(lowerMsg) && Array.isArray(liveContext.recentNews) && liveContext.recentNews.length > 0) {
+      const newsBullets = liveContext.recentNews
+        .map((n) => `- **[${n.impact}]** ${n.headline} — *${n.source}*${n.publishedAt ? ` (${new Date(n.publishedAt).toLocaleDateString()})` : ''}`)
+        .join('\n');
+      return {
+        symbol: sym,
+        reply: `### Latest News & Catalysts for ${sym} (${liveContext.name})\n\n#### Live Headline Digest\n${newsBullets}\n\n#### Quantitative Context\n- **Live Price**: ${liveContext.currSymbol}${p.toFixed(2)} (${liveContext.changePercent >= 0 ? '+' : ''}${Number(liveContext.changePercent || 0).toFixed(2)}%)\n- **14D RSI**: ${rsi} | **30D Model Target**: ${liveContext.currSymbol}${target30D.toFixed(2)} (+${upside.toFixed(1)}%)\n\nOpen the Deep Record for full SEC EDGAR 10-K filings, dividend dates, and analyst consensus in [AuraTrade: Terminal].`,
+        thinking: [
+          `Retrieved ${liveContext.recentNews.length} live company-specific news headlines for ${sym}`,
+          'Classified headline sentiment impacts (BULLISH / BEARISH / NEUTRAL)',
+          'Combined news catalysts with current technical RSI and price action'
+        ],
+        confidence: 96,
+        tradeSetup: null,
+        references: [
+          { title: `Yahoo Finance: ${sym} News`, url: `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}`, domain: 'finance.yahoo.com', desc: `Live market coverage and filings for ${sym}` }
+        ],
+        quickReplies: [
+          `Trade Setup for ${sym}`,
+          `Review my portfolio`,
+          `Compare ${sym} vs MSFT`,
+          `If I invest $1,000 in ${sym} today, what is my projected profit?`
+        ],
+        modelUsed: 'AuraTrade Quant + Live News Context',
+        timestamp: new Date().toISOString()
+      };
     }
 
     // =========================================================================

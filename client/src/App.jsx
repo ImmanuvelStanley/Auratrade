@@ -6,6 +6,7 @@ import { useWorkstationPrefs, readWorkstationPrefs } from './utils/workstationPr
 import { Header } from './components/Header';
 import { MarketRibbon } from './components/MarketRibbon';
 import { Footer } from './components/Footer';
+import { LegalDocumentView } from './components/LegalDocumentView';
 import { CookieConsent } from './components/CookieConsent';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopicSidebar } from './components/TopicSidebar';
@@ -766,7 +767,45 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
+  const resolveLegalRouteFromPath = () => {
+    try {
+      const p = String(window.location.pathname || '').replace(/\/+$/, '').toLowerCase();
+      if (p === '/privacy') return 'privacy';
+      if (p === '/terms') return 'terms';
+      if (p === '/disclaimer') return 'disclaimer';
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  const [standaloneLegalDoc, setStandaloneLegalDoc] = useState(resolveLegalRouteFromPath);
+
+  useEffect(() => {
+    const onPopState = () => setStandaloneLegalDoc(resolveLegalRouteFromPath());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const handleNavigateLegalDoc = useCallback((docKey) => {
+    const nextPath = docKey ? `/${docKey}` : '/';
+    try {
+      window.history.pushState({}, '', nextPath);
+    } catch {}
+    setStandaloneLegalDoc(docKey || null);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
+
   const isInWatchlist = watchlistSymbols.includes(activeSymbol);
+
+  if (standaloneLegalDoc) {
+    return (
+      <LegalDocumentView
+        docType={standaloneLegalDoc}
+        onNavigateDoc={handleNavigateLegalDoc}
+        onBackHome={() => handleNavigateLegalDoc(null)}
+      />
+    );
+  }
 
   return (
     <div className="app-container">

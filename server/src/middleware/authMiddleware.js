@@ -21,7 +21,12 @@ async function requireAuth(req, res, next) {
     if (!user) {
       return res.status(401).json({ success: false, error: 'User account not found or token expired.' });
     }
-    req.user = { id: user.id, email: user.email, name: user.name, role: user.role || 'user' };
+    const currentTokenVersion = Number(user.tokenVersion || 1);
+    const jwtTokenVersion = Number(decoded.tokenVersion || 1);
+    if (jwtTokenVersion < currentTokenVersion) {
+      return res.status(401).json({ success: false, error: 'Session has been revoked. Please sign in again.' });
+    }
+    req.user = { id: user.id, email: user.email, name: user.name, role: user.role || 'user', tokenVersion: currentTokenVersion };
     next();
   } catch (err) {
     return res.status(401).json({ success: false, error: 'Invalid or expired authentication token.' });
@@ -67,7 +72,11 @@ async function optionalAuth(req, res, next) {
         user = await store.rehydrateUserFromToken(decoded);
       }
       if (user) {
-        req.user = { id: user.id, email: user.email, name: user.name, role: user.role || 'user' };
+        const currentTokenVersion = Number(user.tokenVersion || 1);
+        const jwtTokenVersion = Number(decoded.tokenVersion || 1);
+        if (jwtTokenVersion >= currentTokenVersion) {
+          req.user = { id: user.id, email: user.email, name: user.name, role: user.role || 'user', tokenVersion: currentTokenVersion };
+        }
       }
     } catch (err) {}
   }

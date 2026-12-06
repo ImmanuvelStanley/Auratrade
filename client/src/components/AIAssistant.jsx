@@ -452,7 +452,10 @@ export function AIAssistant({ activeSymbol, onNavigate, onOpenTrade, onOpenAutoP
           symbol: sym,
           message: query,
           quote: currentQuote,
-          history: updatedHistory.slice(-6),
+          history: updatedHistory.slice(-8).map((m) => ({
+            role: m.sender === 'user' ? 'user' : 'assistant',
+            content: String(m.text || '').slice(0, 600)
+          })),
           apiKey: geminiKey.trim(),
           model: 'auto',
           questionLevel: route

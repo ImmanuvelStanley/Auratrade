@@ -154,23 +154,23 @@ export function Footer({
             </h4>
             <ul className="footer-nav-list">
               <li>
-                <button type="button" onClick={() => openLegalDocument('terms')}>
+                <a href="/terms" onClick={(e) => { e.preventDefault(); openLegalDocument('terms'); }} style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.84rem' }}>
                   <ChevronRight size={13} /> Workstation Terms of Service
-                </button>
+                </a>
               </li>
               <li>
-                <button type="button" onClick={() => openLegalDocument('privacy')}>
-                  <ChevronRight size={13} /> Institutional Privacy Policy
-                </button>
+                <a href="/privacy" onClick={(e) => { e.preventDefault(); openLegalDocument('privacy'); }} style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.84rem' }}>
+                  <ChevronRight size={13} /> Privacy Policy &amp; Data Rights
+                </a>
               </li>
               <li>
-                <button type="button" onClick={() => openLegalDocument('risk')}>
-                  <ChevronRight size={13} /> Comprehensive Risk Disclosures
-                </button>
+                <a href="/disclaimer" onClick={(e) => { e.preventDefault(); openLegalDocument('risk'); }} style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.84rem' }}>
+                  <ChevronRight size={13} /> SEBI / SEC Risk Disclaimers
+                </a>
               </li>
               <li>
                 <button type="button" onClick={() => openLegalDocument('regulatory')}>
-                  <ChevronRight size={13} /> SEC / FINRA / SIPC Framework
+                  <ChevronRight size={13} /> Regulatory &amp; Simulation Notice
                 </button>
               </li>
             </ul>
@@ -192,13 +192,13 @@ export function Footer({
             </div>
           </div>
 
-          {/* Right: Quick Legal Links */}
+          {/* Right: Quick Legal Links (Direct crawlable routes + modal preview) */}
           <div className="footer-legal-links">
-            <button type="button" onClick={() => openLegalDocument('terms')}>Terms of Service</button>
+            <a href="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>Terms of Service</a>
             <span className="legal-dot">•</span>
-            <button type="button" onClick={() => openLegalDocument('privacy')}>Privacy Policy</button>
+            <a href="/privacy" style={{ color: 'inherit', textDecoration: 'none' }}>Privacy Policy</a>
             <span className="legal-dot">•</span>
-            <button type="button" onClick={() => openLegalDocument('risk')}>Risk Disclosures</button>
+            <a href="/disclaimer" style={{ color: 'inherit', textDecoration: 'none' }}>Risk Disclaimer</a>
           </div>
         </div>
       </div>
@@ -331,17 +331,17 @@ export function Footer({
 
               {activeLegalDoc === 'privacy' && (
                 <div>
-                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>1. Data Protection & Zero-Knowledge Architecture</h4>
+                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>1. Security Architecture &amp; Honest Disclosures</h4>
                   <p style={{ marginBottom: '1rem' }}>
-                    AuraTrade Technologies Inc. adheres to strict ISO/IEC 27001 and SOC 2 Type II data protection guidelines. User credentials, authentication hashes, and session tokens are encrypted utilizing military-grade AES-256 GCM at rest and TLS 1.3 in transit.
+                    AuraTrade protects user accounts with bcrypt password hashing, signed JWT authentication with server-side session revocation (<code className="font-mono">tokenVersion</code>), optional RFC-6238 TOTP Two-Factor Authentication, HTTPS/TLS transport encryption, and managed MongoDB Atlas cloud storage. AuraTrade is an independent educational software platform and does not claim third-party SOC 2 or ISO 27001 certification.
                   </p>
-                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>2. Telemetry, Cookies & Local Caching</h4>
+                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>2. Telemetry, Cookies &amp; Local Caching</h4>
                   <p style={{ marginBottom: '1rem' }}>
-                    We store strictly necessary session preferences, custom safe zone balance thresholds, and watchlist configurations within your local browser storage. We do not sell, broker, or monetize your trading behavior or personal identifiers to third-party advertising exchanges.
+                    We store strictly necessary session preferences, custom safe zone balance thresholds, and watchlist configurations within your browser storage and cloud account. We do not sell, broker, or monetize your personal identifiers to third-party advertising exchanges.
                   </p>
-                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>3. GDPR & CCPA Compliance Rights</h4>
+                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>3. DPDP Act 2023, GDPR &amp; CCPA Data Rights</h4>
                   <p>
-                    Users located within the European Economic Area (EEA) and California maintain full rights to export their simulated trading ledger or request immediate cryptographic purging of their profile data from our primary nodes.
+                    All users maintain full rights to export their account and simulated trading ledger (JSON) or permanently erase their profile and data from <strong>Profile → Privacy &amp; Data Rights</strong>. Full policy available at <a href="/privacy" style={{ color: 'var(--accent-cyan)' }}>https://www.auratrade.in/privacy</a>.
                   </p>
                 </div>
               )}
@@ -365,17 +365,17 @@ export function Footer({
 
               {activeLegalDoc === 'regulatory' && (
                 <div>
-                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>1. SEC & FINRA Educational Framework Notice</h4>
+                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>1. SEBI (India) &amp; SEC / FINRA (US) Non-Advisory Disclosure</h4>
                   <p style={{ marginBottom: '1rem' }}>
-                    This platform functions in full compliance with FINRA Rule 2210 educational communications guidance. AuraTrade Technologies Inc. is an educational software technology provider and is not registered as a broker-dealer with the U.S. Securities and Exchange Commission (SEC) or member of SIPC.
+                    AuraTrade is an educational software and paper-trading analytics platform. AuraTrade is <strong>not</strong> registered as an Investment Adviser (IA) or Research Analyst (RA) with the Securities and Exchange Board of India (SEBI), and is <strong>not</strong> a registered broker-dealer or investment adviser with the U.S. SEC, FINRA, or SIPC. All scores, AI analyses, and projections are strictly for educational research.
                   </p>
-                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>2. Simulated Trade Confirmations & Form 1099-B</h4>
+                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>2. Simulated Trade Confirmations &amp; Tax Reporting</h4>
                   <p style={{ marginBottom: '1rem' }}>
-                    Statements, invoices, and trade confirmation documents generated through the portfolio center are simulated mock records created solely for user reference, accounting visualization, and tax reporting demonstration. They should not be submitted to tax authorities as valid Form 1099-B filings.
+                    Statements, invoices, and trade confirmation documents generated through the portfolio center are simulated paper-trading records created solely for educational visualization. They are not valid tax documents (ITR / Form 1099-B).
                   </p>
-                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>3. London Bullion Market Association (LBMA) Standard</h4>
+                  <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.75rem', fontSize: '1.05rem' }}>3. Standalone Legal URLs</h4>
                   <p>
-                    Precious metal spot rates simulate LBMA London Gold AM/PM Fix and MCX spot prices utilizing continuous low-latency WebSocket tick feeds.
+                    You may also view or bookmark our standalone pages at <a href="/privacy" style={{ color: 'var(--accent-cyan)' }}>/privacy</a>, <a href="/terms" style={{ color: 'var(--accent-cyan)' }}>/terms</a>, and <a href="/disclaimer" style={{ color: 'var(--accent-cyan)' }}>/disclaimer</a>.
                   </p>
                 </div>
               )}

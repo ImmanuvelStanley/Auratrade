@@ -295,6 +295,9 @@ export function UserProfile({
   const [deleteError, setDeleteError] = useState('');
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.twoFactorEnabled));
   const [twoFactorKey, setTwoFactorKey] = useState('');
+  const [twoFactorQrUrl, setTwoFactorQrUrl] = useState('');
+  const [twoFactorVerifyCode, setTwoFactorVerifyCode] = useState('');
+  const [twoFactorSetupPending, setTwoFactorSetupPending] = useState(false);
   const [activeSessions, setActiveSessions] = useState([]);
   const [secActionMsg, setSecActionMsg] = useState('');
 
@@ -309,18 +312,61 @@ export function UserProfile({
   const handleToggle2FA = async () => {
     if (!token) return;
     try {
-      const res = await fetch('/api/auth/2fa/toggle', {
+      if (twoFactorEnabled) {
+        const res = await fetch('/api/auth/2fa/toggle', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const json = await res.json();
+        if (json.success) {
+          setTwoFactorEnabled(false);
+          setTwoFactorKey('');
+          setTwoFactorQrUrl('');
+          setTwoFactorSetupPending(false);
+          setTwoFactorVerifyCode('');
+          setSecActionMsg(json.message || '2FA disabled.');
+          setTimeout(() => setSecActionMsg(''), 3500);
+        }
+        return;
+      }
+      const res = await fetch('/api/auth/2fa/setup', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
       const json = await res.json();
       if (json.success) {
-        setTwoFactorEnabled(Boolean(json.twoFactorEnabled));
-        setTwoFactorKey(json.setupKey || '');
-        setSecActionMsg(json.message || '2FA updated.');
-        setTimeout(() => setSecActionMsg(''), 3500);
+        setTwoFactorKey(json.setupKey || json.secret || '');
+        setTwoFactorQrUrl(json.qrCodeUrl || '');
+        setTwoFactorSetupPending(true);
+        setSecActionMsg(json.message || 'Scan the QR code and verify a 6-digit code to activate 2FA.');
       }
     } catch (e) {}
+  };
+
+  const handleVerify2FASetup = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!token || !/^\d{6}$/.test(twoFactorVerifyCode.trim())) {
+      setSecActionMsg('Enter a valid 6-digit code from your authenticator app.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/auth/2fa/verify-setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code: twoFactorVerifyCode.trim() })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setTwoFactorEnabled(true);
+        setTwoFactorSetupPending(false);
+        setTwoFactorVerifyCode('');
+        setSecActionMsg(json.message || 'TOTP 2FA is now active on your account.');
+      } else {
+        setSecActionMsg(json.error || 'Verification failed. Try the latest 6-digit code.');
+      }
+    } catch (err) {
+      setSecActionMsg('Could not verify 2FA code. Please try again.');
+    }
   };
 
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -387,19 +433,22 @@ export function UserProfile({
     }
   };
 
-  const handleRevokeSession = async (sessionId) => {
+  const handleRevokeSession = async (sessionId, revokeAll = false) => {
     if (!token) return;
     try {
       const res = await fetch('/api/auth/sessions/revoke', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ sessionId })
+        body: JSON.stringify({ sessionId, revokeAll })
       });
       const json = await res.json();
-      if (json.success && Array.isArray(json.sessions)) {
-        setActiveSessions(json.sessions);
-        setSecActionMsg(json.message || 'Session revoked.');
-        setTimeout(() => setSecActionMsg(''), 3000);
+      if (json.success) {
+        if (json.token) {
+          localStorage.setItem('auratrade_token', json.token);
+        }
+        if (Array.isArray(json.sessions)) setActiveSessions(json.sessions);
+        setSecActionMsg(json.message || 'All other sessions cryptographically revoked.');
+        setTimeout(() => setSecActionMsg(''), 4000);
       }
     } catch (e) {}
   };
@@ -5492,30 +5541,72 @@ export function UserProfile({
                 </button>
               </div>
               {twoFactorKey && (
-                <div className="font-mono" style={{ padding: '0.55rem 0.85rem', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.76rem', color: '#34d399' }}>
-                  Authenticator Setup Key: <strong>{twoFactorKey}</strong>
+                <div style={{ padding: '0.85rem 1rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem' }}>
+                  {twoFactorQrUrl && (
+                    <img
+                      src={twoFactorQrUrl}
+                      alt="Scan TOTP 2FA QR Code"
+                      width={128}
+                      height={128}
+                      style={{ borderRadius: '8px', background: '#ffffff', padding: '6px', border: '1px solid rgba(16, 185, 129, 0.35)', flexShrink: 0 }}
+                    />
+                  )}
+                  <div style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {twoFactorSetupPending ? 'Scan with Google Authenticator / Authy / 1Password' : 'Authenticator App Configured (RFC-6238 TOTP)'}
+                    </div>
+                    <div className="font-mono" style={{ fontSize: '0.74rem', color: '#34d399', wordBreak: 'break-all' }}>
+                      Manual Secret Key: <strong>{twoFactorKey}</strong>
+                    </div>
+                    {twoFactorSetupPending && (
+                      <form onSubmit={handleVerify2FASetup} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="6-digit code"
+                          value={twoFactorVerifyCode}
+                          onChange={(e) => setTwoFactorVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          className="input-field font-mono"
+                          style={{ width: '130px', padding: '0.35rem 0.6rem', fontSize: '0.82rem', letterSpacing: '0.15em', textAlign: 'center' }}
+                        />
+                        <button type="submit" className="btn btn-primary" style={{ fontSize: '0.74rem', padding: '0.38rem 0.75rem' }}>
+                          Verify &amp; Activate 2FA
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 </div>
               )}
               {secActionMsg && <div style={{ fontSize: '0.76rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>{secActionMsg}</div>}
 
-              {activeSessions.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.25rem' }}>
-                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Active Login Sessions ({activeSessions.length})</div>
-                  {activeSessions.map((sess) => (
-                    <div key={sess.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', fontSize: '0.76rem' }}>
-                      <div>
-                        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{sess.device}</div>
-                        <div className="font-mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>IP: {sess.ip} • {sess.active ? 'Current Session' : 'Previous Device'}</div>
-                      </div>
-                      {!sess.active && (
-                        <button type="button" className="btn btn-secondary" onClick={() => handleRevokeSession(sess.id)} style={{ fontSize: '0.7rem', padding: '0.25rem 0.55rem' }}>
-                          Revoke
-                        </button>
-                      )}
-                    </div>
-                  ))}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.25rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Active Login Sessions ({activeSessions.length || 1})</div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => handleRevokeSession(null, true)}
+                    style={{ fontSize: '0.72rem', padding: '0.28rem 0.65rem', color: 'var(--warning-amber)', borderColor: 'rgba(245, 158, 11, 0.35)' }}
+                    title="Increment tokenVersion on the server to immediately invalidate every JWT signed in on other browsers or devices"
+                  >
+                    Sign Out All Other Devices
+                  </button>
                 </div>
-              )}
+                {activeSessions.map((sess) => (
+                  <div key={sess.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', fontSize: '0.76rem' }}>
+                    <div>
+                      <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{sess.device}</div>
+                      <div className="font-mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>IP: {sess.ip} • {sess.active ? 'Current Session' : 'Previous Device'}</div>
+                    </div>
+                    {!sess.active && (
+                      <button type="button" className="btn btn-secondary" onClick={() => handleRevokeSession(sess.id, false)} style={{ fontSize: '0.7rem', padding: '0.25rem 0.55rem' }}>
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 

@@ -15,6 +15,11 @@ const UserSchema = new mongoose.Schema({
   traderProfile: { type: mongoose.Schema.Types.Mixed, default: null },
   screenerPresets: { type: [mongoose.Schema.Types.Mixed], default: [] },
   chartDrawings: { type: mongoose.Schema.Types.Mixed, default: {} },
+  twoFactorEnabled: { type: Boolean, default: false },
+  twoFactorSecret: { type: String, default: '' },
+  pendingTwoFactorSecret: { type: String, default: '' },
+  tokenVersion: { type: Number, default: 1 },
+  sessions: { type: [mongoose.Schema.Types.Mixed], default: [] },
   createdAt: { type: String, default: () => new Date().toISOString() }
 }, { timestamps: true });
 

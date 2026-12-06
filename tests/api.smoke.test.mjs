@@ -915,4 +915,99 @@ describe('AuraTrade Backend API & Webhook Smoke Suite', () => {
     const relImport = importRes.imported.find((h) => h.symbol === 'RELIANCE');
     assert.ok(relImport && relImport.averagePrice > 5 && relImport.averagePrice < 50, 'imported INR holding must convert averagePrice to USD');
   });
+
+  it('enforces RFC-6238 TOTP 2FA challenge, real tokenVersion session revocation, and AI portfolio/news context', async () => {
+    const { generateTotp } = await import('../server/src/utils/totp.js').then((m) => m.default || m);
+    const email = `totp_revoke_${Date.now()}@auratrade.test`;
+    const password = 'Password123!';
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.111' },
+      body: JSON.stringify({ name: 'TOTP Security Trader', email, password })
+    }).then((r) => r.json());
+    assert.equal(reg.success, true);
+    const oldToken = reg.token;
+    const oldHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${oldToken}`, 'X-Forwarded-For': '10.20.30.111' };
+
+    // 1. Setup + verify real RFC-6238 TOTP 2FA
+    const setupRes = await fetch(`${baseUrl}/api/auth/2fa/setup`, { method: 'POST', headers: oldHeaders }).then((r) => r.json());
+    assert.equal(setupRes.success, true);
+    assert.ok(setupRes.secret && setupRes.otpauthUri?.startsWith('otpauth://totp/'));
+
+    const validCode = generateTotp(setupRes.secret);
+    const activateRes = await fetch(`${baseUrl}/api/auth/2fa/verify-setup`, {
+      method: 'POST',
+      headers: oldHeaders,
+      body: JSON.stringify({ code: validCode })
+    }).then((r) => r.json());
+    assert.equal(activateRes.success, true);
+    assert.equal(activateRes.twoFactorEnabled, true);
+
+    // 2. Password login now triggers 2FA challenge instead of issuing token immediately
+    const challengeRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.111' },
+      body: JSON.stringify({ email, password })
+    }).then((r) => r.json());
+    assert.equal(challengeRes.success, true);
+    assert.equal(challengeRes.requiresTwoFactor, true);
+    assert.ok(challengeRes.challengeToken && !challengeRes.token);
+
+    // Wrong 2FA code rejected
+    const bad2fa = await fetch(`${baseUrl}/api/auth/verify-2fa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.111' },
+      body: JSON.stringify({ challengeToken: challengeRes.challengeToken, code: '000000' })
+    });
+    assert.equal(bad2fa.status, 401);
+
+    // Valid TOTP code completes login
+    const ok2fa = await fetch(`${baseUrl}/api/auth/verify-2fa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.20.30.111' },
+      body: JSON.stringify({ challengeToken: challengeRes.challengeToken, code: generateTotp(setupRes.secret) })
+    }).then((r) => r.json());
+    assert.equal(ok2fa.success, true);
+    assert.ok(ok2fa.token);
+
+    // 3. Real cryptographic session revocation invalidates oldToken immediately
+    const revokeRes = await fetch(`${baseUrl}/api/auth/sessions/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ok2fa.token}`, 'X-Forwarded-For': '10.20.30.111' },
+      body: JSON.stringify({ revokeAll: true })
+    }).then((r) => r.json());
+    assert.equal(revokeRes.success, true);
+    assert.ok(revokeRes.token && revokeRes.tokenVersion >= 2);
+
+    const oldCheck = await fetch(`${baseUrl}/api/auth/sessions`, {
+      headers: { Authorization: `Bearer ${oldToken}`, 'X-Forwarded-For': '10.20.30.111' }
+    });
+    assert.equal(oldCheck.status, 401, 'revoked JWT must be rejected with 401');
+
+    const freshHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${revokeRes.token}`, 'X-Forwarded-For': '10.20.30.111' };
+    const freshCheck = await fetch(`${baseUrl}/api/auth/sessions`, { headers: freshHeaders });
+    assert.equal(freshCheck.status, 200, 'rotated JWT must succeed');
+
+    // 4. AI Copilot receives authenticated Portfolio + multi-turn history context
+    await fetch(`${baseUrl}/api/portfolio/import-holdings`, {
+      method: 'POST',
+      headers: freshHeaders,
+      body: JSON.stringify({ holdings: [{ symbol: 'NVDA', shares: 2, averagePrice: 120, nativeCurrency: 'USD' }] })
+    });
+    const aiRes = await fetch(`${baseUrl}/api/ai/chat`, {
+      method: 'POST',
+      headers: freshHeaders,
+      body: JSON.stringify({
+        symbol: 'NVDA',
+        message: 'Review my portfolio and holdings',
+        history: [
+          { role: 'user', content: 'Hi AuraTrade' },
+          { role: 'assistant', content: 'Hello! How can I help?' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(aiRes.success, true);
+    assert.ok(aiRes.data.reply.includes('NVDA'), 'AI portfolio review must include live NVDA holding');
+    assert.ok(Array.isArray(aiRes.data.contextSources) && aiRes.data.contextSources.includes('Portfolio'));
+  });
 });

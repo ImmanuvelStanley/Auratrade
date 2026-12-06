@@ -9,6 +9,7 @@ const store = require('../models/store');
 const { requireAuth } = require('../middleware/authMiddleware');
 const notificationService = require('../services/notificationService');
 const { verifyGoogleIdToken, verifyAppleIdentityToken } = require('../utils/oauthVerifier');
+const { generateBase32Secret, verifyTotp, buildOtpAuthUri, buildQrImageUrl } = require('../utils/totp');
 
 // --- OTP Authentication Routes (Mobile SMS & Email) ---
 
@@ -503,12 +504,39 @@ router.post('/login', async (req, res) => {
       });
     }
 
+    // Enforce RFC-6238 TOTP 2FA challenge if enabled on the account
+    if (user.twoFactorEnabled && user.twoFactorSecret) {
+      const suppliedTotp = String(req.body?.totpCode || '').trim();
+      if (!suppliedTotp) {
+        const challengeToken = jwt.sign(
+          { userId: user.id, purpose: '2fa_challenge' },
+          config.jwtSecret,
+          { expiresIn: '5m' }
+        );
+        return res.json({
+          success: true,
+          requiresTwoFactor: true,
+          challengeToken,
+          message: 'Enter the 6-digit code from your authenticator app to complete sign-in.'
+        });
+      }
+      if (!verifyTotp(user.twoFactorSecret, suppliedTotp)) {
+        return res.status(401).json({
+          success: false,
+          requiresTwoFactor: true,
+          error: 'Invalid or expired 6-digit authenticator code. Please try again.'
+        });
+      }
+    }
+
+    const tokenVersion = Number(user.tokenVersion || 1);
     const token = jwt.sign({
       userId: user.id,
       email: user.email,
       name: user.name,
       phone: user.phone || '',
       minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      tokenVersion,
       createdAt: user.createdAt
     }, config.jwtSecret, { expiresIn: '7d' });
 
@@ -535,6 +563,7 @@ router.post('/login', async (req, res) => {
         email: user.email,
         phone: user.phone || '',
         name: user.name,
+        twoFactorEnabled: Boolean(user.twoFactorEnabled),
         minBalance: user.minBalance !== undefined ? user.minBalance : 100,
         cashBalance: portfolio.cashBalance,
         traderProfile: user.traderProfile || null,
@@ -543,6 +572,69 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, error: 'Server login error. Please try again.' });
+  }
+});
+
+// Verify 6-digit RFC-6238 TOTP code to finish 2FA login challenge
+router.post('/verify-2fa', async (req, res) => {
+  try {
+    const { challengeToken, code } = req.body || {};
+    if (!challengeToken || !code) {
+      return res.status(400).json({ success: false, error: 'Challenge token and 6-digit authenticator code are required.' });
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(challengeToken, config.jwtSecret);
+    } catch {
+      return res.status(401).json({ success: false, error: '2FA challenge expired. Please sign in again.' });
+    }
+    if (decoded.purpose !== '2fa_challenge' || !decoded.userId) {
+      return res.status(401).json({ success: false, error: 'Invalid 2FA challenge token.' });
+    }
+    const user = await store.findUserById(decoded.userId);
+    if (!user || !user.twoFactorEnabled || !user.twoFactorSecret) {
+      return res.status(401).json({ success: false, error: '2FA is not active on this account.' });
+    }
+    if (!verifyTotp(user.twoFactorSecret, code)) {
+      return res.status(401).json({ success: false, error: 'Invalid 6-digit authenticator code. Please try again.' });
+    }
+    const tokenVersion = Number(user.tokenVersion || 1);
+    const token = jwt.sign({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone || '',
+      minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      tokenVersion,
+      createdAt: user.createdAt
+    }, config.jwtSecret, { expiresIn: '7d' });
+
+    const portfolio = await store.getPortfolio(user.id);
+    store.recordSecurityEvent({
+      userId: user.id,
+      eventType: '2FA_VERIFIED',
+      summary: 'Completed RFC-6238 TOTP authenticator sign-in',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+
+    res.json({
+      success: true,
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        phone: user.phone || '',
+        name: user.name,
+        twoFactorEnabled: true,
+        minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+        cashBalance: portfolio.cashBalance,
+        traderProfile: user.traderProfile || null,
+        createdAt: user.createdAt
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -1632,28 +1724,93 @@ router.patch('/profile', requireAuth, async (req, res) => {
   }
 });
 
-// Toggle 2FA Authenticator status and manage active login sessions
-router.post('/2fa/toggle', requireAuth, async (req, res) => {
+// Provision RFC-6238 TOTP 2FA QR secret (before activation)
+router.post('/2fa/setup', requireAuth, async (req, res) => {
   try {
     const user = await store.findUserById(req.user.id);
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
-    user.twoFactorEnabled = !user.twoFactorEnabled;
-    if (user.twoFactorEnabled && !user.twoFactorSecret) {
-      user.twoFactorSecret = `AURA-${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const secret = generateBase32Secret(20);
+    user.pendingTwoFactorSecret = secret;
+    await store.persistUser(user);
+    const otpauthUri = buildOtpAuthUri({ secret, accountName: user.email || user.name, issuer: 'AuraTrade' });
+    const qrCodeUrl = buildQrImageUrl(otpauthUri);
+    res.json({
+      success: true,
+      secret,
+      setupKey: secret,
+      otpauthUri,
+      qrCodeUrl,
+      message: 'Scan the QR code in Google Authenticator, Authy, or 1Password and enter the 6-digit code to activate.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Verify 6-digit code against pending TOTP secret to activate real 2FA
+router.post('/2fa/verify-setup', requireAuth, async (req, res) => {
+  try {
+    const user = await store.findUserById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+    const pendingSecret = user.pendingTwoFactorSecret || user.twoFactorSecret;
+    if (!pendingSecret) {
+      return res.status(400).json({ success: false, error: 'Run 2FA setup first to generate a secret key.' });
     }
-    store.save();
+    const code = String(req.body?.code || '').trim();
+    if (!verifyTotp(pendingSecret, code)) {
+      return res.status(400).json({ success: false, error: 'Invalid 6-digit code. Check your authenticator app clock and try again.' });
+    }
+    user.twoFactorSecret = pendingSecret;
+    user.pendingTwoFactorSecret = '';
+    user.twoFactorEnabled = true;
+    await store.persistUser(user);
     store.recordSecurityEvent({
       userId: user.id,
-      eventType: '2FA_TOGGLED',
-      summary: user.twoFactorEnabled ? 'Two-Factor Authentication enabled' : 'Two-Factor Authentication disabled',
+      eventType: '2FA_ENABLED',
+      summary: 'Activated RFC-6238 TOTP Two-Factor Authentication',
       ip: req.ip,
       userAgent: req.headers['user-agent'] || ''
     });
     res.json({
       success: true,
+      twoFactorEnabled: true,
+      setupKey: user.twoFactorSecret,
+      message: 'Two-Factor Authentication (TOTP) is now active on your account.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Toggle 2FA Authenticator status (RFC-6238 Base32 secret + QR URI; backward-compatible)
+router.post('/2fa/toggle', requireAuth, async (req, res) => {
+  try {
+    const user = await store.findUserById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+    user.twoFactorEnabled = !user.twoFactorEnabled;
+    if (user.twoFactorEnabled) {
+      if (!user.twoFactorSecret || !/^[A-Z2-7]{16,}$/.test(user.twoFactorSecret)) {
+        user.twoFactorSecret = generateBase32Secret(20);
+      }
+    }
+    await store.persistUser(user);
+    store.recordSecurityEvent({
+      userId: user.id,
+      eventType: '2FA_TOGGLED',
+      summary: user.twoFactorEnabled ? 'Two-Factor Authentication (TOTP) enabled' : 'Two-Factor Authentication disabled',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+    const otpauthUri = user.twoFactorEnabled
+      ? buildOtpAuthUri({ secret: user.twoFactorSecret, accountName: user.email || user.name, issuer: 'AuraTrade' })
+      : null;
+    res.json({
+      success: true,
       twoFactorEnabled: Boolean(user.twoFactorEnabled),
       setupKey: user.twoFactorEnabled ? user.twoFactorSecret : null,
-      message: user.twoFactorEnabled ? 'Two-Factor Authentication enabled.' : 'Two-Factor Authentication disabled.'
+      otpauthUri,
+      qrCodeUrl: otpauthUri ? buildQrImageUrl(otpauthUri) : null,
+      message: user.twoFactorEnabled ? 'Two-Factor Authentication (TOTP) enabled.' : 'Two-Factor Authentication disabled.'
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1676,25 +1833,54 @@ router.get('/sessions', requireAuth, async (req, res) => {
     const ua = req.headers['user-agent'] || 'Web Workstation';
     if (!Array.isArray(user.sessions) || user.sessions.length === 0) {
       user.sessions = [
-        { id: 'sess_current', device: ua.slice(0, 64), ip: req.ip || '127.0.0.1', active: true, lastSeen: new Date().toISOString() },
-        { id: 'sess_mobile_sync', device: 'AuraTrade Mobile Companion', ip: '10.0.4.12', active: false, lastSeen: new Date(Date.now() - 86400000).toISOString() }
+        { id: 'sess_current', device: ua.slice(0, 64), ip: req.ip || '127.0.0.1', active: true, lastSeen: new Date().toISOString() }
       ];
-      store.save();
+      await store.persistUser(user);
     }
-    res.json({ success: true, sessions: user.sessions });
+    res.json({ success: true, sessions: user.sessions, tokenVersion: Number(user.tokenVersion || 1) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+// Real cryptographic session revocation: bumps user.tokenVersion so EVERY prior JWT immediately returns 401
 router.post('/sessions/revoke', requireAuth, async (req, res) => {
   try {
     const user = await store.findUserById(req.user.id);
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
     const targetId = req.body?.sessionId;
-    user.sessions = (user.sessions || []).filter((s) => s.id === 'sess_current' || (targetId && s.id !== targetId));
-    store.save();
-    res.json({ success: true, sessions: user.sessions, message: 'Session revoked cleanly.' });
+    user.tokenVersion = Number(user.tokenVersion || 1) + 1;
+    user.sessions = (user.sessions || []).filter((s) => s.id === 'sess_current' || (targetId && !req.body?.revokeAll && s.id !== targetId));
+    if (user.sessions.length === 0) {
+      user.sessions = [{ id: 'sess_current', device: String(req.headers['user-agent'] || 'Web Workstation').slice(0, 64), ip: req.ip || '127.0.0.1', active: true, lastSeen: new Date().toISOString() }];
+    }
+    await store.persistUser(user);
+
+    const freshToken = jwt.sign({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone || '',
+      minBalance: user.minBalance !== undefined ? user.minBalance : 100,
+      tokenVersion: user.tokenVersion,
+      createdAt: user.createdAt
+    }, config.jwtSecret, { expiresIn: '7d' });
+
+    store.recordSecurityEvent({
+      userId: user.id,
+      eventType: 'SESSIONS_REVOKED',
+      summary: `Invalidated all prior tokens (tokenVersion -> v${user.tokenVersion})`,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+
+    res.json({
+      success: true,
+      token: freshToken,
+      tokenVersion: user.tokenVersion,
+      sessions: user.sessions,
+      message: 'All other device sessions have been cryptographically revoked.'
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1799,7 +1985,7 @@ router.post('/refresh', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Account no longer exists.' });
     }
     const accessToken = jwt.sign(
-      { userId: user.id, email: user.email, name: user.name },
+      { userId: user.id, email: user.email, name: user.name, tokenVersion: Number(user.tokenVersion || 1) },
       config.jwtSecret,
       { expiresIn: '7d' }
     );

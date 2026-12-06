@@ -49,7 +49,7 @@ function AppleSvg() {
 }
 
 export function AuthModal({ onClose, closable = true, initialResetData = null }) {
-  const { login, register, sendOtp, verifyOtp, forgotPassword, resetPassword, loginWithOAuthToken } = useAuth();
+  const { login, verifyTwoFactorLogin, register, sendOtp, verifyOtp, forgotPassword, resetPassword, loginWithOAuthToken } = useAuth();
 
   // Mode: 'signin' | 'register' | 'forgot'
   const [mode, setMode] = useState('signin');
@@ -79,6 +79,8 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
   const [signInEmail, setSignInEmail] = useState('');
   const [signInPassword, setSignInPassword] = useState('');
   const [showSignInPassword, setShowSignInPassword] = useState(false);
+  const [twoFactorChallengeToken, setTwoFactorChallengeToken] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
 
   // Register Form State (2-step Email OTP verified registration)
   const [regOtpSent, setRegOtpSent] = useState(false);
@@ -258,7 +260,26 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
 
     setLoading(true);
     try {
-      await login(email, signInPassword);
+      if (twoFactorChallengeToken) {
+        if (!/^\d{6}$/.test(twoFactorCode.trim())) {
+          setError('Please enter the 6-digit code from your authenticator app.');
+          setLoading(false);
+          return;
+        }
+        await verifyTwoFactorLogin({ challengeToken: twoFactorChallengeToken, code: twoFactorCode.trim() });
+        setSuccessMsg('2FA verified! Loading workstation...');
+        setTimeout(() => {
+          if (onClose) onClose();
+        }, 300);
+        return;
+      }
+      const result = await login(email, signInPassword);
+      if (result?.requiresTwoFactor && result?.challengeToken) {
+        setTwoFactorChallengeToken(result.challengeToken);
+        setTwoFactorCode('');
+        setSuccessMsg(result.message || 'Enter the 6-digit code from your authenticator app.');
+        return;
+      }
       setSuccessMsg('Signed in successfully! Loading workstation...');
       setTimeout(() => {
         if (onClose) onClose();
@@ -794,11 +815,36 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
                   )}
                 </div>
 
+                {twoFactorChallengeToken && (
+                  <div className="auth-field-group" style={{ padding: '0.65rem 0.75rem', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.08)', border: '1px solid rgba(6, 182, 212, 0.35)' }}>
+                    <label htmlFor="auth-signin-totp-code" style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '0.35rem' }}>
+                      Authenticator 2FA Code (6 digits)
+                    </label>
+                    <div className="auth-input-wrapper">
+                      <KeyRound size={15} className="auth-input-icon" />
+                      <input
+                        type="text"
+                        id="auth-signin-totp-code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        required
+                        className="auth-input-field font-mono"
+                        placeholder="000000"
+                        value={twoFactorCode}
+                        onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        style={{ letterSpacing: '0.2em', fontWeight: 700 }}
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {/* Submit Sign In Button */}
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={loading || !signInEmail.trim() || (signInMethod === 'password' ? !signInPassword.trim() : (signInOtpSent && !signInOtpCode.trim()))}
+                  disabled={loading || !signInEmail.trim() || (twoFactorChallengeToken ? twoFactorCode.trim().length !== 6 : (signInMethod === 'password' ? !signInPassword.trim() : (signInOtpSent && !signInOtpCode.trim())))}
                   style={{
                     width: '100%',
                     padding: '0.65rem',
