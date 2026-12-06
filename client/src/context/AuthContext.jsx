@@ -128,7 +128,7 @@ export function AuthProvider({ children }) {
     const res = await fetch('/api/auth/verify-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: cleanId, email: cleanId, code: cleanCode, otpToken, password, provider, name })
+      body: JSON.stringify({ identifier: cleanId, email: cleanId, code: cleanCode, otpToken, password, provider, name, phone })
     });
     const data = await parseJsonSafe(res);
     if (!data.success) {

@@ -80,7 +80,11 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
   const [signInPassword, setSignInPassword] = useState('');
   const [showSignInPassword, setShowSignInPassword] = useState(false);
 
-  // Register Form State (One-step standard registration)
+  // Register Form State (2-step Email OTP verified registration)
+  const [regOtpSent, setRegOtpSent] = useState(false);
+  const [regOtpCode, setRegOtpCode] = useState('');
+  const [regOtpToken, setRegOtpToken] = useState('');
+  const [regMaskedDest, setRegMaskedDest] = useState('');
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -184,6 +188,10 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
     setSignInOtpSent(false);
     setSignInOtpCode('');
     setSignInOtpToken('');
+    setRegOtpSent(false);
+    setRegOtpCode('');
+    setRegOtpToken('');
+    setRegMaskedDest('');
     if (newMode === 'forgot' && signInEmail && signInEmail.includes('@')) {
       setForgotEmail(signInEmail.trim());
     }
@@ -266,7 +274,7 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
     }
   };
 
-  // 2. Standard Create Account Handler
+  // 2. Secure 2-Step Email OTP Create Account Handler
   const handleRegister = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setError('');
@@ -291,19 +299,58 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
 
     const fullPhone = regPhone.trim() ? `${regCountryCode} ${regPhone.trim()}` : '';
 
+    // Step 1: Dispatch 6-digit Email OTP verification code
+    if (!regOtpSent) {
+      setLoading(true);
+      try {
+        const resp = await sendOtp({
+          identifier: email,
+          email,
+          name,
+          phone: fullPhone,
+          password,
+          channel: 'email',
+          purpose: 'register'
+        });
+        setRegOtpToken(resp.otpToken || '');
+        setRegMaskedDest(resp.maskedDestination || email);
+        setRegOtpSent(true);
+        setSuccessMsg(`6-digit verification code sent to ${resp.maskedDestination || email}. Check your inbox (or Spam).`);
+      } catch (err) {
+        if (err.message && err.message.toLowerCase().includes('already exists')) {
+          setError('An account with this email already exists. Please sign in instead.');
+        } else {
+          setError(err.message || 'Could not send verification code. Please check your email and try again.');
+        }
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // Step 2: Verify 6-digit code and complete verified account creation
+    const cleanCode = regOtpCode.replace(/\s+/g, '').trim();
+    if (cleanCode.length !== 6) {
+      setError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
     setLoading(true);
     try {
-      await register(email, password, name, 1000, fullPhone);
-      setSuccessMsg('Account created successfully! Loading workstation...');
+      await verifyOtp({
+        identifier: email,
+        code: cleanCode,
+        otpToken: regOtpToken,
+        name,
+        phone: fullPhone,
+        password
+      });
+      setSuccessMsg('Email verified & account created! Loading workstation...');
       setTimeout(() => {
         if (onClose) onClose();
       }, 350);
     } catch (err) {
-      if (err.message && err.message.toLowerCase().includes('already exists')) {
-        setError('An account with this email already exists. Please sign in instead.');
-      } else {
-        setError(err.message || 'Registration failed. Please check your information and try again.');
-      }
+      setError(err.message || 'Invalid or expired verification code. Please check and try again.');
     } finally {
       setLoading(false);
     }
@@ -1004,11 +1051,85 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
                   </div>
                 </div>
 
+                {/* Step 2: 6-Digit Email OTP Verification Box */}
+                {regOtpSent && (
+                  <div
+                    className="input-group"
+                    style={{
+                      padding: '0.75rem',
+                      borderRadius: '10px',
+                      background: 'rgba(6, 182, 212, 0.08)',
+                      border: '1px solid rgba(6, 182, 212, 0.3)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.45rem'
+                    }}
+                  >
+                    <label className="input-label" style={{ fontSize: '0.74rem', color: 'var(--accent-cyan)', fontWeight: 700, display: 'block' }}>
+                      Enter 6-Digit Email Verification Code ({regMaskedDest || regEmail})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      id="auth-register-otp-input"
+                      name="registerOtp"
+                      autoComplete="one-time-code"
+                      required
+                      className="auth-input-field font-mono"
+                      placeholder="6-digit code"
+                      value={regOtpCode}
+                      onChange={(e) => setRegOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      style={{ textAlign: 'center', letterSpacing: '0.35em', fontSize: '1.05rem', fontWeight: 800, paddingLeft: '0.75rem' }}
+                      autoFocus
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem' }}>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={async () => {
+                          setError('');
+                          setSuccessMsg('');
+                          setLoading(true);
+                          try {
+                            const fullPhone = regPhone.trim() ? `${regCountryCode} ${regPhone.trim()}` : '';
+                            const resp = await sendOtp({
+                              identifier: regEmail.trim().toLowerCase(),
+                              email: regEmail.trim().toLowerCase(),
+                              name: regName.trim(),
+                              phone: fullPhone,
+                              password: regPassword,
+                              channel: 'email',
+                              purpose: 'register'
+                            });
+                            setRegOtpToken(resp.otpToken || '');
+                            setSuccessMsg('New 6-digit verification code sent!');
+                          } catch (err) {
+                            setError(err.message || 'Could not resend code.');
+                          } finally {
+                            setLoading(false);
+                          }
+                        }}
+                        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-cyan)', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        Resend code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setRegOtpSent(false); setRegOtpCode(''); setRegOtpToken(''); setError(''); setSuccessMsg(''); }}
+                        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--text-muted)', cursor: 'pointer' }}
+                      >
+                        Edit details
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Submit Register Button */}
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={loading || !regName.trim() || !regEmail.trim() || !regPassword.trim()}
+                  disabled={loading || !regName.trim() || !regEmail.trim() || !regPassword.trim() || (regOtpSent && regOtpCode.trim().length < 6)}
                   style={{
                     width: '100%',
                     padding: '0.65rem',
@@ -1025,12 +1146,12 @@ export function AuthModal({ onClose, closable = true, initialResetData = null })
                   {loading ? (
                     <>
                       <RefreshCw size={14} className="spin" />
-                      <span>Creating Account...</span>
+                      <span>{regOtpSent ? 'Verifying & Creating Account...' : 'Sending Verification Code...'}</span>
                     </>
                   ) : (
                     <>
                       <UserPlus size={15} />
-                      <span>Create Account</span>
+                      <span>{regOtpSent ? 'Verify Code & Create Account' : 'Send Email Verification Code'}</span>
                     </>
                   )}
                 </button>

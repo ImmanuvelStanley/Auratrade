@@ -161,6 +161,18 @@ class DataStore {
     }
   }
 
+  async persistUser(user) {
+    if (!user || !user.id) return;
+    this.users.set(user.id, user);
+    this.save(true);
+    if (this.isMongoConnected) {
+      await this._persistMongo(
+        User.findOneAndUpdate({ id: user.id }, user, { upsert: true }),
+        'persistUser'
+      );
+    }
+  }
+
   async ensureMongoReady() {
     if (this.isMongoConnected) return true;
     if (!config.mongoUri) return false;

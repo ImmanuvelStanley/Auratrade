@@ -74,6 +74,12 @@ router.post('/send-otp', async (req, res) => {
     }
 
     const existingUser = await store.findUserByEmail(targetEmail);
+    if (purpose === 'register' && existingUser) {
+      return res.status(400).json({
+        success: false,
+        error: 'An account with this email already exists. Please sign in instead.'
+      });
+    }
 
     const otpData = await store.createOtp({
       identifier: targetEmail,
@@ -91,6 +97,7 @@ router.post('/send-otp', async (req, res) => {
     if (config.isProduction && (!deliveryStatus?.delivered || deliveryStatus?.method === 'ethereal')) {
       return res.status(502).json({
         success: false,
+        error: `Unable to deliver verification email (${deliveryStatus?.error || 'SMTP delivery failed'}). Please try again.`,
         message: 'Unable to deliver verification email right now. Please check Gmail SMTP settings or try again.',
         detail: deliveryStatus?.error || 'SMTP delivery failed'
       });
@@ -192,7 +199,9 @@ router.post('/verify-otp', async (req, res) => {
     if (password && password.length >= 6) {
       const salt = await bcrypt.genSalt(10);
       user.passwordHash = await bcrypt.hash(password, salt);
-      store.save(true);
+      await store.persistUser(user);
+    } else if (oauthProvider) {
+      await store.persistUser(user);
     }
 
     const token = jwt.sign({
@@ -321,6 +330,13 @@ router.post('/register', async (req, res) => {
     }
     if (password.length < 6) {
       return res.status(400).json({ success: false, error: 'Password must be at least 6 characters.' });
+    }
+
+    if (config.isProduction && !emailVerifiedToken) {
+      return res.status(403).json({
+        success: false,
+        error: 'Email OTP verification is required to create an account. Please verify your 6-digit email code first.'
+      });
     }
 
     let user = await store.findUserByEmail(email);
