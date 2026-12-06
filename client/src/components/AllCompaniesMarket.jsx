@@ -23,6 +23,7 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Scale,
   X,
   RotateCcw,
@@ -2631,6 +2632,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [activePreset, setActivePreset] = useState(() => readUrlFilter('preset', 'all')); // 'all' | 'ai_upside' | 'top_gainers' | 'breakout_momentum' | 'high_dividend' | 'strong_buy' | 'oversold_rebound' | 'near_52w_low'
   const [showNumericFilters, setShowNumericFilters] = useState(() => Boolean(readUrlFilter('maxPe', '') || readUrlFilter('minDiv', '') || readUrlFilter('rsi', '') || readUrlFilter('minRoe', '') || readUrlFilter('maxDe', '')));
   const [formulaQuery, setFormulaQuery] = useState(() => readUrlFilter('formula', ''));
+  const [showFormulaBar, setShowFormulaBar] = useState(() => Boolean(readUrlFilter('formula', '')));
+  const [showPresetsMenu, setShowPresetsMenu] = useState(false);
+  const presetsMenuRef = useRef(null);
   const [maxPe, setMaxPe] = useState(() => readUrlFilter('maxPe', ''));
   const [minDiv, setMinDiv] = useState(() => readUrlFilter('minDiv', ''));
   const [minRoe, setMinRoe] = useState(() => readUrlFilter('minRoe', ''));
@@ -2662,6 +2666,19 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [presetNameDraft, setPresetNameDraft] = useState('');
   const [screenerToast, setScreenerToast] = useState('');
   const [showScreenerGuide, setShowScreenerGuide] = useState(false);
+
+  // Close Presets dropdown when clicking outside
+  useEffect(() => {
+    if (!showPresetsMenu) return;
+    const handleOutside = (ev) => {
+      if (presetsMenuRef.current && !presetsMenuRef.current.contains(ev.target)) {
+        setShowPresetsMenu(false);
+        setShowPresetNameInput(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showPresetsMenu]);
 
   // Compare Mode State
   const [selectedCompareSymbols, setSelectedCompareSymbols] = useState([]);
@@ -3962,98 +3979,212 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
         </div>
       </div>
 
-      {/* Unified Institutional Screener Controls, Interactive Guide & Live Telemetry Dock */}
+      {/* Unified Institutional Screener Command Bar, Collapsible Drawers & Clean Summary Strip */}
       <div className="glass-card screener-pro-dock">
         <div className="screener-studio-toolbar">
+          {/* Left: Primary Screener Tools */}
           <div className="screener-studio-left">
             <button
               type="button"
-              className={`btn ${showNumericFilters ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
+              className={`btn ${showNumericFilters || activeFilterChips.length > 0 ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
               onClick={() => setShowNumericFilters((p) => !p)}
               title="Open fundamental, technical & AI multi-factor filters"
             >
-              <SlidersHorizontal size={12} /> Filter Studio {(maxPe || minDiv || minRoe || maxDe || maxPb || minSalesGrowth || minPrice || maxPrice || perfFilter !== 'all' || range52Filter !== 'all' || rsiFilter !== 'all' || minUpside || ratingFilter !== 'all' || riskFilter !== 'all') ? `(${activeFilterChips.length})` : ''}
+              <SlidersHorizontal size={13} />
+              <span>Filters</span>
+              {activeFilterChips.length > 0 && (
+                <span className="screener-dock-badge font-mono">{activeFilterChips.length}</span>
+              )}
             </button>
+
             <button
               type="button"
-              className="btn btn-secondary screener-dock-btn"
-              onClick={handleSaveScreenerPreset}
-              title="Save current filter & sort setup as your quick default preset"
+              className={`btn ${showFormulaBar || compiledFormula.active ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
+              onClick={() => setShowFormulaBar((p) => !p)}
+              title="Filter stocks using custom formulas like ROE > 18 AND PE < 30"
             >
-              Save Preset
+              <Sparkles size={13} />
+              <span>Formula</span>
+              {compiledFormula.active && !compiledFormula.error && (
+                <span className="screener-dock-badge font-mono">ON</span>
+              )}
             </button>
-            {savedPresetExists && (
+
+            {/* Unified Presets & Custom Screens Popover */}
+            <div className="screener-presets-anchor" ref={presetsMenuRef}>
               <button
                 type="button"
-                className="btn btn-secondary screener-dock-btn is-accent"
-                onClick={handleLoadScreenerPreset}
-                title="Restore your last saved screener preset"
+                className={`btn ${showPresetsMenu || namedPresets.length > 0 ? 'btn-secondary is-accent' : 'btn-secondary'} screener-dock-btn`}
+                onClick={() => setShowPresetsMenu((p) => !p)}
+                aria-expanded={showPresetsMenu}
+                title="Save, load, or manage custom screen presets"
               >
-                Load Saved Preset
+                <Bookmark size={12} />
+                <span>Presets{namedPresets.length > 0 ? ` (${namedPresets.length})` : ''}</span>
+                <ChevronDown size={12} style={{ opacity: 0.75, transform: showPresetsMenu ? 'rotate(180deg)' : 'none', transition: 'transform 0.16s ease' }} />
               </button>
+
+              {showPresetsMenu && (
+                <div className="screener-presets-popover" role="menu">
+                  <div className="screener-presets-section">
+                    <button
+                      type="button"
+                      className="screener-presets-item"
+                      onClick={() => {
+                        handleSaveScreenerPreset();
+                        setShowPresetsMenu(false);
+                      }}
+                    >
+                      <span>Save Current Setup</span>
+                      <span className="screener-presets-hint">Quick slot</span>
+                    </button>
+                    {savedPresetExists && (
+                      <button
+                        type="button"
+                        className="screener-presets-item is-accent"
+                        onClick={() => {
+                          handleLoadScreenerPreset();
+                          setShowPresetsMenu(false);
+                        }}
+                      >
+                        <span>Load Saved Setup</span>
+                        <span className="screener-presets-hint">Restore</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="screener-presets-divider" />
+
+                  <div className="screener-presets-section">
+                    <div className="screener-presets-heading">Custom Screens</div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!presetNameDraft.trim()) return;
+                        handleSaveNamedPreset(presetNameDraft);
+                        setShowPresetsMenu(false);
+                      }}
+                      className="screener-presets-create"
+                    >
+                      <input
+                        type="text"
+                        className="input-field"
+                        placeholder="New screen name..."
+                        value={presetNameDraft}
+                        onChange={(e) => setPresetNameDraft(e.target.value)}
+                      />
+                      <button type="submit" className="btn btn-primary" disabled={!presetNameDraft.trim()}>
+                        Save
+                      </button>
+                    </form>
+
+                    {namedPresets.length > 0 ? (
+                      <div className="screener-presets-list">
+                        {namedPresets.map((np) => (
+                          <div key={np.id} className="screener-presets-saved-row">
+                            <button
+                              type="button"
+                              className="screener-presets-saved-apply"
+                              onClick={() => {
+                                handleApplyNamedPreset(np);
+                                setShowPresetsMenu(false);
+                              }}
+                            >
+                              {np.name}
+                            </button>
+                            <button
+                              type="button"
+                              className="screener-presets-saved-del"
+                              onClick={() => handleDeleteNamedPreset(np.id)}
+                              title={`Remove "${np.name}"`}
+                              aria-label={`Remove ${np.name}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="screener-presets-empty">No named screens saved yet.</div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {isRefreshingBatch && (
+              <span className="screener-sync-pill font-mono">
+                <RefreshCw size={11} className="spin" />
+                Live sync…
+              </span>
             )}
-            {showPresetNameInput ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleSaveNamedPreset(presetNameDraft);
-                }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
-              >
-                <input
-                  type="text"
-                  className="input-field"
-                  placeholder="Preset name..."
-                  value={presetNameDraft}
-                  onChange={(e) => setPresetNameDraft(e.target.value)}
-                  style={{ height: '28px', width: '122px', fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}
-                  autoFocus
-                />
-                <button type="submit" className="btn btn-primary" style={{ fontSize: '0.7rem', padding: '0.25rem 0.55rem' }}>Add</button>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowPresetNameInput(false)} style={{ fontSize: '0.7rem', padding: '0.25rem 0.45rem' }}>×</button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary screener-dock-btn"
-                onClick={() => setShowPresetNameInput(true)}
-                title="Save current filters as a named custom screen"
-              >
-                + New Screen
-              </button>
-            )}
-            {namedPresets.map((np) => (
-              <div key={np.id} className="screener-named-pill">
-                <button
-                  type="button"
-                  className="screener-named-apply"
-                  onClick={() => handleApplyNamedPreset(np)}
-                >
-                  {np.name}
-                </button>
-                <button
-                  type="button"
-                  className="screener-named-del"
-                  onClick={() => handleDeleteNamedPreset(np.id)}
-                  title={`Remove "${np.name}"`}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
             {screenerToast && (
-              <span style={{ fontSize: '0.72rem', color: 'var(--bull-green)', fontWeight: 600 }}>{screenerToast}</span>
+              <span className="screener-toast-pill">{screenerToast}</span>
             )}
           </div>
 
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+          {/* Right: Bulk Actions & Utilities */}
+          <div className="screener-studio-right">
+            {filteredRawCompanies.length >= 2 && (
+              <button
+                type="button"
+                className="btn btn-secondary screener-dock-btn"
+                onClick={() => {
+                  const top3 = filteredRawCompanies.slice(0, 3).map((item) => item.symbol);
+                  setSelectedCompareSymbols(top3);
+                  setIsCompareModalOpen(true);
+                }}
+                title="Compare top 3 filtered results side-by-side"
+              >
+                <Scale size={12} />
+                <span>Compare Top 3</span>
+              </button>
+            )}
+
+            {onAddToWatchlist && selectedCompareSymbols.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary screener-dock-btn"
+                onClick={() => {
+                  const candidates = selectedCompareSymbols.filter((sym) => !watchlistSet.has(sym));
+                  candidates.forEach((sym) => onAddToWatchlist(sym));
+                  setScreenerToast(candidates.length > 0 ? `Added ${candidates.length} selected tickers to watchlist.` : 'All selected tickers are already in your watchlist.');
+                  setTimeout(() => setScreenerToast(''), 2400);
+                }}
+                title="Add all checked tickers to your watchlist"
+              >
+                <Bookmark size={12} />
+                <span>Watchlist ({selectedCompareSymbols.length})</span>
+              </button>
+            )}
+
+            {onAddToWatchlist && selectedCompareSymbols.length === 0 && filteredRawCompanies.length >= 2 && (
+              <button
+                type="button"
+                className="btn btn-secondary screener-dock-btn"
+                onClick={() => {
+                  const candidates = filteredRawCompanies.filter((item) => !watchlistSet.has(item.symbol)).slice(0, 5);
+                  candidates.forEach((item) => onAddToWatchlist(item.symbol));
+                  setScreenerToast(candidates.length > 0 ? `Requested watchlist sync for ${candidates.length} matches.` : 'Top matches already in watchlist.');
+                  setTimeout(() => setScreenerToast(''), 2400);
+                }}
+                title="Bookmark top 5 filtered matches"
+              >
+                <Bookmark size={12} />
+                <span>Watchlist Top 5</span>
+              </button>
+            )}
+
+            <span className="screener-toolbar-sep" aria-hidden="true" />
+
             <button
               type="button"
               className="btn btn-secondary screener-dock-btn"
               onClick={handleExportScreenerCsv}
               title="Export filtered screener table to CSV"
             >
-              <Download size={12} /> CSV
+              <Download size={12} />
+              <span>CSV</span>
             </button>
             <button
               type="button"
@@ -4061,114 +4192,84 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
               onClick={handleShareScreenLink}
               title="Copy shareable link to this custom screen"
             >
-              <Share2 size={12} /> Share
+              <Share2 size={12} />
+              <span>Share</span>
             </button>
             <button
               type="button"
-              className={`btn ${showScreenerGuide ? 'btn-primary' : 'btn-secondary'} screener-dock-btn`}
+              className={`btn ${showScreenerGuide ? 'btn-primary' : 'btn-secondary'} screener-dock-btn screener-dock-btn--icon`}
               onClick={() => setShowScreenerGuide((p) => !p)}
-              title="Show how Filter Studio, Presets, Telemetry & Quick Actions work"
+              title={showScreenerGuide ? 'Hide Screener Guide' : 'How Screener Works'}
+              aria-label="Toggle Screener Guide"
             >
-              <HelpCircle size={12} /> {showScreenerGuide ? 'Hide Guide' : 'How It Works'}
+              <HelpCircle size={13} />
             </button>
           </div>
         </div>
 
-        {/* Custom Formula Query Engine (Screener.in-style expressions) */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.45rem',
-            padding: '0.6rem 0.75rem',
-            background: 'var(--bg-subtle)',
-            border: `1px solid ${compiledFormula.error ? 'rgba(239, 68, 68, 0.45)' : 'var(--border-subtle)'}`,
-            borderRadius: 'var(--radius-md)'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>
-              Formula Query
-            </span>
-            <div style={{ position: 'relative', flex: '1 1 280px', minWidth: '210px' }}>
-              <input
-                type="text"
-                id="screener-formula-input"
-                name="screenerFormula"
-                autoComplete="off"
-                className="input-field font-mono"
-                placeholder="e.g. ROE > 18 AND DE < 0.8 AND PE < 30 (metrics: PE, ROE, ROCE, PB, DE, OPM, GROWTH, DIV, MCAP, RSI, UPSIDE)"
-                value={formulaQuery}
-                onChange={(e) => setFormulaQuery(e.target.value)}
-                style={{ width: '100%', padding: '0.32rem 2rem 0.32rem 0.55rem', fontSize: '0.74rem' }}
-              />
-              {formulaQuery && (
-                <button
-                  type="button"
-                  onClick={() => setFormulaQuery('')}
-                  title="Clear formula"
-                  aria-label="Clear formula"
-                  style={{
-                    position: 'absolute',
-                    right: '6px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    padding: '2px',
-                    display: 'inline-flex'
-                  }}
-                >
-                  <X size={13} />
-                </button>
+        {/* Collapsible Custom Formula Query Drawer (Cleanly hidden unless toggled or active) */}
+        {(showFormulaBar || compiledFormula.active) && (
+          <div className={`screener-formula-drawer${compiledFormula.error ? ' has-error' : ''}`}>
+            <div className="screener-formula-input-row">
+              <span className="screener-formula-tag">Formula</span>
+              <div className="screener-formula-input-wrap">
+                <input
+                  type="text"
+                  id="screener-formula-input"
+                  name="screenerFormula"
+                  autoComplete="off"
+                  className="input-field font-mono screener-formula-input"
+                  placeholder="ROE > 18 AND DE < 0.8 AND PE < 30"
+                  value={formulaQuery}
+                  onChange={(e) => setFormulaQuery(e.target.value)}
+                />
+                {formulaQuery && (
+                  <button
+                    type="button"
+                    className="screener-formula-clear"
+                    onClick={() => setFormulaQuery('')}
+                    title="Clear formula"
+                    aria-label="Clear formula"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              {compiledFormula.active && !compiledFormula.error && (
+                <span className="screener-formula-matched font-mono">
+                  {filteredRawCompanies.length} matched
+                </span>
               )}
             </div>
-            {compiledFormula.active && !compiledFormula.error && (
-              <span className="font-mono" style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--bull-green)', whiteSpace: 'nowrap' }}>
-                {filteredRawCompanies.length} matched
-              </span>
-            )}
-            {isRefreshingBatch && (
-              <span className="font-mono" style={{ fontSize: '0.66rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                Syncing live quotes…
-              </span>
+
+            {compiledFormula.error ? (
+              <div className="screener-formula-error">{compiledFormula.error}</div>
+            ) : (
+              <div className="screener-formula-footer">
+                <div className="screener-formula-presets">
+                  <span className="screener-formula-presets-label">Examples:</span>
+                  {STARTER_FORMULA_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className={`screener-formula-chip${formulaQuery === preset.query ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setFormulaQuery(preset.query);
+                        if (viewMode === 'table') setColumnView('fundamentals');
+                      }}
+                      title={preset.query}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="screener-formula-metrics-hint font-mono">
+                  PE · ROE · ROCE · PB · DE · OPM · GROWTH · DIV · MCAP · RSI · UPSIDE
+                </span>
+              </div>
             )}
           </div>
-          {compiledFormula.error ? (
-            <div style={{ fontSize: '0.7rem', color: 'var(--bear-red)', fontWeight: 600 }}>
-              {compiledFormula.error}
-            </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Quick formulas:</span>
-              {STARTER_FORMULA_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    setFormulaQuery(preset.query);
-                    if (viewMode === 'table') setColumnView('fundamentals');
-                  }}
-                  style={{
-                    fontSize: '0.67rem',
-                    padding: '0.16rem 0.48rem',
-                    borderRadius: '999px',
-                    border: '1px solid var(--border-subtle)',
-                    background: formulaQuery === preset.query ? 'rgba(6, 182, 212, 0.14)' : 'var(--bg-card)',
-                    color: formulaQuery === preset.query ? 'var(--accent-cyan)' : 'var(--text-secondary)',
-                    cursor: 'pointer',
-                    fontWeight: 600
-                  }}
-                  title={preset.query}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
 
         {showScreenerGuide && (
           <div className="screener-guide-panel" role="region" aria-label="Screener options guide">
@@ -4427,18 +4528,22 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
             ))}
           </div>
         )}
-        {/* Live Screener Universe Telemetry & Bulk Institutional Actions */}
+        {/* Live Screener Summary Strip (Cleanly separated KPIs + Top Alpha spotlight) */}
         {!loading && (
           <div className="screener-telemetry-strip">
             <div className="screener-telemetry-metrics">
               <div className="screener-tel-item">
                 <span className="screener-tel-label">Matches</span>
                 <strong className="font-mono screener-tel-val">
-                  {filteredTelemetry.totalMatches} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {rawCompanies.length}</span>
+                  {filteredTelemetry.totalMatches}
+                  <span className="screener-tel-sub"> / {rawCompanies.length}</span>
                 </strong>
               </div>
+
+              <span className="screener-tel-divider" aria-hidden="true" />
+
               <div className="screener-tel-item screener-tel-breadth">
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', gap: '0.5rem' }}>
+                <div className="screener-breadth-row font-mono">
                   <span style={{ color: 'var(--bull-green)', fontWeight: 700 }}>{filteredTelemetry.advancing} ▲</span>
                   <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{filteredTelemetry.bullPct}% Bull</span>
                   <span style={{ color: 'var(--bear-red)', fontWeight: 700 }}>{filteredTelemetry.declining} ▼</span>
@@ -4447,87 +4552,47 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                   <div style={{ width: `${filteredTelemetry.bullPct}%`, background: 'var(--bull-green)', height: '100%' }} />
                 </div>
               </div>
+
+              <span className="screener-tel-divider" aria-hidden="true" />
+
               <div className="screener-tel-item">
                 <span className="screener-tel-label">Median P/E</span>
                 <strong className="font-mono screener-tel-val">
                   {filteredTelemetry.medianPe ? `${filteredTelemetry.medianPe}x` : 'N/A'}
                 </strong>
               </div>
+
+              <span className="screener-tel-divider" aria-hidden="true" />
+
               <div className="screener-tel-item">
                 <span className="screener-tel-label">Avg Div</span>
                 <strong className="font-mono screener-tel-val" style={{ color: 'var(--bull-green)' }}>
                   {filteredTelemetry.avgDiv.toFixed(2)}%
                 </strong>
               </div>
+
+              <span className="screener-tel-divider" aria-hidden="true" />
+
               <div className="screener-tel-item">
-                <span className="screener-tel-label">Avg AI 30D</span>
+                <span className="screener-tel-label">Avg 30D AI</span>
                 <strong className="font-mono screener-tel-val" style={{ color: 'var(--accent-cyan)' }}>
                   +{filteredTelemetry.avgUpside.toFixed(1)}%
                 </strong>
               </div>
-              {filteredTelemetry.topAlpha && (
-                <button
-                  type="button"
-                  className="screener-top-alpha-pill"
-                  onClick={() => handleSelectSymbol(filteredTelemetry.topAlpha.symbol)}
-                  title="Open top quant-scored match in Workstation"
-                >
-                  <Sparkles size={12} style={{ color: 'var(--bull-green)' }} />
-                  <span>Top Alpha:</span>
-                  <strong className="font-mono">{filteredTelemetry.topAlpha.symbol}</strong>
-                  <span className="font-mono" style={{ color: 'var(--bull-green)' }}>Q{filteredTelemetry.topAlpha.auraScore}</span>
-                </button>
-              )}
             </div>
 
-            {filteredRawCompanies.length >= 2 && (
-              <div className="screener-telemetry-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                  onClick={() => {
-                    const top3 = filteredRawCompanies.slice(0, 3).map((item) => item.symbol);
-                    setSelectedCompareSymbols(top3);
-                    setIsCompareModalOpen(true);
-                  }}
-                  title="Compare top 3 filtered results side-by-side"
-                >
-                  <Scale size={12} /> Compare Top 3
-                </button>
-                {onAddToWatchlist && selectedCompareSymbols.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                    onClick={() => {
-                      const candidates = selectedCompareSymbols.filter((sym) => !watchlistSet.has(sym));
-                      candidates.forEach((sym) => onAddToWatchlist(sym));
-                      setScreenerToast(candidates.length > 0 ? `Added ${candidates.length} selected tickers to watchlist.` : 'All selected tickers are already in your watchlist.');
-                      setTimeout(() => setScreenerToast(''), 2400);
-                    }}
-                    title="Add all checked tickers to your watchlist"
-                  >
-                    <Bookmark size={12} /> Watchlist Selected ({selectedCompareSymbols.length})
-                  </button>
-                )}
-                {onAddToWatchlist && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: '0.71rem', padding: '0.26rem 0.58rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                    onClick={() => {
-                      const candidates = filteredRawCompanies.filter((item) => !watchlistSet.has(item.symbol)).slice(0, 5);
-                      candidates.forEach((item) => onAddToWatchlist(item.symbol));
-                      setScreenerToast(candidates.length > 0 ? `Requested watchlist sync for ${candidates.length} matches.` : 'Top matches already in watchlist.');
-                      setTimeout(() => setScreenerToast(''), 2400);
-                    }}
-                    title="Bookmark top 5 filtered matches"
-                  >
-                    <Bookmark size={12} /> Watchlist Top 5
-                  </button>
-                )}
-              </div>
+            {filteredTelemetry.topAlpha && (
+              <button
+                type="button"
+                className="screener-top-alpha-pill"
+                onClick={() => handleSelectSymbol(filteredTelemetry.topAlpha.symbol)}
+                title="Open top quant-scored match in Workstation"
+              >
+                <Sparkles size={12} style={{ color: 'var(--bull-green)' }} />
+                <span className="screener-top-alpha-lbl">Top Alpha</span>
+                <strong className="font-mono">{filteredTelemetry.topAlpha.symbol}</strong>
+                <span className="font-mono screener-top-alpha-score">Q{filteredTelemetry.topAlpha.auraScore}</span>
+              </button>
             )}
           </div>
         )}
