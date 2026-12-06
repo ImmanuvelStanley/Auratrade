@@ -19482,25 +19482,24 @@ select.chart-tool-pill {
 }
 
 .screener-presets-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 90;
-  width: 268px;
-  background: var(--bg-card);
+  position: fixed;
+  z-index: 9999;
+  width: 276px;
+  background: var(--bg-elevated, #12171b);
   border: 1px solid var(--border-hover);
-  border-radius: 11px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-  padding: 0.55rem;
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  padding: 0.6rem;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  box-sizing: border-box;
 }
 
 [data-theme="light"] .screener-presets-popover {
   background: #ffffff;
-  border-color: rgba(15, 23, 42, 0.14);
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
 }
 
 .screener-presets-section {

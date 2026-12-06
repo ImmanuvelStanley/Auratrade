@@ -2634,7 +2634,9 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [formulaQuery, setFormulaQuery] = useState(() => readUrlFilter('formula', ''));
   const [showFormulaBar, setShowFormulaBar] = useState(() => Boolean(readUrlFilter('formula', '')));
   const [showPresetsMenu, setShowPresetsMenu] = useState(false);
+  const [presetsPopoverPos, setPresetsPopoverPos] = useState(null);
   const presetsMenuRef = useRef(null);
+  const presetsPopoverRef = useRef(null);
   const [maxPe, setMaxPe] = useState(() => readUrlFilter('maxPe', ''));
   const [minDiv, setMinDiv] = useState(() => readUrlFilter('minDiv', ''));
   const [minRoe, setMinRoe] = useState(() => readUrlFilter('minRoe', ''));
@@ -2667,17 +2669,45 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
   const [screenerToast, setScreenerToast] = useState('');
   const [showScreenerGuide, setShowScreenerGuide] = useState(false);
 
-  // Close Presets dropdown when clicking outside
+  // Position and close Presets portal popover cleanly without any table/card z-index overlap
   useEffect(() => {
     if (!showPresetsMenu) return;
+    const updatePos = () => {
+      const anchor = presetsMenuRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const popW = Math.min(276, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - popW - 12));
+      const top = Math.min(rect.bottom + 6, window.innerHeight - 24);
+      setPresetsPopoverPos({ top, left, width: popW });
+    };
+    updatePos();
     const handleOutside = (ev) => {
-      if (presetsMenuRef.current && !presetsMenuRef.current.contains(ev.target)) {
+      if (
+        presetsMenuRef.current?.contains(ev.target) ||
+        presetsPopoverRef.current?.contains(ev.target)
+      ) {
+        return;
+      }
+      setShowPresetsMenu(false);
+      setShowPresetNameInput(false);
+    };
+    const handleKey = (ev) => {
+      if (ev.key === 'Escape') {
         setShowPresetsMenu(false);
         setShowPresetNameInput(false);
       }
     };
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [showPresetsMenu]);
 
   // Compare Mode State
@@ -4024,8 +4054,19 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                 <ChevronDown size={12} style={{ opacity: 0.75, transform: showPresetsMenu ? 'rotate(180deg)' : 'none', transition: 'transform 0.16s ease' }} />
               </button>
 
-              {showPresetsMenu && (
-                <div className="screener-presets-popover" role="menu">
+              {showPresetsMenu && presetsPopoverPos && typeof document !== 'undefined' && createPortal(
+                <div
+                  ref={presetsPopoverRef}
+                  className="screener-presets-popover"
+                  role="menu"
+                  style={{
+                    position: 'fixed',
+                    top: `${presetsPopoverPos.top}px`,
+                    left: `${presetsPopoverPos.left}px`,
+                    width: `${presetsPopoverPos.width}px`,
+                    zIndex: 9999
+                  }}
+                >
                   <div className="screener-presets-section">
                     <button
                       type="button"
@@ -4108,7 +4149,8 @@ export const AllCompaniesMarket = React.memo(function AllCompaniesMarket({
                       <div className="screener-presets-empty">No named screens saved yet.</div>
                     )}
                   </div>
-                </div>
+                </div>,
+                document.body
               )}
             </div>
 
