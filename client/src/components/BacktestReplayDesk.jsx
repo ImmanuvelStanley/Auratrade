@@ -1,0 +1,919 @@
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import {
+  FlaskConical,
+  Play,
+  Pause,
+  SkipForward,
+  RotateCcw,
+  FastForward,
+  Search,
+  TrendingUp,
+  TrendingDown,
+  ShieldAlert,
+  Award,
+  Activity,
+  FileDown,
+  ArrowUpRight,
+  Layers
+} from 'lucide-react';
+import { getCurrencyPrefix } from '../utils/currencyUtils';
+
+const QUICK_SYMBOLS = [
+  { symbol: 'NVDA', label: 'NVDA' },
+  { symbol: 'AAPL', label: 'AAPL' },
+  { symbol: 'SPY', label: 'SPY' },
+  { symbol: 'TSLA', label: 'TSLA' },
+  { symbol: 'MSFT', label: 'MSFT' },
+  { symbol: 'RELIANCE.NS', label: 'RELIANCE' },
+  { symbol: 'TCS.NS', label: 'TCS' },
+  { symbol: 'GOLD', label: 'GOLD' }
+];
+
+const STRATEGY_DEFS = [
+  { id: 'ema_crossover', name: 'EMA Crossover', desc: 'Buy when Fast EMA crosses above Slow EMA; exit on reverse cross or SL/TP.' },
+  { id: 'rsi_mean_reversion', name: 'RSI Mean Reversion', desc: 'Buy Wilder RSI(14) recovery from oversold zone; take profit near overbought.' },
+  { id: 'macd_momentum', name: 'MACD Momentum', desc: 'Capture momentum swings on MACD(12,26,9) histogram zero-line flips.' },
+  { id: 'bollinger_breakout', name: 'Bollinger Bounce', desc: 'Mean-reversion entry on lower 2σ band reclaim; exit at upper band.' },
+  { id: 'donchian_trend', name: 'Donchian Breakout', desc: 'Turtle-style trend breakout above N-bar high; exit on N/2-bar low break.' }
+];
+
+function computeLocalEma(values, period) {
+  const out = new Array(values.length).fill(null);
+  if (values.length < period) return out;
+  const k = 2 / (period + 1);
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += values[i];
+  let ema = sum / period;
+  out[period - 1] = ema;
+  for (let i = period; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+    out[i] = ema;
+  }
+  return out;
+}
+
+function EquityCurveChart({ curve, initialCapital }) {
+  if (!Array.isArray(curve) || curve.length < 2) return null;
+  const width = 760;
+  const height = 190;
+  const ddHeight = 56;
+  const padX = 14;
+  const padY = 14;
+  const plotW = width - padX * 2;
+  const plotH = height - padY * 2;
+
+  const allEq = curve.flatMap((c) => [c.equity, c.buyHoldEquity, initialCapital]);
+  const minEq = Math.min(...allEq) * 0.985;
+  const maxEq = Math.max(...allEq) * 1.015;
+  const spanEq = Math.max(1, maxEq - minEq);
+
+  const toX = (i) => padX + (i / Math.max(1, curve.length - 1)) * plotW;
+  const toY = (v) => padY + (1 - (v - minEq) / spanEq) * plotH;
+
+  const stratD = curve.map((c, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(c.equity).toFixed(1)}`).join(' ');
+  const bhD = curve.map((c, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(c.buyHoldEquity).toFixed(1)}`).join(' ');
+  const areaD = `${stratD} L ${toX(curve.length - 1).toFixed(1)} ${height - padY} L ${padX} ${height - padY} Z`;
+
+  const last = curve[curve.length - 1];
+  const isGain = last.equity >= initialCapital;
+  const stroke = isGain ? '#10b981' : '#f43f5e';
+
+  // Underwater drawdown curve
+  const minDd = Math.min(-2, ...curve.map((c) => c.drawdownPct));
+  const ddSpan = Math.max(2, Math.abs(minDd));
+  const ddToY = (dd) => 6 + (Math.abs(Math.min(0, dd)) / ddSpan) * (ddHeight - 12);
+  const ddLine = curve.map((c, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${ddToY(c.drawdownPct).toFixed(1)}`).join(' ');
+  const ddArea = `${ddLine} L ${toX(curve.length - 1).toFixed(1)} 6 L ${padX} 6 Z`;
+
+  return (
+    <div className="bt-chart-wrap">
+      <div className="bt-chart-legend font-mono">
+        <span style={{ color: stroke, fontWeight: 800 }}>● Strategy Equity (${last.equity.toLocaleString('en-US')})</span>
+        <span style={{ color: '#818cf8', fontWeight: 700 }}>--- Buy &amp; Hold (${last.buyHoldEquity.toLocaleString('en-US')})</span>
+        <span style={{ color: 'var(--text-muted)' }}>Baseline ${Number(initialCapital).toLocaleString('en-US')}</span>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="bt-equity-svg">
+        <defs>
+          <linearGradient id="bt-eq-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={stroke} stopOpacity="0.24" />
+            <stop offset="100%" stopColor={stroke} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        <line x1={padX} y1={toY(initialCapital)} x2={width - padX} y2={toY(initialCapital)} stroke="var(--border-dashed)" strokeDasharray="4 4" strokeWidth="1" />
+        <path d={areaD} fill="url(#bt-eq-grad)" />
+        <path d={bhD} fill="none" stroke="#818cf8" strokeWidth="1.7" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+        <path d={stratD} fill="none" stroke={stroke} strokeWidth="2.3" vectorEffect="non-scaling-stroke" />
+      </svg>
+
+      <div className="bt-dd-header font-mono">
+        <span>Underwater Drawdown</span>
+        <span className="text-bear">Max DD: {Math.min(...curve.map((c) => c.drawdownPct)).toFixed(2)}%</span>
+      </div>
+      <svg viewBox={`0 0 ${width} ${ddHeight}`} preserveAspectRatio="none" className="bt-dd-svg">
+        <line x1={padX} y1={6} x2={width - padX} y2={6} stroke="var(--border-subtle)" strokeWidth="1" />
+        <path d={ddArea} fill="rgba(244, 63, 94, 0.2)" />
+        <path d={ddLine} fill="none" stroke="#f43f5e" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+
+      <div className="bt-axis-row font-mono">
+        <span>{curve[0]?.date}</span>
+        <span>{curve[Math.floor(curve.length / 2)]?.date}</span>
+        <span>{last?.date}</span>
+      </div>
+    </div>
+  );
+}
+
+function ReplayCandleChart({ bars, visibleCount, markers, currencyPrefix }) {
+  const windowSize = 68;
+  const endIdx = Math.max(1, Math.min(bars.length, visibleCount));
+  const startIdx = Math.max(0, endIdx - windowSize);
+  const visible = bars.slice(startIdx, endIdx);
+
+  const closesAll = bars.slice(0, endIdx).map((b) => b.close);
+  const ema9All = useMemo(() => computeLocalEma(closesAll, 9), [closesAll]);
+  const ema21All = useMemo(() => computeLocalEma(closesAll, 21), [closesAll]);
+
+  if (visible.length < 2) return null;
+
+  const width = 760;
+  const height = 240;
+  const padX = 16;
+  const padY = 16;
+  const plotW = width - padX * 2;
+  const plotH = height - padY * 2;
+
+  const lows = visible.map((b) => b.low);
+  const highs = visible.map((b) => b.high);
+  const minPx = Math.min(...lows) * 0.992;
+  const maxPx = Math.max(...highs) * 1.008;
+  const span = Math.max(0.01, maxPx - minPx);
+
+  const stepX = plotW / Math.max(1, visible.length);
+  const candleW = Math.max(3, Math.min(10, stepX * 0.62));
+  const toX = (localIdx) => padX + localIdx * stepX + stepX * 0.5;
+  const toY = (px) => padY + (1 - (px - minPx) / span) * plotH;
+
+  const buildEmaPath = (emaArr) => {
+    const pts = [];
+    for (let i = 0; i < visible.length; i++) {
+      const val = emaArr[startIdx + i];
+      if (val !== null && val !== undefined) {
+        pts.push(`${pts.length === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(val).toFixed(1)}`);
+      }
+    }
+    return pts.join(' ');
+  };
+
+  const ema9Path = buildEmaPath(ema9All);
+  const ema21Path = buildEmaPath(ema21All);
+  const currentBar = visible[visible.length - 1];
+
+  return (
+    <div className="bt-replay-canvas-wrap">
+      <div className="bt-chart-legend font-mono">
+        <span style={{ color: 'var(--text-primary)', fontWeight: 800 }}>
+          Bar Date: {currentBar.date} · Close {currencyPrefix}{currentBar.close.toFixed(2)}
+        </span>
+        <span style={{ color: '#efc66d' }}>— EMA 9</span>
+        <span style={{ color: '#818cf8' }}>— EMA 21</span>
+        <span style={{ color: 'var(--text-muted)' }}>Future bars strictly hidden</span>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="bt-replay-svg">
+        {/* Horizontal price gridlines */}
+        {[0.2, 0.5, 0.8].map((frac) => (
+          <line key={frac} x1={padX} y1={padY + plotH * frac} x2={width - padX} y2={padY + plotH * frac} stroke="var(--border-subtle)" strokeDasharray="3 4" strokeWidth="1" />
+        ))}
+        {/* Candlesticks */}
+        {visible.map((b, i) => {
+          const x = toX(i);
+          const isUp = b.close >= b.open;
+          const color = isUp ? '#10b981' : '#f43f5e';
+          const yHigh = toY(b.high);
+          const yLow = toY(b.low);
+          const yOpen = toY(b.open);
+          const yClose = toY(b.close);
+          const bodyTop = Math.min(yOpen, yClose);
+          const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
+          return (
+            <g key={b.date + i}>
+              <line x1={x} y1={yHigh} x2={x} y2={yLow} stroke={color} strokeWidth="1.2" />
+              <rect x={x - candleW / 2} y={bodyTop} width={candleW} height={bodyH} fill={color} rx="1" />
+            </g>
+          );
+        })}
+        {/* EMA Overlays */}
+        {ema9Path && <path d={ema9Path} fill="none" stroke="#efc66d" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
+        {ema21Path && <path d={ema21Path} fill="none" stroke="#818cf8" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
+        {/* Trade Entry / Exit Markers */}
+        {(markers || []).filter((m) => m.barIndex >= startIdx && m.barIndex < endIdx).map((m, idx) => {
+          const localI = m.barIndex - startIdx;
+          const cx = toX(localI);
+          const cy = toY(m.price);
+          return (
+            <circle
+              key={idx}
+              cx={cx}
+              cy={cy}
+              r="5"
+              fill={m.side === 'BUY' ? '#10b981' : '#f43f5e'}
+              stroke="#ffffff"
+              strokeWidth="1.5"
+            />
+          );
+        })}
+      </svg>
+      <div className="bt-axis-row font-mono">
+        <span>{visible[0]?.date}</span>
+        <span>Low {currencyPrefix}{minPx.toFixed(2)} · High {currencyPrefix}{maxPx.toFixed(2)}</span>
+        <span>{currentBar.date}</span>
+      </div>
+    </div>
+  );
+}
+
+export function BacktestReplayDesk({
+  defaultSymbol = 'NVDA',
+  isActive = true,
+  onSelectSymbol
+}) {
+  const [mode, setMode] = useState('backtest'); // 'backtest' | 'replay'
+  const [symbol, setSymbol] = useState(defaultSymbol || 'NVDA');
+  const [searchInput, setSearchInput] = useState('');
+
+  // Backtester State
+  const [range, setRange] = useState('1Y');
+  const [strategy, setStrategy] = useState('ema_crossover');
+  const [initialCapital, setInitialCapital] = useState(10000);
+  const [stopLossPct, setStopLossPct] = useState(5);
+  const [takeProfitPct, setTakeProfitPct] = useState(12);
+  const [feeBps, setFeeBps] = useState(5);
+  const [fastPeriod, setFastPeriod] = useState(9);
+  const [slowPeriod, setSlowPeriod] = useState(21);
+  const [rsiOversold, setRsiOversold] = useState(32);
+  const [rsiOverbought, setRsiOverbought] = useState(68);
+  const [channelPeriod, setChannelPeriod] = useState(20);
+  const [btResult, setBtResult] = useState(null);
+  const [btLoading, setBtLoading] = useState(false);
+  const [btError, setBtError] = useState('');
+  const btAbortRef = useRef(null);
+
+  // Replay State
+  const [replayBars, setReplayBars] = useState([]);
+  const [replayIdx, setReplayIdx] = useState(35);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1); // 1 | 2 | 4
+  const [replayLoading, setReplayLoading] = useState(false);
+  const [replayCash, setReplayCash] = useState(10000);
+  const [replayPos, setReplayPos] = useState(null); // { shares, avgPrice }
+  const [replayRealized, setReplayRealized] = useState(0);
+  const [replayMarkers, setReplayMarkers] = useState([]);
+  const [replayTrades, setReplayTrades] = useState([]);
+
+  const runBacktestNow = useCallback(async (overrideSym = null) => {
+    const targetSym = String(overrideSym || symbol || 'NVDA').toUpperCase().trim();
+    if (btAbortRef.current) btAbortRef.current.abort();
+    const controller = new AbortController();
+    btAbortRef.current = controller;
+
+    setBtLoading(true);
+    setBtError('');
+    try {
+      const res = await fetch('/api/stocks/backtest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          symbol: targetSym,
+          range,
+          strategy,
+          initialCapital: Number(initialCapital) || 10000,
+          stopLossPct: Number(stopLossPct) || 0,
+          takeProfitPct: Number(takeProfitPct) || 0,
+          feeBps: Number(feeBps) || 0,
+          params: {
+            fastPeriod: Number(fastPeriod) || 9,
+            slowPeriod: Number(slowPeriod) || 21,
+            rsiOversold: Number(rsiOversold) || 32,
+            rsiOverbought: Number(rsiOverbought) || 68,
+            channelPeriod: Number(channelPeriod) || 20
+          }
+        })
+      });
+      const json = await res.json();
+      if (controller.signal.aborted) return;
+      if (!json.success) throw new Error(json.error || 'Backtest execution failed');
+      setBtResult(json);
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      setBtError(err.message || 'Unable to execute backtest right now.');
+    } finally {
+      if (!controller.signal.aborted) setBtLoading(false);
+    }
+  }, [symbol, range, strategy, initialCapital, stopLossPct, takeProfitPct, feeBps, fastPeriod, slowPeriod, rsiOversold, rsiOverbought, channelPeriod]);
+
+  // Run initial backtest cleanly when tab activates or symbol/strategy/range changes
+  useEffect(() => {
+    if (!isActive || mode !== 'backtest') return;
+    runBacktestNow();
+    return () => {
+      if (btAbortRef.current) btAbortRef.current.abort();
+    };
+  }, [isActive, mode, symbol, range, strategy]);
+
+  // Load real historical candles for Chart Replay when switching to Replay mode or changing symbol
+  useEffect(() => {
+    if (!isActive || mode !== 'replay') return;
+    let cancelled = false;
+    setReplayLoading(true);
+    setIsPlaying(false);
+    fetch(`/api/stocks/history/${encodeURIComponent(symbol)}?range=1Y`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        const raw = Array.isArray(json.candles) ? json.candles : [];
+        const normalized = raw.map((b, idx) => {
+          const ts = b.timestamp ?? (typeof b.time === 'number' && b.time < 1e12 ? b.time * 1000 : Date.parse(b.time)) ?? (Date.now() - (raw.length - idx) * 86400000);
+          const close = Number(b.close ?? b.price ?? 100);
+          const open = Number(b.open ?? close);
+          return {
+            date: new Date(ts).toISOString().slice(0, 10),
+            open,
+            high: Math.max(open, close, Number(b.high ?? close)),
+            low: Math.min(open, close, Number(b.low ?? close)),
+            close
+          };
+        });
+        setReplayBars(normalized);
+        setReplayIdx(Math.min(Math.max(25, Math.floor(normalized.length * 0.35)), Math.max(1, normalized.length - 1)));
+        setReplayCash(10000);
+        setReplayPos(null);
+        setReplayRealized(0);
+        setReplayMarkers([]);
+        setReplayTrades([]);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setReplayLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [isActive, mode, symbol]);
+
+  // Playback timer for Bar-by-Bar Replay
+  useEffect(() => {
+    if (!isPlaying || mode !== 'replay' || !isActive) return;
+    const ms = replaySpeed === 4 ? 180 : replaySpeed === 2 ? 380 : 750;
+    const id = setInterval(() => {
+      setReplayIdx((prev) => {
+        if (prev >= replayBars.length) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, ms);
+    return () => clearInterval(id);
+  }, [isPlaying, replaySpeed, replayBars.length, mode, isActive]);
+
+  const handleSymbolSearch = (e) => {
+    e.preventDefault();
+    const clean = searchInput.trim().toUpperCase();
+    if (!clean) return;
+    setSymbol(clean);
+    setSearchInput('');
+  };
+
+  const currPrefix = btResult?.currencyPrefix || getCurrencyPrefix(undefined, symbol);
+  const currentReplayBar = replayBars[Math.max(0, Math.min(replayBars.length - 1, replayIdx - 1))] || null;
+  const replayUnrealized = replayPos && currentReplayBar
+    ? (currentReplayBar.close - replayPos.avgPrice) * replayPos.shares
+    : 0;
+  const replayEquity = replayCash + (replayPos && currentReplayBar ? replayPos.shares * currentReplayBar.close : 0);
+
+  const handleReplayBuy = (allocFrac) => {
+    if (!currentReplayBar || replayCash < 10) return;
+    const spend = replayCash * allocFrac;
+    const px = currentReplayBar.close;
+    const qty = spend / px;
+    setReplayCash((c) => Math.max(0, parseFloat((c - spend).toFixed(2))));
+    setReplayPos((prev) => {
+      if (!prev) return { shares: qty, avgPrice: px };
+      const nextSh = prev.shares + qty;
+      return { shares: nextSh, avgPrice: ((prev.shares * prev.avgPrice) + spend) / nextSh };
+    });
+    setReplayMarkers((m) => [...m, { barIndex: replayIdx - 1, price: px, side: 'BUY' }]);
+  };
+
+  const handleReplaySellAll = () => {
+    if (!currentReplayBar || !replayPos) return;
+    const px = currentReplayBar.close;
+    const proceeds = replayPos.shares * px;
+    const pnl = (px - replayPos.avgPrice) * replayPos.shares;
+    const pnlPct = replayPos.avgPrice > 0 ? ((px - replayPos.avgPrice) / replayPos.avgPrice) * 100 : 0;
+    setReplayCash((c) => parseFloat((c + proceeds).toFixed(2)));
+    setReplayRealized((r) => parseFloat((r + pnl).toFixed(2)));
+    setReplayMarkers((m) => [...m, { barIndex: replayIdx - 1, price: px, side: 'SELL' }]);
+    setReplayTrades((t) => [
+      { id: t.length + 1, date: currentReplayBar.date, entry: replayPos.avgPrice, exit: px, shares: replayPos.shares, pnl, pnlPct },
+      ...t
+    ]);
+    setReplayPos(null);
+  };
+
+  const handleResetReplay = () => {
+    setIsPlaying(false);
+    setReplayIdx(Math.min(Math.max(25, Math.floor(replayBars.length * 0.35)), Math.max(1, replayBars.length - 1)));
+    setReplayCash(10000);
+    setReplayPos(null);
+    setReplayRealized(0);
+    setReplayMarkers([]);
+    setReplayTrades([]);
+  };
+
+  const handleExportBacktestCsv = () => {
+    if (!btResult?.trades?.length) return;
+    const headers = ['Trade#', 'Symbol', 'Strategy', 'EntryDate', 'ExitDate', 'EntryPrice', 'ExitPrice', 'Shares', 'PnL_USD', 'PnL_Pct', 'Fees_USD', 'HoldBars', 'ExitReason'];
+    const rows = btResult.trades.map((t) => [
+      t.id, btResult.symbol, btResult.strategy, t.entryDate, t.exitDate, t.entryPrice, t.exitPrice, t.shares, t.pnlUsd, t.pnlPct, t.feesUsd, t.holdBars, t.exitReason
+    ]);
+    const csv = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const a = document.createElement('a');
+    a.href = encodeURI(csv);
+    a.download = `auratrade_backtest_${btResult.symbol}_${btResult.strategy}_${Date.now()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const metrics = btResult?.metrics || null;
+
+  return (
+    <div className="bt-desk-shell motion-entry">
+      {/* Header & Mode Switcher */}
+      <div className="glass-card bt-hero-card">
+        <div className="bt-hero-top">
+          <div className="bt-hero-title-group">
+            <div className="bt-hero-icon">
+              <FlaskConical size={19} />
+            </div>
+            <div>
+              <div className="bt-hero-title-row">
+                <h1>Strategy Backtester &amp; Bar-by-Bar Replay</h1>
+                <span className="bt-badge font-mono">ZERO LOOKAHEAD</span>
+              </div>
+              <p className="bt-hero-sub">
+                Test indicator rules against historical OHLCV data with SL/TP &amp; fees, or practice discretionary entries bar-by-bar in Chart Replay.
+              </p>
+            </div>
+          </div>
+
+          <div className="bt-mode-tabs">
+            <button
+              type="button"
+              className={`bt-mode-tab ${mode === 'backtest' ? 'is-active' : ''}`}
+              onClick={() => setMode('backtest')}
+            >
+              <FlaskConical size={14} />
+              <span>Strategy Backtester</span>
+            </button>
+            <button
+              type="button"
+              className={`bt-mode-tab ${mode === 'replay' ? 'is-active' : ''}`}
+              onClick={() => setMode('replay')}
+            >
+              <Play size={14} />
+              <span>Chart Replay Trainer</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Shared Underlying Ticker Selector */}
+        <div className="bt-ticker-bar">
+          <div className="bt-quick-pills">
+            {QUICK_SYMBOLS.map((q) => (
+              <button
+                key={q.symbol}
+                type="button"
+                onClick={() => setSymbol(q.symbol)}
+                className={`bt-ticker-pill font-mono ${symbol === q.symbol ? 'is-active' : ''}`}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={handleSymbolSearch} className="bt-search-form">
+            <Search size={13} className="opt-search-ico" />
+            <input
+              type="text"
+              className="bt-search-input font-mono"
+              placeholder="Any ticker (e.g. AMD, INFY.NS)..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+            <button type="submit" className="btn btn-secondary opt-search-go">Load</button>
+          </form>
+        </div>
+      </div>
+
+      {/* MODE 1: QUANTITATIVE STRATEGY BACKTESTER */}
+      {mode === 'backtest' && (
+        <>
+          <div className="glass-card bt-config-card">
+            <div className="bt-strategy-pills">
+              {STRATEGY_DEFS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStrategy(s.id)}
+                  className={`bt-strat-card ${strategy === s.id ? 'is-active' : ''}`}
+                >
+                  <strong>{s.name}</strong>
+                  <span>{s.desc}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="bt-params-row">
+              <div className="bt-field">
+                <label>Horizon</label>
+                <div className="opt-seg-group font-mono">
+                  {['3M', '6M', '1Y', '5Y'].map((r) => (
+                    <button key={r} type="button" className={range === r ? 'is-active' : ''} onClick={() => setRange(r)}>{r}</button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bt-field">
+                <label>Capital ($)</label>
+                <input type="number" className="bt-num-input font-mono" value={initialCapital} min={100} max={10000000} step={500} onChange={(e) => setInitialCapital(e.target.value)} />
+              </div>
+
+              <div className="bt-field">
+                <label>Stop-Loss %</label>
+                <input type="number" className="bt-num-input font-mono" value={stopLossPct} min={0} max={50} step={0.5} onChange={(e) => setStopLossPct(e.target.value)} />
+              </div>
+
+              <div className="bt-field">
+                <label>Take-Profit %</label>
+                <input type="number" className="bt-num-input font-mono" value={takeProfitPct} min={0} max={200} step={1} onChange={(e) => setTakeProfitPct(e.target.value)} />
+              </div>
+
+              <div className="bt-field">
+                <label>Fees + Slip (bps)</label>
+                <input type="number" className="bt-num-input font-mono" value={feeBps} min={0} max={100} step={1} onChange={(e) => setFeeBps(e.target.value)} />
+              </div>
+
+              {strategy === 'ema_crossover' && (
+                <>
+                  <div className="bt-field">
+                    <label>Fast EMA</label>
+                    <input type="number" className="bt-num-input font-mono" value={fastPeriod} min={3} max={40} onChange={(e) => setFastPeriod(e.target.value)} />
+                  </div>
+                  <div className="bt-field">
+                    <label>Slow EMA</label>
+                    <input type="number" className="bt-num-input font-mono" value={slowPeriod} min={8} max={120} onChange={(e) => setSlowPeriod(e.target.value)} />
+                  </div>
+                </>
+              )}
+
+              {strategy === 'rsi_mean_reversion' && (
+                <>
+                  <div className="bt-field">
+                    <label>RSI Buy ≤</label>
+                    <input type="number" className="bt-num-input font-mono" value={rsiOversold} min={15} max={45} onChange={(e) => setRsiOversold(e.target.value)} />
+                  </div>
+                  <div className="bt-field">
+                    <label>RSI Exit ≥</label>
+                    <input type="number" className="bt-num-input font-mono" value={rsiOverbought} min={55} max={85} onChange={(e) => setRsiOverbought(e.target.value)} />
+                  </div>
+                </>
+              )}
+
+              {(strategy === 'bollinger_breakout' || strategy === 'donchian_trend') && (
+                <div className="bt-field">
+                  <label>Lookback Bars</label>
+                  <input type="number" className="bt-num-input font-mono" value={channelPeriod} min={5} max={60} onChange={(e) => setChannelPeriod(e.target.value)} />
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-primary bt-run-btn"
+                disabled={btLoading}
+                onClick={() => runBacktestNow()}
+              >
+                <Play size={14} />
+                <span>{btLoading ? 'Simulating…' : 'Run Backtest'}</span>
+              </button>
+            </div>
+          </div>
+
+          {btError && (
+            <div className="glass-card" style={{ padding: '0.9rem 1.2rem', color: 'var(--bear-red)' }}>
+              {btError}
+            </div>
+          )}
+
+          {metrics && (
+            <>
+              <div className="opt-kpi-grid">
+                <div className="glass-card opt-kpi-card">
+                  <div className="opt-kpi-head">
+                    <span>Strategy Return</span>
+                    <TrendingUp size={14} style={{ color: metrics.totalReturnPct >= 0 ? 'var(--bull-green)' : 'var(--bear-red)' }} />
+                  </div>
+                  <div className={`opt-kpi-val font-mono ${metrics.totalReturnPct >= 0 ? 'text-bull' : 'text-bear'}`}>
+                    {metrics.totalReturnPct >= 0 ? '+' : ''}{metrics.totalReturnPct}%
+                  </div>
+                  <div className="opt-kpi-sub font-mono">
+                    <span>Buy &amp; Hold: {metrics.buyAndHoldReturnPct >= 0 ? '+' : ''}{metrics.buyAndHoldReturnPct}%</span>
+                  </div>
+                </div>
+
+                <div className="glass-card opt-kpi-card">
+                  <div className="opt-kpi-head">
+                    <span>Alpha vs B&amp;H</span>
+                    <Award size={14} style={{ color: '#efc66d' }} />
+                  </div>
+                  <div className={`opt-kpi-val font-mono ${metrics.alphaPct >= 0 ? 'text-bull' : 'text-bear'}`}>
+                    {metrics.alphaPct >= 0 ? '+' : ''}{metrics.alphaPct}%
+                  </div>
+                  <div className="opt-kpi-sub font-mono">CAGR: {metrics.cagrPct}% p.a.</div>
+                </div>
+
+                <div className="glass-card opt-kpi-card">
+                  <div className="opt-kpi-head">
+                    <span>Sharpe / Sortino</span>
+                    <Activity size={14} style={{ color: 'var(--accent-cyan)' }} />
+                  </div>
+                  <div className="opt-kpi-val font-mono">
+                    {metrics.sharpeRatio.toFixed(2)} <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>/ {metrics.sortinoRatio.toFixed(2)}</span>
+                  </div>
+                  <div className="opt-kpi-sub font-mono">Rf = 4.25% annualized</div>
+                </div>
+
+                <div className="glass-card opt-kpi-card">
+                  <div className="opt-kpi-head">
+                    <span>Max Drawdown</span>
+                    <ShieldAlert size={14} style={{ color: 'var(--bear-red)' }} />
+                  </div>
+                  <div className="opt-kpi-val font-mono text-bear">{metrics.maxDrawdownPct}%</div>
+                  <div className="opt-kpi-sub font-mono">Final: ${metrics.finalEquity.toLocaleString('en-US')}</div>
+                </div>
+
+                <div className="glass-card opt-kpi-card">
+                  <div className="opt-kpi-head">
+                    <span>Win Rate &amp; PF</span>
+                    <Layers size={14} style={{ color: 'var(--bull-green)' }} />
+                  </div>
+                  <div className="opt-kpi-val font-mono">
+                    {metrics.winRatePct}% <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>· PF {metrics.profitFactor}</span>
+                  </div>
+                  <div className="opt-kpi-sub font-mono">{metrics.winningTrades}W / {metrics.losingTrades}L</div>
+                </div>
+
+                <div className="glass-card opt-kpi-card">
+                  <div className="opt-kpi-head">
+                    <span>Expectancy / Trade</span>
+                    <TrendingDown size={14} style={{ color: 'var(--warning-amber)' }} />
+                  </div>
+                  <div className={`opt-kpi-val font-mono ${metrics.expectancyUsd >= 0 ? 'text-bull' : 'text-bear'}`}>
+                    {metrics.expectancyUsd >= 0 ? '+' : '-'}${Math.abs(metrics.expectancyUsd).toFixed(2)}
+                  </div>
+                  <div className="opt-kpi-sub font-mono">Avg {metrics.avgHoldBars} bars · Fees ${metrics.totalFeesUsd}</div>
+                </div>
+              </div>
+
+              <div className="glass-card" style={{ padding: '1rem 1.2rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                      {btResult.symbol} Equity Curve &amp; Drawdown ({btResult.barsAnalyzed} bars · {btResult.startDate} → {btResult.endDate})
+                    </h3>
+                  </div>
+                  {onSelectSymbol && (
+                    <button type="button" className="btn btn-secondary" onClick={() => onSelectSymbol(btResult.symbol)} style={{ fontSize: '0.72rem', padding: '0.28rem 0.65rem' }}>
+                      <span>Open Live Chart</span>
+                      <ArrowUpRight size={13} />
+                    </button>
+                  )}
+                </div>
+                <EquityCurveChart curve={btResult.equityCurve} initialCapital={metrics.initialCapital} />
+              </div>
+
+              <div className="glass-card" style={{ padding: '1rem 1.2rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    Backtest Trade Ledger ({btResult.trades.length} executed {btResult.trades.length === 1 ? 'trade' : 'trades'})
+                  </h3>
+                  <button type="button" className="btn btn-secondary" onClick={handleExportBacktestCsv} disabled={!btResult.trades.length} style={{ fontSize: '0.72rem', padding: '0.3rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <FileDown size={13} />
+                    <span>Export Trades CSV</span>
+                  </button>
+                </div>
+
+                {btResult.trades.length === 0 ? (
+                  <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                    No entry signals triggered with the current parameter combination. Try adjusting lookback periods or horizon.
+                  </div>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="custom-table font-mono" style={{ fontSize: '0.74rem' }}>
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Entry Date</th>
+                          <th>Exit Date</th>
+                          <th style={{ textAlign: 'right' }}>Entry Px</th>
+                          <th style={{ textAlign: 'right' }}>Exit Px</th>
+                          <th style={{ textAlign: 'right' }}>Hold</th>
+                          <th>Exit Reason</th>
+                          <th style={{ textAlign: 'right' }}>Net P&amp;L</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {btResult.trades.map((t) => (
+                          <tr key={t.id}>
+                            <td style={{ color: 'var(--text-muted)' }}>{t.id}</td>
+                            <td>{t.entryDate}</td>
+                            <td>{t.exitDate}</td>
+                            <td style={{ textAlign: 'right' }}>{currPrefix}{t.entryPrice.toFixed(2)}</td>
+                            <td style={{ textAlign: 'right' }}>{currPrefix}{t.exitPrice.toFixed(2)}</td>
+                            <td style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{t.holdBars}b</td>
+                            <td>
+                              <span className={`bt-reason-pill ${t.exitReason === 'TAKE_PROFIT' ? 'is-tp' : t.exitReason === 'STOP_LOSS' ? 'is-sl' : 'is-sig'}`}>
+                                {t.exitReason.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className={t.pnlUsd >= 0 ? 'text-bull' : 'text-bear'} style={{ textAlign: 'right', fontWeight: 800 }}>
+                              {t.pnlUsd >= 0 ? '+' : '-'}${Math.abs(t.pnlUsd).toFixed(2)} ({t.pnlPct >= 0 ? '+' : ''}{t.pnlPct}%)
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {/* MODE 2: BAR-BY-BAR CHART REPLAY TRAINER */}
+      {mode === 'replay' && (
+        <div className="bt-replay-grid">
+          <div className="glass-card" style={{ padding: '1rem 1.2rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div className="bt-replay-controls">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setIsPlaying((p) => !p)}
+                  disabled={replayLoading || replayBars.length === 0}
+                  style={{ padding: '0.38rem 0.85rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+                  <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setReplayIdx((i) => Math.min(replayBars.length, i + 1))}
+                  disabled={replayIdx >= replayBars.length}
+                  style={{ padding: '0.38rem 0.65rem', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                >
+                  <SkipForward size={13} /> +1 Bar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setReplayIdx((i) => Math.min(replayBars.length, i + 5))}
+                  disabled={replayIdx >= replayBars.length}
+                  style={{ padding: '0.38rem 0.65rem', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                >
+                  <FastForward size={13} /> +5 Bars
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleResetReplay}
+                  style={{ padding: '0.38rem 0.65rem', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                >
+                  <RotateCcw size={13} /> Reset
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <div className="opt-seg-group font-mono">
+                  {[1, 2, 4].map((spd) => (
+                    <button key={spd} type="button" className={replaySpeed === spd ? 'is-active' : ''} onClick={() => setReplaySpeed(spd)}>
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                  Bar {replayIdx} / {replayBars.length}
+                </span>
+              </div>
+            </div>
+
+            {replayBars.length > 0 && (
+              <input
+                type="range"
+                min={20}
+                max={replayBars.length}
+                value={replayIdx}
+                onChange={(e) => {
+                  setIsPlaying(false);
+                  setReplayIdx(Number(e.target.value));
+                }}
+                style={{ width: '100%', accentColor: '#efc66d', cursor: 'pointer' }}
+              />
+            )}
+
+            {replayLoading ? (
+              <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading historical bars for {symbol}…</div>
+            ) : (
+              <ReplayCandleChart bars={replayBars} visibleCount={replayIdx} markers={replayMarkers} currencyPrefix={currPrefix} />
+            )}
+          </div>
+
+          {/* Replay Paper Execution Pad */}
+          <div className="glass-card" style={{ padding: '1rem 1.2rem', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+            <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+              Replay Execution Pad ({symbol})
+            </h3>
+            <div className="bt-replay-stats font-mono">
+              <div className="opt-stat-cell">
+                <span>Replay Equity</span>
+                <strong className={replayEquity >= 10000 ? 'text-bull' : 'text-bear'}>${replayEquity.toFixed(2)}</strong>
+              </div>
+              <div className="opt-stat-cell">
+                <span>Cash Balance</span>
+                <strong>${replayCash.toFixed(2)}</strong>
+              </div>
+              <div className="opt-stat-cell">
+                <span>Open P&amp;L</span>
+                <strong className={replayUnrealized >= 0 ? 'text-bull' : 'text-bear'}>
+                  {replayUnrealized >= 0 ? '+' : '-'}${Math.abs(replayUnrealized).toFixed(2)}
+                </strong>
+              </div>
+              <div className="opt-stat-cell">
+                <span>Realized P&amp;L</span>
+                <strong className={replayRealized >= 0 ? 'text-bull' : 'text-bear'}>
+                  {replayRealized >= 0 ? '+' : '-'}${Math.abs(replayRealized).toFixed(2)}
+                </strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+              {[0.25, 0.5, 1.0].map((frac) => (
+                <button
+                  key={frac}
+                  type="button"
+                  className="btn btn-bull"
+                  disabled={!currentReplayBar || replayCash < 10}
+                  onClick={() => handleReplayBuy(frac)}
+                  style={{ fontSize: '0.73rem', padding: '0.45rem 0.4rem', fontWeight: 800 }}
+                >
+                  Buy {frac * 100}%
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn btn-bear"
+              disabled={!replayPos || !currentReplayBar}
+              onClick={handleReplaySellAll}
+              style={{ width: '100%', fontSize: '0.78rem', padding: '0.52rem', fontWeight: 800 }}
+            >
+              {replayPos ? `Close ${replayPos.shares.toFixed(3)} ${symbol} @ ${currPrefix}${currentReplayBar?.close?.toFixed(2)}` : 'No Open Replay Position'}
+            </button>
+
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.65rem' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>
+                Session Trades ({replayTrades.length})
+              </div>
+              {replayTrades.length === 0 ? (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Step forward and practice entries/exits without seeing future bars.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
+                  {replayTrades.map((t) => (
+                    <div key={t.id} className="font-mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', padding: '0.35rem 0.5rem', borderRadius: '6px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                      <span>{t.date}</span>
+                      <span className={t.pnl >= 0 ? 'text-bull' : 'text-bear'} style={{ fontWeight: 800 }}>
+                        {t.pnl >= 0 ? '+' : '-'}${Math.abs(t.pnl).toFixed(2)} ({t.pnlPct >= 0 ? '+' : ''}{t.pnlPct.toFixed(1)}%)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+export default BacktestReplayDesk;
