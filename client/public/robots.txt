@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+
+# Disallow private API, internal status, and user-specific paths
+Disallow: /api/
+Disallow: /socket.io/
+Disallow: /status
+
+Sitemap: https://www.auratrade.in/sitemap.xml

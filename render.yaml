@@ -1,0 +1,51 @@
+# Render Blueprint: always-on AuraTrade service (API + WebSockets + ingestion poller + web app).
+# Deploy: Render Dashboard -> New -> Blueprint -> select this repo.
+# Secrets marked `sync: false` must be filled in on the Render dashboard (never commit them).
+services:
+  - type: web
+    name: auratrade
+    runtime: node
+    plan: starter            # Always-on instance. Free plan sleeps after inactivity, which breaks real-time streaming.
+    region: singapore        # Closest Render region to India; change if your users are elsewhere.
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 20
+      # Frontend is served by this same service, so the browser opens WebSockets to the same origin.
+      - key: VITE_SAME_ORIGIN_SOCKET
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_URL
+        sync: false          # e.g. https://auratrade.onrender.com,https://yourdomain.com
+      - key: MONGODB_URI
+        sync: false          # MongoDB Atlas connection string (required in production)
+      - key: REDIS_URL
+        sync: false          # Upstash / Redis Cloud URL (optional for 1 instance, required to scale out)
+      - key: FINNHUB_API_KEY
+        sync: false
+      - key: ALPHA_VANTAGE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: POLL_INTERVAL_MS
+        value: "3000"
+      - key: CACHE_TTL_SEC
+        value: "4"
+      - key: FEED_STALE_AFTER_SEC
+        value: "60"
