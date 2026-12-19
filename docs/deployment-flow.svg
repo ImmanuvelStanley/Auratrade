@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="706" viewBox="0 0 1000 706" role="img" aria-labelledby="title description">
+  <title id="title">From local development to production</title>
+  <desc id="description">Develop locally with npm workspaces. GitHub Actions checks main and pull requests. Render and Vercel build the repository separately. Verify each deployment with the health and readiness endpoints.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; text-anchor: middle; }
+    .label { font-weight: 700; font-size: 16px; letter-spacing: 1.7px; }
+    .heading { font-weight: 700; font-size: 24px; }
+    .body { font-size: 19px; }
+    .code { font-family: 'Liberation Mono', Consolas, monospace; font-size: 18px; }
+  </style>
+  <rect width="1000" height="706" rx="18" fill="#090f19"/>
+  <rect x="30" y="25" width="940" height="132" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="500" y="53" class="label" fill="#93c5fd">01   /   LOCAL DEVELOPMENT</text>
+  <text x="500" y="86" class="heading" fill="#f2f5fa">npm workspaces</text>
+  <text x="500" y="116" class="body" fill="#c1ccdb">Vite on port 5173  •  Express and Socket.IO on port 5000</text>
+  <text x="500" y="143" class="code" fill="#93c5fd">npm ci  →  npm run dev</text>
+  <path transform="translate(500 157)" d="M-1.4 4H1.4V26H7L0 35L-7 26H-1.4Z M-1.4 0H1.4V4H-1.4Z" fill="#93c5fd"/>
+  <rect x="30" y="193" width="940" height="92" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="500" y="230" class="label" fill="#93c5fd">02   /   GITHUB REPOSITORY</text>
+  <text x="500" y="261" class="body" fill="#c1ccdb">Push to main or open a pull request targeting main</text>
+  <path transform="translate(208 285)" d="M-1.4 4H1.4V37H7L0 46L-7 37H-1.4Z M-1.4 0H1.4V4H-1.4Z" fill="#93c5fd"/>
+  <path transform="translate(528 285)" d="M-1.4 4H1.4V37H7L0 46L-7 37H-1.4Z M-1.4 0H1.4V4H-1.4Z" fill="#efc66d"/>
+  <path transform="translate(830 285)" d="M-1.4 4H1.4V37H7L0 46L-7 37H-1.4Z M-1.4 0H1.4V4H-1.4Z" fill="#52dfb1"/>
+  <rect x="30" y="332" width="356" height="141" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="208" y="360" class="label" fill="#93c5fd">03   /   CHECKS</text>
+  <text x="208" y="393" class="heading" fill="#f2f5fa">GitHub Actions</text>
+  <text x="208" y="423" class="body" fill="#c1ccdb">Node 22 on Ubuntu</text>
+  <text x="208" y="450" class="body" fill="#c1ccdb">Install, build and run tests</text>
+  <rect x="404" y="332" width="266" height="141" rx="13" fill="#211e19" stroke="#856a3c"/>
+  <text x="537" y="360" class="label" fill="#efc66d">04   /   RENDER</text>
+  <text x="537" y="393" class="heading" fill="#f2f5fa">Node.js service</text>
+  <text x="537" y="423" class="body" fill="#c1ccdb">Build and run npm start</text>
+  <text x="537" y="450" class="body" fill="#c1ccdb">Web UI, API and worker</text>
+  <rect x="688" y="332" width="282" height="141" rx="13" fill="#0c2423" stroke="#28755f"/>
+  <text x="829" y="360" class="label" fill="#52dfb1">04   /   VERCEL</text>
+  <text x="829" y="393" class="heading" fill="#f2f5fa">Static site + API</text>
+  <text x="829" y="423" class="body" fill="#c1ccdb">Build and serve dist/</text>
+  <text x="829" y="450" class="body" fill="#c1ccdb">Express via api/index.js</text>
+  <path transform="translate(537 473)" d="M-1.4 4H1.4V36H7L0 45L-7 36H-1.4Z M-1.4 0H1.4V4H-1.4Z" fill="#efc66d"/>
+  <path transform="translate(829 473)" d="M-1.4 4H1.4V36H7L0 45L-7 36H-1.4Z M-1.4 0H1.4V4H-1.4Z" fill="#52dfb1"/>
+  <rect x="404" y="519" width="566" height="153" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="687" y="554" class="label" fill="#93c5fd">05   /   VERIFY THE DEPLOYMENT</text>
+  <text x="687" y="592" class="body" fill="#c1ccdb">Check runtime, storage and feed status</text>
+  <text x="687" y="625" class="code" fill="#93c5fd">/api/health  •  /api/health/ready</text>
+  <text x="687" y="653" class="body" fill="#c1ccdb">Open a chart and reload a saved watchlist</text>
+  <text x="208" y="555" class="body" fill="#f2f5fa">The workflow runs tests.</text>
+  <text x="208" y="585" class="body" fill="#c1ccdb">Each connected host builds</text>
+  <text x="208" y="611" class="body" fill="#c1ccdb">its own copy of the project.</text>
+  <text x="208" y="637" class="body" fill="#c1ccdb">Choose either deployment.</text>
+</svg>

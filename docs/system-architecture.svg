@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="824" viewBox="0 0 1000 824" role="img" aria-labelledby="title description">
+  <title id="title">AuraTrade application architecture</title>
+  <desc id="description">React uses the Express API in both modes and Socket.IO on an always-on server. Node.js modules handle market data, analytics, paper trading and alerts. MongoDB stores account data, Redis caches quotes, and external services supply quotes, email and AI.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; text-anchor: middle; }
+    .label { font-weight: 700; font-size: 16px; letter-spacing: 1.7px; }
+    .heading { font-weight: 700; font-size: 24px; }
+    .body { font-size: 19px; }
+    .code { font-family: 'Liberation Mono', Consolas, monospace; font-size: 18px; }
+  </style>
+  <rect width="1000" height="824" rx="18" fill="#090f19"/>
+  <text x="500" y="38" class="label" fill="#93c5fd">01   /   BROWSER</text>
+  <path d="M30 32h220 M750 32h220" stroke="#34455b"/>
+  <rect x="30" y="59" width="940" height="99" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="500" y="99" class="heading" fill="#f2f5fa">React 19 workstation</text>
+  <text x="500" y="132" class="body" fill="#c1ccdb">Market desks, charts and portfolio  •  AuthContext, ThemeContext and SocketContext</text>
+  <path transform="translate(258 158)" d="M-1.4 4H1.4V34H7L0 43L-7 34H-1.4Z M-7 10L0 1L7 10Z" fill="#52dfb1"/>
+  <path transform="translate(742 158)" d="M-1.4 4H1.4V34H7L0 43L-7 34H-1.4Z M-7 10L0 1L7 10Z" fill="#efc66d"/>
+  <rect x="30" y="202" width="456" height="137" rx="13" fill="#0c2423" stroke="#28755f"/>
+  <text x="258" y="230" class="label" fill="#52dfb1">02   /   BOTH MODES</text>
+  <text x="258" y="263" class="heading" fill="#f2f5fa">Express REST API</text>
+  <text x="258" y="293" class="body" fill="#c1ccdb">HTTP middleware and route handlers</text>
+  <text x="258" y="320" class="code" fill="#52dfb1">/api/*</text>
+  <rect x="514" y="202" width="456" height="137" rx="13" fill="#211e19" stroke="#856a3c"/>
+  <text x="742" y="230" class="label" fill="#efc66d">02   /   ALWAYS-ON ONLY</text>
+  <text x="742" y="263" class="heading" fill="#f2f5fa">Socket.IO gateway</text>
+  <text x="742" y="293" class="body" fill="#c1ccdb">Symbol subscriptions and user rooms</text>
+  <text x="742" y="320" class="code" fill="#efc66d">price-update  •  alert-triggered</text>
+  <path transform="translate(258 339)" d="M-1.4 4H1.4V29H7L0 38L-7 29H-1.4Z M-7 10L0 1L7 10Z" fill="#52dfb1"/>
+  <path transform="translate(742 339)" d="M-1.4 4H1.4V29H7L0 38L-7 29H-1.4Z M-7 10L0 1L7 10Z" fill="#efc66d"/>
+  <rect x="30" y="378" width="940" height="190" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="500" y="411" class="label" fill="#93c5fd">03   /   NODE.JS APPLICATION MODULES</text>
+  <path d="M343 433v109 M657 433v109" stroke="#3a506a"/>
+  <text x="186" y="458" class="heading" fill="#f2f5fa">Market data</text>
+  <text x="186" y="488" class="body" fill="#c1ccdb">Quotes and history</text>
+  <text x="186" y="514" class="body" fill="#c1ccdb">Feed selection</text>
+  <text x="186" y="540" class="body" fill="#c1ccdb">Ingestion worker¹</text>
+  <text x="500" y="458" class="heading" fill="#f2f5fa">Analysis</text>
+  <text x="500" y="488" class="body" fill="#c1ccdb">Backtesting and DCF</text>
+  <text x="500" y="514" class="body" fill="#c1ccdb">Options and forecasts</text>
+  <text x="500" y="540" class="body" fill="#c1ccdb">AI assistant</text>
+  <text x="814" y="458" class="heading" fill="#f2f5fa">Accounts</text>
+  <text x="814" y="488" class="body" fill="#c1ccdb">Auth and watchlists</text>
+  <text x="814" y="514" class="body" fill="#c1ccdb">Paper orders and alerts</text>
+  <text x="814" y="540" class="body" fill="#c1ccdb">Portfolio analytics</text>
+  <path transform="translate(180 568)" d="M-1.4 4H1.4V35H7L0 44L-7 35H-1.4Z M-7 10L0 1L7 10Z" fill="#93c5fd"/>
+  <path transform="translate(500 568)" d="M-1.4 4H1.4V35H7L0 44L-7 35H-1.4Z M-7 10L0 1L7 10Z" fill="#93c5fd"/>
+  <path transform="translate(820 568)" d="M-1.4 4H1.4V35H7L0 44L-7 35H-1.4Z M-7 10L0 1L7 10Z" fill="#93c5fd"/>
+  <rect x="30" y="613" width="300" height="138" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="180" y="641" class="label" fill="#93c5fd">04   /   INTEGRATIONS</text>
+  <text x="180" y="674" class="heading" fill="#f2f5fa">External services</text>
+  <text x="180" y="704" class="body" fill="#c1ccdb">Market feeds and webhooks</text>
+  <text x="180" y="731" class="body" fill="#c1ccdb">Gemini and SMTP</text>
+  <rect x="350" y="613" width="300" height="138" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="500" y="641" class="label" fill="#93c5fd">04   /   CACHE</text>
+  <text x="500" y="674" class="heading" fill="#f2f5fa">Redis or memory</text>
+  <text x="500" y="704" class="body" fill="#c1ccdb">Latest prices, subscriptions</text>
+  <text x="500" y="731" class="body" fill="#c1ccdb">and Pub/Sub messages</text>
+  <rect x="670" y="613" width="300" height="138" rx="13" fill="#121d2b" stroke="#3a506a"/>
+  <text x="820" y="641" class="label" fill="#93c5fd">04   /   STORAGE</text>
+  <text x="820" y="674" class="heading" fill="#f2f5fa">MongoDB</text>
+  <text x="820" y="704" class="body" fill="#c1ccdb">Mongoose models</text>
+  <text x="820" y="731" class="body" fill="#c1ccdb">Local JSON for development</text>
+  <text x="500" y="794" class="body" fill="#c1ccdb">¹ The ingestion worker runs inside the always-on Node.js process.</text>
+</svg>
