@@ -17,7 +17,7 @@
 
 *Real-time multi-market streaming across **424+ curated global assets** + on-demand worldwide ticker ingestion — built with **Obsidian & Bullion Gold** (Dark) and **Warm Ivory & Emerald** (Light) themes.*
 
-[Platform Capabilities](#-platform-capabilities) • [Architecture](#-dual-mode-architecture) • [Quick Start](#-quick-start) • [Testing](#-verification--testing) • [Deployment](#-production-deployment) • [API Reference](#-api-reference)
+[Platform Capabilities](#-platform-capabilities) • [Architecture](#dual-mode-architecture) • [Quick Start](#-quick-start) • [Testing](#-verification--testing) • [Deployment](#-production-deployment) • [API Reference](#-api-reference)
 
 </div>
 
@@ -99,43 +99,20 @@ Unlike brittle single-mode clones, AuraTrade runs on a **Dual-Mode Real-Time Eng
 
 ## Dual-Mode Architecture
 
-```mermaid
-flowchart TB
-    subgraph UI["React 19 + Vite 6 Workstation (Dark & Light Themes)"]
-        DESKS["Desks: All Markets • Workstation • NSE India • Indices • Bullion • Options • Backtester"]
-        TOOLS["Portfolio: Paper & Margin • Rebalancer • DCA/SIP • Watchlist & Alerts • Trader Profile"]
-        SOCK["SocketContext (Dual-Mode Transport + Live Micro-Tick Engine)"]
-    end
+Both deployments use the same React workstation and Express API. The difference is how quotes reach the browser.
 
-    subgraph TRANSPORT["Real-Time Delivery Layer"]
-        WS["Stateful WebSocket Gateway (Socket.IO)"]
-        POLL["Serverless Batch Streamer (/api/stocks/live-ticks)"]
-    end
+![Both modes deliver quote batches over HTTP. An always-on server also pushes individual price updates through Socket.IO.](./docs/dual-mode-architecture.svg)
 
-    subgraph CORE["Node.js + Express Core"]
-        SEC["Sentinel Security Middleware & Rate Guards"]
-        ROUTES["REST API Router (stocks • portfolio • auth • alerts • watchlist • ai • feed)"]
-        ENGINES["Quant Engines: Backtester • DCF Valuation • Options Greeks • Analytics • Alert Engine"]
-        INGEST["Ingestion Worker + MarketFeedManager"]
-    end
+| Deployment | How quotes reach the workstation |
+| --- | --- |
+| **Always-on Node.js** · [Render](./render.yaml) | The [ingestion worker](./server/src/services/ingestionWorker.js) fetches quotes for active symbols. Socket.IO pushes `price-update` events to subscribers while HTTP polling continues. |
+| **Serverless** · [Vercel](./api/index.js) | The browser polls [`GET /api/stocks/live-ticks`](./server/src/routes/stockRoutes.js) for default and subscribed symbols. Each request runs independently, without a persistent socket or background worker. |
 
-    subgraph STORAGE["Persistence & External Feeds"]
-        CACHE["Redis Pub/Sub & Cache (ioredis) + Memory Fallback"]
-        DB[("MongoDB Atlas (Mongoose) / Atomic JSON Store")]
-        FEEDS["Yahoo Finance • Finnhub • Alpha Vantage • HTTP Webhook Bridge"]
-    end
+[`SocketContext`](./client/src/context/SocketContext.jsx) requests the first batch immediately, then polls every **1.8 seconds**, skipping a poll if the previous request is still running. This keeps quotes updating if the socket disconnects.
 
-    SOCK -->|Persistent Node / Render| WS
-    SOCK -->|Stateless / Vercel| POLL
-    WS --> SEC
-    POLL --> SEC
-    SEC --> ROUTES
-    ROUTES --> ENGINES
-    ROUTES --> DB
-    INGEST --> FEEDS
-    INGEST --> CACHE
-    CACHE --> WS
-```
+**Production configuration.** The Render blueprint sets `VITE_SAME_ORIGIN_SOCKET=true`. For a separately hosted frontend, set `VITE_SOCKET_URL` to the always-on server's URL. Leave both variables unset for HTTP polling alone.
+
+**Shared services.** Both modes use the same [Express middleware and routes](./server/src/server.js) for authentication, portfolios, watchlists, alerts and analytics. The [storage layer](./server/src/models/store.js) supports MongoDB and a local JSON fallback.
 
 ---
 
@@ -297,6 +274,7 @@ Auratrade/
 │       ├── App.jsx                    # Workspace shell, keep-alive routing & global search
 │       └── index.css                  # Institutional Obsidian/Gold & Ivory/Emerald CSS system
 ├── docs/
+│   ├── dual-mode-architecture.svg     # Quote delivery in both deployment modes
 │   └── auratrade-banner.svg           # Custom AuraTrade vector hero banner
 ├── scripts/
 │   └── verify-build.mjs               # Pre-build ESBuild syntax & import integrity verifier

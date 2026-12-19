@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="576" viewBox="0 0 960 576" role="img" aria-labelledby="title desc">
+  <title id="title">How quotes reach the AuraTrade workstation</title>
+  <desc id="desc">Both deployments serve quote batches over HTTP. An always-on Node.js server also pushes individual quotes through Socket.IO. SocketContext merges both sources for the React workstation.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; text-anchor: middle; fill: #f2f5fa; }
+    .heading { font-size: 25px; font-weight: 700; }
+    .detail { font-size: 19px; fill: #c1ccdb; }
+    .label { font-size: 15px; font-weight: 700; letter-spacing: 2px; }
+    .gold { fill: #efc66d; }
+    .mint { fill: #52dfb1; }
+    .code { font-family: 'Liberation Mono', Consolas, monospace; font-size: 18px; }
+  </style>
+  <rect width="960" height="576" rx="18" fill="#090f19"/>
+
+  <!-- Shared source -->
+  <rect x="30" y="26" width="900" height="94" rx="13" fill="#121d2b" stroke="#34455b"/>
+  <g transform="translate(64 52)" fill="none" stroke="#efc66d" stroke-width="3" stroke-linecap="round">
+    <path d="M0 18v21 M14 2v31 M28 10v28 M42 0v23"/>
+    <path stroke-width="8" d="M0 24v8 M14 10v14 M28 19v10 M42 6v9"/>
+  </g>
+  <text x="480" y="66" class="heading">Market data service</text>
+  <text x="480" y="95" class="detail">Live, delayed or simulated quotes</text>
+
+  <!-- Always-on push -->
+  <path d="M247 120v31 M247 278v31 M247 416v31" stroke="#efc66d" stroke-width="2.5"/>
+  <path d="M240 146h14l-7 10z M240 304h14l-7 10z M240 442h14l-7 10z" fill="#efc66d"/>
+  <rect x="30" y="158" width="434" height="120" rx="13" fill="#211e19" stroke="#856a3c"/>
+  <text x="247" y="189" class="label gold">ALWAYS-ON ONLY</text>
+  <text x="247" y="225" class="heading">Ingestion worker</text>
+  <text x="247" y="255" class="detail">Caches quotes in Redis or memory</text>
+  <rect x="30" y="316" width="434" height="100" rx="13" fill="#211e19" stroke="#856a3c"/>
+  <text x="247" y="357" class="heading">Socket.IO push</text>
+  <text x="247" y="389" class="code gold">price-update</text>
+
+  <!-- HTTP polling stays active in both deployments -->
+  <path d="M713 120v31 M713 278v31 M713 416v31" stroke="#52dfb1" stroke-width="2.5"/>
+  <path d="M706 146h14l-7 10z M706 304h14l-7 10z M706 442h14l-7 10z" fill="#52dfb1"/>
+  <rect x="496" y="158" width="434" height="120" rx="13" fill="#0c2423" stroke="#28755f"/>
+  <text x="713" y="189" class="label mint">ALWAYS-ON + SERVERLESS</text>
+  <text x="713" y="225" class="heading">Express stock API</text>
+  <text x="713" y="255" class="detail">Returns a batch of quotes per request</text>
+  <rect x="496" y="316" width="434" height="100" rx="13" fill="#0c2423" stroke="#28755f"/>
+  <text x="713" y="357" class="heading">HTTP polling</text>
+  <text x="713" y="389" class="code mint">GET /api/stocks/live-ticks</text>
+
+  <!-- Shared destination -->
+  <rect x="30" y="454" width="900" height="96" rx="13" fill="#121d2b" stroke="#34455b"/>
+  <g transform="translate(60 481)" fill="none" stroke="#52dfb1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="0" y="0" width="48" height="33" rx="4"/>
+    <path d="M24 34v8 M13 42h22 M8 24l10-10 8 6 13-12"/>
+  </g>
+  <text x="480" y="495" class="heading">React workstation</text>
+  <text x="480" y="525" class="detail">SocketContext updates charts, watchlists and market views</text>
+</svg>
